@@ -42,18 +42,26 @@ final class SelectionConfig
         return $this;
     }
 
+    /**
+     * A change under a source selects tests under a target.
+     *
+     * Both sides are a path, not necessarily a directory: `src/Store` and
+     * `tests/Booking` are directory prefixes, while `src/TaskRegistry.php` and
+     * `tests/registry.test.php` are exact files. Matching respects the path
+     * boundary, so a prefix never matches a sibling with a longer name.
+     */
     public function map(string $source, string $target): self
     {
         $source = $this->normalize($source);
         $target = $this->normalize($target);
 
         if ($source === '' || $target === '') {
-            throw new SelectionError('A selection map requires both a source and a target prefix.');
+            throw new SelectionError('A selection map requires both a source and a target path.');
         }
 
         $this->maps[] = [
-            'source' => rtrim($source, '/') . '/',
-            'target' => rtrim($target, '/') . '/',
+            'source' => $source,
+            'target' => $target,
         ];
 
         return $this;

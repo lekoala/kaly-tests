@@ -58,9 +58,25 @@ return SelectionConfig::create()
 | Method | Effect |
 | --- | --- |
 | `tests(...$directories)` | Test directories for the inventory and a default full run; defaults to `tests` |
-| `map($source, $target)` | A change under `$source` selects tests under `$target`; every matching map contributes |
+| `map($source, $target)` | A change at `$source` selects `$target`; every matching map contributes |
 | `invalidateOn(...$paths)` | A change under any path forces a full run, before documentation exclusion |
 | `module($module, ...$dependsOn)` | Declares that `$module` consumes the listed modules; repeated calls merge |
+
+`map()` accepts directories and exact files on both sides:
+
+```php
+return SelectionConfig::create()
+    ->tests('tests')
+    ->map('src/Store', 'tests/Store/')              // directory prefix
+    ->map('src/TaskRegistry.php', 'tests/registry.test.php') // exact files
+    ->invalidateOn('src/Task.php');
+```
+
+Paths match on a boundary: `src/TaskRegistry.php` matches that file and nothing
+below it, and `src/Store` matches `src/Store/...` but never `src/Storefront.php`.
+A file target selects exactly that test file; a directory target selects every
+test below it. A flat source file is therefore mappable without a module: the
+alternative is an unclassified change and a full run.
 
 Module names are matched against `src/<module>/`. By default, a change to
 `src/Booking/...` selects `<test-directory>/Booking/...` in every configured test
@@ -126,7 +142,27 @@ concurrent run cannot clear a marker written after it started.
 The default store is `.kaly-tests/failed.json`; change it with
 `--failed-history=FILE`, or disable it with `--no-failed-history`. The file is
 read and rewritten under a lock, then replaced atomically, so concurrent
-supervisors preserve each other's entries. A plan does not write history:
+supervisors preserve each other's entries.
+
+### One history per composition
+
+The same test can be executed against several compositions, for example one
+contract on SQLite and on PostgreSQL. A test id is the behaviour, not the
+environment, so it stays identical. The history is partitioned by the resources
+file that was actually resolved: `tests/resources.php` keeps the shared store,
+any other file gets `.kaly-tests/compositions/<path>.json`, named from the
+normalized path and never from its content, so editing a factory does not orphan
+previous failures.
+
+Whether the file was found by convention or passed with `--resources` does not
+matter: the same file shares one history, two files never do. A nested
+`tests/Pilot/resources.php` is a composition of its own even when the inventory
+alone would have selected it.
+
+A failure in one composition therefore never hides a success in another, and two
+compositions cannot clear each other's entries. Pass `--failed-history=FILE` to
+manage the store yourself, which is the option to use when a single resources
+file adapts its factories from environment variables. A plan does not write history:
 `--plan` reads the store for selection but never prunes or updates it. Skipped
 and excluded cases are never treated as successes. A risky case is retained
 unless the run used `--allow-risky`.

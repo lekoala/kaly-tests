@@ -164,7 +164,9 @@ final class Application
         ));
 
         $selection = null;
-        $history = $options['noFailedHistory'] ? null : new FailedHistory($this->historyPath($options['failedHistory']));
+        $history = $options['noFailedHistory']
+            ? null
+            : new FailedHistory($this->historyPath($options['failedHistory'], $resourcesPath));
         $history?->snapshot();
 
         // --plan is a read-only view: it may read the failure history for
@@ -271,6 +273,7 @@ final class Application
 
         $planningStartedAt = hrtime(true);
         $planning = (new Planner($resources))->planAll($tests);
+        $planning = $this->hintResourceResolution($planning);
         $planningMs = (hrtime(true) - $planningStartedAt) / 1_000_000;
 
         $plans = $this->filter($planning->plans, $options);
@@ -723,9 +726,101 @@ final class Application
         return str_replace('\\', '/', $path);
     }
 
-    private function historyPath(?string $path): string
+    /**
+     * A nested test directory may keep its own resources file, which discovery
+     * does not load: definitions resolve from the --tests root upwards. Point
+     * at the file instead of failing the plan without a reason.
+     */
+    private function hintResourceResolution(PlanningResult $planning): PlanningResult
     {
-        return $this->absolute($path ?? '.kaly-tests/failed.json');
+        if ($planning->errors === []) {
+            return $planning;
+        }
+
+        $errors = [];
+
+        foreach ($planning->errors as $error) {
+            $message = $error['message'];
+
+            if (str_contains($message, 'is not a registered resource')) {
+                $file = explode('::', $error['id'], 2)[0];
+                $candidate = $this->relativeToRoot(dirname($this->absolute($file)) . '/resources.php');
+
+                if (is_file($this->absolute($candidate))) {
+                    $message .= sprintf(
+                        ' A resources.php exists next to this test file: pass --resources=%s to load it.',
+                        $candidate,
+                    );
+                }
+            }
+
+            $errors[] = ['id' => $error['id'], 'message' => $message];
+        }
+
+        return new PlanningResult($planning->plans, $errors);
+    }
+
+    private function relativeToRoot(string $path): string
+    {
+        $root = rtrim($this->normalizePath($this->root), '/');
+        $normalized = $this->normalizePath($path);
+
+        if (str_starts_with($normalized, $root . '/')) {
+            return substr($normalized, strlen($root) + 1);
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * The failure history store for this invocation.
+     *
+     * A composition is the resources file that was actually resolved, not the
+     * way the command was typed: an implicit `tests/resources.php` and an
+     * explicit `--resources=tests/resources.php` share the main store, and two
+     * different files never share one. A failure in one composition cannot
+     * masquerade as a failure of another, and a green run cannot erase the
+     * failures of the other. `--failed-history` always wins.
+     */
+    private function historyPath(?string $explicit, ?string $resourcesPath): string
+    {
+        if ($explicit !== null) {
+            return $this->absolute($explicit);
+        }
+
+        if ($resourcesPath === null) {
+            return $this->absolute('.kaly-tests/failed.json');
+        }
+
+        $main = $this->normalizePath($this->absolute('tests/resources.php'));
+
+        if ($this->normalizePath($resourcesPath) === $main) {
+            return $this->absolute('.kaly-tests/failed.json');
+        }
+
+        return $this->absolute('.kaly-tests/compositions/' . $this->compositionSlug($resourcesPath) . '.json');
+    }
+
+    /**
+     * A stable, path-derived name for a composition. The content of the file is
+     * deliberately not hashed: editing a factory must not orphan the history.
+     */
+    private function compositionSlug(string $resourcesPath): string
+    {
+        $root = rtrim($this->normalizePath($this->root), '/');
+        $path = $this->normalizePath($resourcesPath);
+
+        if (str_starts_with($path, $root . '/')) {
+            $path = substr($path, strlen($root) + 1);
+        }
+
+        if (str_ends_with($path, '.php')) {
+            $path = substr($path, 0, -4);
+        }
+
+        $slug = preg_replace('/[^A-Za-z0-9._-]+/', '-', str_replace('/', '-', $path));
+
+        return $slug === null || $slug === '' ? 'composition' : $slug;
     }
 
     /**

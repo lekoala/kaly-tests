@@ -1217,4 +1217,176 @@ $result = cli($noGit, ['--tests=tests', '--changed', '--plan']);
 checkSame(2, $result['exit'], '--changed outside a Git repository fails explicitly.');
 checkContains('Git', $result['stderr'], 'The Git failure is reported.');
 
+// ---------------------------------------------------------------------------
+// Failure history per composition
+// ---------------------------------------------------------------------------
+
+[$root] = repository(true);
+put($root, 'tests/Composition.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('fails on purpose', function (): void {
+        expect(1)->toBe(2);
+    }),
+];
+PHP);
+put($root, 'tests/alt.resources.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+
+return ResourceDefinitions::create();
+PHP);
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'composition']);
+
+$result = cli($root, ['--tests=tests']);
+checkSame(1, $result['exit'], 'The default composition fails on the failing case.');
+check(is_file($root . '/.kaly-tests/failed.json'), 'The default composition uses the shared history.');
+check(
+    !is_dir($root . '/.kaly-tests/compositions'),
+    'The default composition creates no composition history.',
+);
+$shared = (string) file_get_contents($root . '/.kaly-tests/failed.json');
+checkContains('fails on purpose', $shared, 'The shared history records the failure.');
+
+$result = cli($root, ['--tests=tests', '--resources=tests/alt.resources.php']);
+checkSame(1, $result['exit'], 'The alternative composition fails on the same case.');
+$composition = $root . '/.kaly-tests/compositions/tests-alt.resources.json';
+check(is_file($composition), 'A non-conventional resources file gets its own history.');
+checkContains('fails on purpose', (string) file_get_contents($composition), 'The composition history records the failure.');
+checkSame($shared, (string) file_get_contents($root . '/.kaly-tests/failed.json'), 'The composition run leaves the shared history untouched.');
+
+$result = cli($root, ['--tests=tests', '--failed-history=var/custom.json']);
+checkSame(1, $result['exit'], 'The explicit history run fails on the same case.');
+check(is_file($root . '/var/custom.json'), 'An explicit --failed-history wins over the composition path.');
+
+// The resolved file decides, not the way the command is typed.
+put($root, 'tests/resources.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+
+return ResourceDefinitions::create();
+PHP);
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'main resources file']);
+
+$result = cli($root, ['--tests=tests']);
+checkSame(1, $result['exit'], 'The main resources file run fails on the same case.');
+check(
+    !is_file($root . '/.kaly-tests/compositions/tests-resources.json'),
+    'An implicitly resolved main resources file keeps the shared history.',
+);
+
+$result = cli($root, ['--tests=tests', '--resources=tests/resources.php']);
+check(
+    !is_file($root . '/.kaly-tests/compositions/tests-resources.json'),
+    'An explicitly passed main resources file keeps the same shared history.',
+);
+
+put($root, 'tests/Nested/Ok.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('nested passes', function (): void {
+        expect(1)->toBe(1);
+    }),
+];
+PHP);
+put($root, 'tests/Nested/resources.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+
+return ResourceDefinitions::create();
+PHP);
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'nested resources file']);
+
+$result = cli($root, ['--tests=tests/Nested']);
+checkSame(0, $result['exit'], 'The nested inventory run succeeds.');
+check(
+    is_file($root . '/.kaly-tests/compositions/tests-Nested-resources.json'),
+    'A nested resources file is a distinct composition, implicit or not.',
+);
+
+// ---------------------------------------------------------------------------
+// Exact-file selection maps
+// ---------------------------------------------------------------------------
+
+[$root] = repository();
+$exact = SelectionConfig::create()
+    ->tests('tests')
+    ->map('src/BookingService.php', 'tests/Booking/Service.test.php')
+    ->map('src/Shared/Util.php', 'tests/Booking/Service.test.php')
+    ->map('src/Shared/Util.php', 'tests/Billing/Invoice.test.php');
+put($root, 'src/BookingService.php', "<?php\n");
+$selection = select($root, $exact);
+checkSame(false, $selection->fullRun, 'An exact source file maps without a full run.');
+checkSame(['tests/Booking/Service.test.php'], $selection->files, 'An exact source file selects an exact target file.');
+
+[$root] = repository();
+$exact = SelectionConfig::create()
+    ->tests('tests')
+    ->map('src/BookingService.php', 'tests/Booking/Service.test.php');
+put($root, 'src/BookingService2.php', "<?php\n");
+$selection = select($root, $exact);
+checkSame(true, $selection->fullRun, 'An exact map does not match a longer sibling name.');
+
+[$root] = repository();
+$prefixed = SelectionConfig::create()
+    ->tests('tests')
+    ->map('resources', 'tests/Shared/Util.test.php');
+put($root, 'resources/layout.php', "<?php\n");
+$selection = select($root, $prefixed);
+checkSame(false, $selection->fullRun, 'A directory map still maps without a full run.');
+checkSame(['tests/Shared/Util.test.php'], $selection->files, 'A directory map selects an exact target file.');
+
+// ---------------------------------------------------------------------------
+// Nested configuration diagnostic
+// ---------------------------------------------------------------------------
+
+[$root] = repository();
+put($root, 'tests/Pilot/Store.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('needs an unregistered resource', function (\App\Missing\Store $store): void {
+        expect($store)->toBeInstanceOf(\App\Missing\Store::class);
+    }),
+];
+PHP);
+put($root, 'tests/Pilot/resources.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+
+return ResourceDefinitions::create();
+PHP);
+$result = cli($root, ['--tests=tests/Pilot']);
+checkSame(1, $result['exit'], 'An unregistered resource fails the plan.');
+checkContains(
+    'pass --resources=tests/Pilot/resources.php',
+    $result['stdout'] . $result['stderr'],
+    'A nested resources file is pointed at explicitly.',
+);
+
 echo 'OK: ' . SmokeState::$checks . " selection checks passed.\n";

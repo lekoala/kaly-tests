@@ -89,12 +89,16 @@ final class ChangedSelector
 
         $selectPrefix = static function (string $prefix, string $reason) use ($inventory, &$selected): bool {
             $found = false;
+            $base = rtrim($prefix, '/');
 
             foreach ($inventory as $file) {
-                if (str_starts_with($file, $prefix)) {
-                    $selected[$file][] = $reason;
-                    $found = true;
+                // A target is a directory prefix or an exact test file.
+                if ($file !== $base && !str_starts_with($file, $base . '/')) {
+                    continue;
                 }
+
+                $selected[$file][] = $reason;
+                $found = true;
             }
 
             return $found;
@@ -397,7 +401,7 @@ final class ChangedSelector
         $matched = false;
 
         foreach ($maps as $map) {
-            if (str_starts_with($path, $map['source'])) {
+            if ($this->matchesPath($path, $map['source'])) {
                 $matched = $selectPrefix($map['target'], 'mapped from ' . $map['source'] . ' (' . $path . ')')
                     || $matched;
             }
@@ -419,7 +423,7 @@ final class ChangedSelector
         $prefixes = [];
 
         foreach ($maps as $map) {
-            if ($map['source'] === $source) {
+            if (rtrim($map['source'], '/') . '/' === $source) {
                 $prefixes[] = $map['target'];
             }
         }
@@ -500,12 +504,23 @@ final class ChangedSelector
         }
 
         foreach ($maps as $map) {
-            if (str_starts_with($path, $map['source'])) {
+            if ($this->matchesPath($path, $map['source'])) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * A configured path matches itself or anything below it, never a sibling
+     * whose name merely starts with the same characters.
+     */
+    private function matchesPath(string $path, string $configured): bool
+    {
+        $configured = rtrim($configured, '/');
+
+        return $path === $configured || str_starts_with($path, $configured . '/');
     }
 
     private function moduleOfPath(string $path): ?string
