@@ -393,6 +393,29 @@ $selection = select($root, $config);
 checkContains('tests/View/List.test.php', implode(',', $selection->files), 'A mapped Markdown asset selects its mapped tests.');
 check(!$selection->fullRun, 'A mapped Markdown asset does not force a full run.');
 
+git($root, ['reset', '--hard']);
+git($root, ['rm', 'resources/views/mail/welcome.md']);
+$selection = select($root, $config);
+check($selection->fullRun, 'A deleted mapped Markdown asset forces a full run.');
+checkContains('source deletion or rename', implode(' ', $selection->fullReasons), 'The mapped Markdown deletion reason is explicit.');
+
+git($root, ['reset', '--hard']);
+mkdir($root . '/docs');
+git($root, ['mv', 'resources/views/mail/welcome.md', 'docs/welcome.md']);
+$selection = select($root, $config);
+check($selection->fullRun, 'A mapped Markdown asset renamed into an ignored path forces a full run.');
+
+git($root, ['reset', '--hard']);
+git($root, ['mv', 'resources/views/mail/welcome.md', 'resources/views/mail/hello.md']);
+$selection = select($root, $config);
+check($selection->fullRun, 'A renamed mapped Markdown asset forces a full run.');
+
+git($root, ['reset', '--hard']);
+git($root, ['rm', 'README.md']);
+$selection = select($root, $config);
+check($selection->isEmpty(), 'A deleted unmapped document selects nothing.');
+check(!$selection->fullRun, 'A deleted unmapped document remains inert.');
+
 $root = sys_get_temp_dir() . '/kaly-selection-custom-' . bin2hex(random_bytes(5));
 mkdir($root, 0o777, true);
 SmokeState::$fixtures[] = $root;

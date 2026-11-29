@@ -81,7 +81,8 @@ the other consistently in CI.
   run (support fixtures are not analyzed). A support file renamed out of the
   test directory is treated as a deletion and also forces a full run.
 - A deletion or rename under `src/`, `templates/` or a mapped source forces a
-  full run.
+  full run, including a mapped Markdown asset moved to an ignored path. Both
+  paths of a rename are inspected before the documentation exclusion.
 - A change to a source module with no selected tests and no consumers forces a
   full run and is listed as unclassified.
 - Unclassified changes outside known conventions force a full run.

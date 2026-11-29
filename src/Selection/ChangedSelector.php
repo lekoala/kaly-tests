@@ -104,6 +104,22 @@ final class ChangedSelector
                 continue;
             }
 
+            if ($isTestFile || $oldIsTestFile) {
+                $this->selectTestFileChange($change, $selectFile, $selectPrefix, $warnings, $inventory, $root);
+                continue;
+            }
+
+            // Both paths of a rename are inspected before the documentation
+            // exclusion: a file may leave a mapped source for an ignored path,
+            // and a deleted Markdown template is still a structural source
+            // change. Only a modification or an addition is inert documentation.
+            if (($change->status === Change::DELETED || $change->status === Change::RENAMED)
+                && ($this->isSourcePath($path, $maps) || ($oldPath !== null && $this->isSourcePath($oldPath, $maps)))
+            ) {
+                $markFull('source deletion or rename requires a full run: ' . $change->describe());
+                continue;
+            }
+
             if ($this->isDocumentation($path) && ($oldPath === null || $this->isDocumentation($oldPath))) {
                 // A mapped source may contain documentation-like assets, such
                 // as Markdown mail templates. The map is explicit, so it wins
@@ -116,18 +132,6 @@ final class ChangedSelector
                     }
                 }
 
-                continue;
-            }
-
-            if ($isTestFile || $oldIsTestFile) {
-                $this->selectTestFileChange($change, $selectFile, $selectPrefix, $warnings, $inventory, $root);
-                continue;
-            }
-
-            if (($change->status === Change::DELETED || $change->status === Change::RENAMED)
-                && ($this->isSourcePath($path, $maps) || ($oldPath !== null && $this->isSourcePath($oldPath, $maps)))
-            ) {
-                $markFull('source deletion or rename requires a full run: ' . $change->describe());
                 continue;
             }
 
