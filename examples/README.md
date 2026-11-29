@@ -1,10 +1,42 @@
 # Examples
 
-Port small runnable examples that teach one concept each. Use public API only, ordinary PHP composition and verified imports. No application secrets or copied private fixtures.
+These examples are runnable from a development checkout of this repository.
+They rely on the package's `autoload-dev` mapping for the `Kaly\Tests\Examples`
+classes, so they are **not** directly executable from
+`vendor/lekoala/kaly-tests/examples` after installing the package as a
+dependency. A consuming project defines its own resources and test classes.
 
-- `basic/`: a pure test and a dataset.
-- `resources/`: shared Worker preparation and per-Test isolation.
-- `postgres/`: disposable database, rollback and real commit/reset, explicitly opt-in.
-- `exploration/`: Runtime outside the runner, including cleanup.
+```sh
+composer install
 
-Every example must have a short explanation and an exact, tested command. Examples are not a second implementation of the engine.
+# A test file with no external dependency.
+php bin/kaly-tests --tests=examples/basic
+
+# Resource factories, datasets and per-case cleanup.
+php bin/kaly-tests --tests=examples/resources
+php bin/kaly-tests --tests=examples/resources --plan
+php bin/kaly-tests --tests=examples/resources --filter=Price
+
+# The same composition outside the runner.
+php examples/exploration/runtime.php
+```
+
+## PostgreSQL
+
+The PostgreSQL example needs a disposable database. Set the DSN explicitly;
+the provider creates and truncates its own `kaly_users` table, so never point
+it at a database whose data matters.
+
+```sh
+KALY_TEST_POSTGRES_DSN='pgsql:host=127.0.0.1;port=5432;dbname=kaly_tests' \
+KALY_TEST_POSTGRES_USER=postgres \
+KALY_TEST_POSTGRES_PASSWORD=secret \
+php bin/kaly-tests --tests=examples/postgres
+```
+
+On Windows PowerShell, set the variables with `$env:KALY_TEST_POSTGRES_DSN` (and
+the other two) before running the command.
+
+The opt-in `composer test:postgres` contract check covers rollback, constraint
+errors, commit visibility, reset and sequence behavior against the same kind of
+dedicated database.
