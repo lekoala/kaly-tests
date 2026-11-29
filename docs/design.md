@@ -70,7 +70,7 @@ The validated engine was imported unchanged from the historical spike:
 The pre-port baseline was reproduced on the historical checkout: 131 engine
 checks and 76 selection checks passed. The import reproduced those counts, then
 adapted paths, namespace, binary resolution and packaging. Later regression
-fixes added 12 engine checks and 9 selection checks; the imported engine
+fixes added 22 engine checks and 28 selection checks; the imported engine
 behavior is otherwise unchanged.
 
 ## Evidence and limits
@@ -78,13 +78,14 @@ behavior is otherwise unchanged.
 Local verification on 2026-11-29 used PHP 8.3.6, 8.4.1, 8.5.13 and 8.6.0 with
 Kaly DI 0.4.0 and 0.6.1:
 
-- `composer test`: 143 engine checks and 85 selection checks.
+- `composer test`: 153 engine checks and 104 selection checks.
 - `composer test:no-assertions`: the same checks with `zend.assertions=-1`
   forwarded to both child harnesses.
 - `composer test:postgres` against a disposable PostgreSQL 19 container: 10
   checks covering a constraint error, rollback, commit visibility from a second
   connection, reset, the sequence caveat and worker invalidation after a cleanup
-  failure.
+  failure. The example provider refuses a missing DSN and a non-disposable
+  database name before its first write.
 - The examples and a clean Composer consumer were verified against the packaged
   binary. The distribution archive was installed in a second consumer.
 

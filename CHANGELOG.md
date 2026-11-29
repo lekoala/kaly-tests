@@ -37,6 +37,18 @@ First experimental release, ported from the validated `kaly-test` spike commit
 - Selection ignores `.kaly-tests/`, so an untracked history file does not force
   a full run, and a support file moved out of the test directory widens the run.
 - A bootstrap that throws is reported as a configuration error with exit `2`.
+- The PostgreSQL example has no default DSN and applies the disposable-database
+  guard inside the provider, before any `CREATE` or `TRUNCATE`.
+- Repeated `module()` calls merge their dependencies instead of replacing the
+  earlier declaration.
+- Every matching `map()` contributes its target, and explicit invalidation
+  paths take precedence over the documentation exclusion.
+- A `.test.php` outside the configured test directories is warned about and
+  ignored, matching the full-run inventory.
+- Duplicate final case ids are refused at planning time, so one case cannot
+  overwrite another's failure-history entry.
+- The JSON report keeps `tests[].resources` and fails with exit `2` when the
+  destination cannot be written, including an existing directory.
 
 ### Known limits
 
@@ -49,7 +61,7 @@ First experimental release, ported from the validated `kaly-test` spike commit
 
 ### Verification
 
-- 143 engine checks and 85 selection checks with assertions on and off.
+- 153 engine checks and 104 selection checks with assertions on and off.
 - 10 PostgreSQL checks against a disposable PostgreSQL 19 database.
 - Verified locally on PHP 8.3.6, 8.4.1, 8.5.13 and 8.6.0, with Kaly DI 0.4.0 and
   0.6.1. The CI workflow declares PHP 8.3/8.4/8.5/8.6 and Kaly DI 0.4/0.6.

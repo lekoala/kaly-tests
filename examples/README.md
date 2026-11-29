@@ -23,9 +23,12 @@ php examples/exploration/runtime.php
 
 ## PostgreSQL
 
-The PostgreSQL example needs a disposable database. Set the DSN explicitly;
-the provider creates and truncates its own `kaly_users` table, so never point
-it at a database whose data matters.
+The PostgreSQL example needs a disposable database. There is no default DSN:
+the provider refuses to connect without `KALY_TEST_POSTGRES_DSN`, and it refuses
+a database whose name does not contain `test` unless
+`KALY_TEST_POSTGRES_ALLOW_DESTRUCTIVE=1` is set. The guard runs before its first
+`CREATE` or `TRUNCATE`. The provider still creates and truncates its own
+`kaly_users` table, so never point it at a database whose data matters.
 
 ```sh
 KALY_TEST_POSTGRES_DSN='pgsql:host=127.0.0.1;port=5432;dbname=kaly_tests' \

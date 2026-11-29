@@ -19,14 +19,21 @@ it from a checkout with a Composer path repository:
     ],
     "require-dev": {
         "lekoala/kaly-tests": "@dev"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "src/"
+        }
     }
 }
 ```
 
 Then run `composer update`. A fresh project has no lock file, so Composer
 refuses a partial `composer update lekoala/kaly-tests`; the full command
-resolves the path dependency and writes the lock file. After publication, the
-intended command is `composer require --dev lekoala/kaly-tests`.
+resolves the path dependency and writes the lock file. If you add the `App\\`
+mapping to an existing project, run `composer dump-autoload` so the test
+classes can be resolved. After publication, the intended command is
+`composer require --dev lekoala/kaly-tests`.
 
 Use PHP 8.3 or later. Git is required for changed-file selection, not for
 running the full suite. Resource-specific requirements belong to the consuming
@@ -81,7 +88,7 @@ return ResourceDefinitions::create()
 ```
 
 ```php
-test('Invoice uses the frozen clock', function (FrozenClock $clock): void {
+test('Frozen clock returns the fixed timestamp', function (FrozenClock $clock): void {
     expect($clock->now())->toBe('2026-01-01 12:00:00');
 });
 ```

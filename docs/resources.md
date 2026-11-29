@@ -94,7 +94,10 @@ guarantees. Reset operations must be limited to a dedicated disposable test
 database or schema; never run destructive cleanup against an arbitrary DSN.
 
 The [`examples/postgres`](../examples/postgres) directory contains a reference
-PostgreSQL composition. It needs an explicit disposable database:
+PostgreSQL composition. It needs an explicit disposable database. There is no
+default DSN, and the provider refuses a database whose name does not contain
+`test` unless `KALY_TEST_POSTGRES_ALLOW_DESTRUCTIVE=1` is set; this guard runs
+before any `CREATE` or `TRUNCATE`:
 
 ```sh
 KALY_TEST_POSTGRES_DSN='pgsql:host=127.0.0.1;port=5432;dbname=kaly_tests' \
@@ -111,9 +114,10 @@ invalidation:
 composer test:postgres
 ```
 
-It requires the same environment variables and refuses a database whose name
-does not contain `test` unless `KALY_TEST_POSTGRES_ALLOW_DESTRUCTIVE=1` is set.
-It is not part of `composer test`.
+It requires the same environment variables and uses the provider guard: no
+default DSN, and a database name must contain `test` unless
+`KALY_TEST_POSTGRES_ALLOW_DESTRUCTIVE=1` is set. It is not part of
+`composer test`.
 
 ## Failure semantics
 

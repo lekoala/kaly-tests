@@ -41,9 +41,9 @@ return SelectionConfig::create()
 | Method | Effect |
 | --- | --- |
 | `tests(...$directories)` | Test directories scanned for the inventory; defaults to `tests` |
-| `map($source, $target)` | A change under `$source` selects tests under `$target` |
-| `invalidateOn(...$paths)` | A change under any path forces a full run |
-| `module($module, ...$dependsOn)` | Declares that `$module` consumes the listed modules |
+| `map($source, $target)` | A change under `$source` selects tests under `$target`; every matching map contributes |
+| `invalidateOn(...$paths)` | A change under any path forces a full run, before documentation exclusion |
+| `module($module, ...$dependsOn)` | Declares that `$module` consumes the listed modules; repeated calls merge |
 
 Module names are matched against `src/<module>/`. By default, a change to
 `src/Booking/...` selects `tests/Booking/...`. A dependency declaration selects
@@ -53,7 +53,9 @@ change must not disappear behind an earlier mapping.
 
 ## Built-in rules
 
-- A changed or added `.test.php` file selects that file.
+- A changed or added `.test.php` file inside the configured test directories
+  selects that file. A `.test.php` outside them is reported and ignored, like
+  the full run ignores it.
 - A deleted test file selects the remaining tests in the same module
   (`tests/<module>/`).
 - A renamed test file selects its new path and prunes the old failure identity.
@@ -66,7 +68,8 @@ change must not disappear behind an earlier mapping.
   full run and is listed as unclassified.
 - Unclassified changes outside known conventions force a full run.
 - Markdown files and `docs/` are ignored, unless the same change also touches a
-  non-documentation path.
+  non-documentation path. An explicit `invalidateOn()` path wins over this
+  exclusion, so `config/rules.md` can still force a full run.
 - `.kaly-tests/` is local engine state and is ignored.
 - The following paths force a full run by default: `composer.json`,
   `composer.lock`, `phpunit.xml`, `phpunit.xml.dist`, `mago.toml`,

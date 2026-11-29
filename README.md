@@ -96,14 +96,15 @@ use function Kaly\Tests\expect;
 use function Kaly\Tests\test;
 
 return [
-    test('Invoice uses the frozen clock', function (FrozenClock $clock): void {
+    test('Frozen clock returns the fixed timestamp', function (FrozenClock $clock): void {
         expect($clock->now())->toBe('2026-01-01 12:00:00');
     }),
 ];
 ```
 
-The application's `App\` namespace is autoloaded by Composer; the test file only
-declares definitions.
+Map `App\` to `src/` under `autoload.psr-4` in the application's `composer.json`
+(see [Getting started](docs/getting-started.md)); run `composer dump-autoload` if
+you add the mapping after installing. The test file only declares definitions.
 
 The local workflow:
 

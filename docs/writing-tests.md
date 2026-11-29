@@ -35,6 +35,12 @@ Test identity is the relative file path plus the declared name:
 `::<case name>` or `::#<index>`. Renaming a file, a test or a named case changes
 the identity used by failure history and selection.
 
+Final case ids must be unique across the whole plan, including across files.
+For example, a dataset case named `vat` in a test named `price` and a separate
+test named `price::vat` produce the same id; the planner refuses the later
+definition before execution so one case cannot overwrite the other's failure
+history.
+
 Files must end in `.test.php`. Discovery walks the test directory recursively
 and sorts the files.
 
