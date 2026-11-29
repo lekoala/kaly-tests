@@ -630,7 +630,7 @@ checkContains('PASSED', $result['stdout'], 'CLI --changed reports the execution.
 git($root, ['reset', '--hard']);
 $result = cli($root, ['--tests=tests', '--changed', '--plan']);
 checkSame(0, $result['exit'], 'CLI --changed with a clean workspace exits successfully.');
-checkContains('No tests selected.', $result['stdout'], 'CLI --changed reports an empty selection.');
+checkContains('No tests selected (no_workspace_changes)', $result['stdout'], 'CLI --changed reports an empty selection with its reason.');
 
 [$root] = repository(true);
 put($root, 'tests/selection.php', <<<'PHP'
@@ -649,7 +649,7 @@ put($root, 'config/rules.md', "# Rules\n");
 $result = cli($root, ['--tests=tests', '--changed', '--plan']);
 checkSame(0, $result['exit'], 'An invalidated documentation path plans successfully.');
 checkContains('Full run: yes', $result['stderr'], 'An invalidated documentation path forces a full run.');
-check(!str_contains($result['stdout'], 'No tests selected.'), 'The invalidated run is not an empty selection.');
+check(!str_contains($result['stdout'], 'No tests selected'), 'The invalidated run is not an empty selection.');
 
 [$root] = repository(true);
 put($root, 'tests/selection.php', <<<'PHP'
@@ -761,7 +761,7 @@ git($root, ['add', '-A']);
 git($root, ['commit', '-m', 'cli definition inputs']);
 
 $result = cli($root, ['--tests=tests', '--bootstrap=bootstrap.php', '--changed', '--plan']);
-checkContains('No tests selected.', $result['stdout'], 'A clean workspace with a bootstrap selects nothing.');
+checkContains('No tests selected (no_workspace_changes)', $result['stdout'], 'A clean workspace with a bootstrap selects nothing.');
 
 put($root, 'bootstrap.php', "<?php\n\n// project bootstrap changed\n");
 $result = cli($root, ['--tests=tests', '--bootstrap=bootstrap.php', '--changed', '--plan']);
@@ -806,7 +806,7 @@ put($root, 'other/stray.test.php', "<?php\n");
 $result = cli($root, ['--tests=tests', '--changed', '--plan']);
 checkSame(0, $result['exit'], 'A stray test file does not break the plan.');
 checkContains('outside the configured test directories', $result['stderr'], 'The stray test file is warned about.');
-checkContains('No tests selected.', $result['stdout'], 'The stray test file is not loaded.');
+checkContains('No tests selected (no_relevant_changes)', $result['stdout'], 'The stray test file is not loaded.');
 
 [$root] = repository(true);
 put($root, 'tests/selection.php', <<<'PHP'
@@ -867,7 +867,7 @@ checkContains('tests/Booking/Failing.test.php', $result['stdout'], 'A previous f
 checkContains('previous failure', $result['stderr'], 'The previous failure is justified.');
 
 $result = cli($root, ['--tests=tests', '--changed', '--plan', '--no-failed-history']);
-checkContains('No tests selected.', $result['stdout'], '--no-failed-history ignores previous failures.');
+checkContains('No tests selected (no_relevant_changes)', $result['stdout'], '--no-failed-history ignores previous failures.');
 
 put($root, 'tests/Booking/Failing.test.php', <<<'PHP'
 <?php
@@ -888,7 +888,7 @@ git($root, ['add', '-A']);
 git($root, ['commit', '-m', 'fix failing test']);
 put($root, 'README.md', "# Changed again\n");
 $result = cli($root, ['--tests=tests', '--changed', '--plan']);
-checkContains('No tests selected.', $result['stdout'], 'A resolved previous failure is removed from the history.');
+checkContains('No tests selected (no_relevant_changes)', $result['stdout'], 'A resolved previous failure is removed from the history.');
 
 $root = failingRepository();
 $failedId = 'tests/Booking/Failing.test.php::booking fails';
@@ -977,7 +977,7 @@ check(in_array($dbFailedId, failedIds($root), true), 'The database failure is re
 put($root, 'README.md', "# Changed\n");
 $result = cli($root, ['--tests=tests', '--changed', '--without=database']);
 checkSame(0, $result['exit'], '--without excludes a previously failed database test.');
-checkContains('No tests selected.', $result['stdout'], 'The excluded database test leaves no selection.');
+checkContains('No tests selected (excluded_by_filters)', $result['stdout'], 'The excluded database test leaves no selection.');
 check(in_array($dbFailedId, failedIds($root), true), '--without does not clear the failure history.');
 
 [$root] = repository(true);
@@ -1161,6 +1161,36 @@ checkSame('worker_lifecycle', $marker['reasons'][0] ?? null, 'A restricted succe
 $result = cli($root, ['--tests=tests']);
 checkSame(0, $result['exit'], 'A full run succeeds after removing the failure.');
 checkSame(null, historyMarker($root), 'A successful unrestricted full run clears the marker.');
+
+[$root] = repository(true);
+$reportPath = sys_get_temp_dir() . '/kaly-selection-report-' . bin2hex(random_bytes(5)) . '.json';
+
+$result = cli($root, ['--tests=tests', '--changed', '--plan', '--json=' . $reportPath]);
+checkSame(0, $result['exit'], 'An empty --changed plan exits successfully.');
+$document = json_decode((string) file_get_contents($reportPath), true);
+checkSame('no_workspace_changes', $document['emptyReason'] ?? null, 'An empty changed plan reports no_workspace_changes.');
+checkSame('changed', $document['scope']['selection'] ?? null, 'The empty report exposes the changed scope.');
+checkSame(false, $document['scope']['inventoryRestricted'] ?? null, 'The empty report exposes an unrestricted inventory.');
+checkSame(false, $document['scope']['filtered'] ?? null, 'The empty report exposes no filters.');
+
+put($root, 'README.md', "# Changed\n");
+$result = cli($root, ['--tests=tests', '--changed', '--json=' . $reportPath]);
+checkSame(0, $result['exit'], 'A documentation-only change exits successfully.');
+$document = json_decode((string) file_get_contents($reportPath), true);
+checkSame('no_relevant_changes', $document['emptyReason'] ?? null, 'A documentation-only change reports no_relevant_changes.');
+
+$result = cli($root, ['--tests=tests/Booking', '--json=' . $reportPath]);
+checkSame(0, $result['exit'], 'A restricted run writes a report.');
+$document = json_decode((string) file_get_contents($reportPath), true);
+checkSame(true, $document['scope']['inventoryRestricted'] ?? null, 'The report exposes a restricted inventory.');
+checkSame(null, $document['emptyReason'] ?? null, 'A non-empty run has no empty reason.');
+
+$result = cli($root, ['--tests=tests', '--requires=missing', '--json=' . $reportPath]);
+checkSame(0, $result['exit'], 'A filtered empty run exits successfully.');
+$document = json_decode((string) file_get_contents($reportPath), true);
+checkSame('excluded_by_filters', $document['emptyReason'] ?? null, 'A filter exclusion is reported.');
+checkSame(true, $document['scope']['filtered'] ?? null, 'The report exposes active filters.');
+unlink($reportPath);
 
 $noGit = sys_get_temp_dir() . '/kaly-selection-nogit-' . bin2hex(random_bytes(5));
 mkdir($noGit, 0o777, true);

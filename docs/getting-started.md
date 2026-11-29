@@ -140,8 +140,8 @@ vendor/bin/kaly-tests --help
 
 | Exit code | Meaning |
 | --- | --- |
-| `0` | Success, help, a plan without planning errors, or a deliberately empty selection |
-| `1` | Test failures/errors, a risky test without `--allow-risky`, or planning errors in `--plan` |
+| `0` | Success, help, a plan without planning errors, or an empty selection explained by `emptyReason` |
+| `1` | Test failures/errors, an incomplete run, `no_tests_found`, a risky test without `--allow-risky`, or planning errors in `--plan` |
 | `2` | Invalid invocation, invalid configuration, discovery failure, missing Git repository for `--changed` |
 
 `--bootstrap=FILE` is an optional escape hatch for loading a project bootstrap.

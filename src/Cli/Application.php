@@ -103,6 +103,12 @@ final class Application
 
         $this->validatePaths($options);
 
+        $options['filter'] = $this->normalizeFilter($options['filter']);
+
+        if ($options['filter'] !== null) {
+            $this->validateRegex($options['filter']);
+        }
+
         $bootstrapPath = $options['bootstrap'] === null
             ? null
             : $this->absolute($options['bootstrap']);
@@ -151,6 +157,7 @@ final class Application
             ? [$options['tests']]
             : $selectionConfig->testDirectories();
         $discoveryPaths = $inventoryDirectories;
+        $scope = $this->scope($options, $inventoryDirectories, $selectionConfig);
         $selectionMs = 0.0;
 
         if ($options['changed']) {
@@ -188,11 +195,13 @@ final class Application
             }
 
             if ($selection->isEmpty()) {
-                fwrite(STDOUT, "No tests selected.\n");
-
-                if ($options['json'] !== null) {
-                    $this->writeEmptyReport($options['json'], $selectionMs, 0.0, 0.0, $selection);
-                }
+                $this->reportEmpty(
+                    $selection->emptyReason ?? 'no_relevant_changes',
+                    $options['json'],
+                    $this->emptyPhases($selectionMs, 0.0, 0.0),
+                    $selection,
+                    $scope,
+                );
 
                 return 0;
             }
@@ -201,8 +210,26 @@ final class Application
         }
 
         $discoveryStartedAt = hrtime(true);
-        $tests = (new Discovery())->discover($discoveryPaths, $this->root);
+        $tests = (new Discovery())->discover($discoveryPaths, $this->root, true);
         $discoveryMs = (hrtime(true) - $discoveryStartedAt) / 1_000_000;
+
+        if ($tests === []) {
+            // A selection that promised files but discovers nothing is a
+            // configuration failure, not an empty run.
+            if ($options['changed'] && $selection !== null && $selection->files !== []) {
+                throw new InvalidArgumentException('Selected test files produced no definitions.');
+            }
+
+            $this->reportEmpty(
+                'no_tests_found',
+                $options['json'],
+                $this->emptyPhases($selectionMs, $discoveryMs, 0.0),
+                $selection,
+                $scope,
+            );
+
+            return 1;
+        }
 
         if ($history !== null && !$options['plan']) {
             $discoveredFiles = [];
@@ -222,29 +249,26 @@ final class Application
         $planning = (new Planner($resources))->planAll($tests);
         $planningMs = (hrtime(true) - $planningStartedAt) / 1_000_000;
 
-        $options['filter'] = $this->normalizeFilter($options['filter']);
-
-        if ($options['filter'] !== null) {
-            $this->validateRegex($options['filter']);
-        }
-
         $plans = $this->filter($planning->plans, $options);
         $effective = new PlanningResult($plans, $planning->errors);
+
+        if ($plans === [] && $planning->errors === []) {
+            $emptyReason = $planning->plans === [] ? 'no_tests_found' : 'excluded_by_filters';
+            $this->reportEmpty(
+                $emptyReason,
+                $options['json'],
+                $this->emptyPhases($selectionMs, $discoveryMs, $planningMs),
+                $selection,
+                $scope,
+            );
+
+            return $emptyReason === 'no_tests_found' ? 1 : 0;
+        }
 
         if ($options['plan']) {
             fwrite(STDOUT, (new PlanReporter())->report($effective));
 
             return $planning->errors === [] ? 0 : 1;
-        }
-
-        if ($plans === [] && $planning->errors === []) {
-            fwrite(STDOUT, "No tests selected.\n");
-
-            if ($options['json'] !== null) {
-                $this->writeEmptyReport($options['json'], $selectionMs, $discoveryMs, $planningMs, $selection);
-            }
-
-            return 0;
         }
 
         $expectedIds = [];
@@ -297,19 +321,14 @@ final class Application
                 $incompleteReasons[] = 'missing_results';
             }
 
-            $declared = $selectionConfig->declaredTestDirectories();
-            $conventions = $declared !== [] ? $declared : $inventoryDirectories;
-            $filtered = $options['filter'] !== null
-                || $options['without'] !== []
-                || $options['requires'] !== [];
             $fullSelection = !$options['changed'] || ($selection !== null && $selection->fullRun);
 
             $outcome = new RunOutcome(
                 $this->runId,
                 $incompleteReasons,
                 $result->isSuccessful($options['allowRisky']),
-                $this->sameDirectories($inventoryDirectories, $conventions),
-                $filtered,
+                $scope['inventoryRestricted'] === false,
+                $scope['filtered'],
                 $fullSelection,
             );
 
@@ -335,7 +354,7 @@ final class Application
         fwrite(STDOUT, $reporter->phasesLine($phases) . "\n");
 
         if ($options['json'] !== null) {
-            $this->writeJson($options['json'], (new JsonReporter())->document($result, $phases, $selection));
+            $this->writeJson($options['json'], (new JsonReporter())->document($result, $phases, $selection, $scope));
         }
 
         return $result->exitCode($options['allowRisky']);
@@ -777,27 +796,65 @@ final class Application
         return $total;
     }
 
-    /** Write a report for a run that selected no case (empty selection or filters). */
-    private function writeEmptyReport(
-        string $path,
-        float $selectionMs,
-        float $discoveryMs,
-        float $planningMs,
+    /**
+     * Reports a run that selected no case, in text and optionally JSON.
+     *
+     * @param array<string, float> $phases
+     * @param array{selection: string, inventoryRestricted: bool, filtered: bool} $scope
+     */
+    private function reportEmpty(
+        string $emptyReason,
+        ?string $json,
+        array $phases,
         ?Selection $selection,
+        array $scope,
     ): void {
-        $this->writeJson($path, (new JsonReporter())->document(
+        fwrite(STDOUT, 'No tests selected (' . $emptyReason . ").\n");
+
+        if ($json === null) {
+            return;
+        }
+
+        $this->writeJson($json, (new JsonReporter())->document(
             new RunResult([], [], 0.0),
-            [
-                'selectionMs' => $selectionMs,
-                'discoveryMs' => $discoveryMs,
-                'planningMs' => $planningMs,
-                'executionMs' => 0.0,
-                'acquisitionMs' => 0.0,
-                'testMs' => 0.0,
-                'cleanupMs' => 0.0,
-            ],
+            $phases,
             $selection,
+            $scope,
+            $emptyReason,
         ));
+    }
+
+    /** @return array<string, float> */
+    private function emptyPhases(float $selectionMs, float $discoveryMs, float $planningMs): array
+    {
+        return [
+            'selectionMs' => $selectionMs,
+            'discoveryMs' => $discoveryMs,
+            'planningMs' => $planningMs,
+            'executionMs' => 0.0,
+            'acquisitionMs' => 0.0,
+            'testMs' => 0.0,
+            'cleanupMs' => 0.0,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     * @param list<string> $inventoryDirectories
+     * @return array{selection: string, inventoryRestricted: bool, filtered: bool}
+     */
+    private function scope(array $options, array $inventoryDirectories, SelectionConfig $config): array
+    {
+        $declared = $config->declaredTestDirectories();
+        $conventions = $declared !== [] ? $declared : $inventoryDirectories;
+
+        return [
+            'selection' => $options['changed'] ? 'changed' : 'full',
+            'inventoryRestricted' => !$this->sameDirectories($inventoryDirectories, $conventions),
+            'filtered' => $options['filter'] !== null
+                || $options['without'] !== []
+                || $options['requires'] !== [],
+        ];
     }
 
     private function writeJson(string $path, array $document): void

@@ -825,7 +825,7 @@ check(!str_contains($mergedWithout['stdout'], 'Repository returns active users')
 
 $mergedRequires = cli(['--tests=examples/resources', '--requires=database', '--requires=missing']);
 checkSame(0, $mergedRequires['exit'], 'Repeated --requires exits successfully.');
-checkContains('No tests selected.', $mergedRequires['stdout'], 'Repeated --requires accumulates tags.');
+checkContains('No tests selected (excluded_by_filters)', $mergedRequires['stdout'], 'Repeated --requires accumulates tags.');
 
 $emptyTests = cli(['--tests=']);
 checkSame(2, $emptyTests['exit'], 'CLI refuses an empty --tests directory.');
@@ -889,6 +889,13 @@ $missingTestsHelp = cli(['--tests=missing-kaly-directory-' . bin2hex(random_byte
 checkSame(0, $missingTestsHelp['exit'], 'CLI --help ignores a missing test directory.');
 check(str_contains($missingTestsHelp['stdout'], 'Usage:'), 'CLI --help still prints usage with a missing test directory.');
 
+$emptyTestsDirectory = sys_get_temp_dir() . '/kaly-empty-tests-' . bin2hex(random_bytes(5));
+mkdir($emptyTestsDirectory, 0o777, true);
+SmokeState::$fixtures[] = $emptyTestsDirectory;
+$emptyRun = cli(['--tests=' . $emptyTestsDirectory]);
+checkSame(1, $emptyRun['exit'], 'A full run without any test file exits with 1.');
+check(str_contains($emptyRun['stdout'], 'No tests selected (no_tests_found)'), 'The empty inventory is reported.');
+
 $jsonPath = sys_get_temp_dir() . '/kaly-tests-smoke-report-' . bin2hex(random_bytes(6)) . '.json';
 $jsonRun = cli(['--tests=examples/resources', '--json=' . $jsonPath]);
 checkSame(0, $jsonRun['exit'], 'CLI full run exits successfully.');
@@ -901,6 +908,10 @@ checkSame(8, count($document['tests'] ?? []), 'The JSON report lists every case.
 checkSame(8, $document['totals']['expected'] ?? null, 'The JSON report counts expected cases.');
 checkSame(0, $document['totals']['missing'] ?? null, 'The JSON report counts missing cases.');
 checkSame([], $document['missing'] ?? null, 'The JSON report lists no missing ids.');
+checkSame(null, $document['emptyReason'] ?? null, 'A non-empty JSON report has no empty reason.');
+checkSame('full', $document['scope']['selection'] ?? null, 'The JSON report exposes a full selection.');
+checkSame(false, $document['scope']['inventoryRestricted'] ?? null, 'The JSON report exposes an unrestricted inventory.');
+checkSame(false, $document['scope']['filtered'] ?? null, 'The JSON report exposes no filters.');
 check(isset($document['phases']['discoveryMs'], $document['phases']['planningMs'], $document['phases']['acquisitionMs']), 'The JSON report exposes phases.');
 
 $temporaryCase = null;

@@ -14,9 +14,17 @@ use function count;
 /** @internal */
 final class JsonReporter
 {
-    /** @param array<string, float> $phases */
-    public function document(RunResult $result, array $phases, ?Selection $selection = null): array
-    {
+    /**
+     * @param array<string, float> $phases
+     * @param array{selection: string, inventoryRestricted: bool, filtered: bool}|null $scope
+     */
+    public function document(
+        RunResult $result,
+        array $phases,
+        ?Selection $selection = null,
+        ?array $scope = null,
+        ?string $emptyReason = null,
+    ): array {
         $totals = $result->counts();
         $totals['assertions'] = $result->assertions();
         $totals['timeMs'] = $result->durationMs;
@@ -30,6 +38,8 @@ final class JsonReporter
             'planningErrors' => $result->planningErrors,
             'runtimeErrors' => $result->runtimeErrors,
             'missing' => $result->missingIds(),
+            'emptyReason' => $emptyReason,
+            'scope' => $scope,
             'workerResources' => $result->workerResources,
             'selection' => $selection === null ? null : [
                 'fullRun' => $selection->fullRun,

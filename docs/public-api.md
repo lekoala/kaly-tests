@@ -72,9 +72,10 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--bootstrap=FILE` | none | Load a project bootstrap after the package autoloader and before discovery |
 | `--help`, `-h` | | Print usage |
 
-Exit codes: `0` success/help/empty selection, `1` test failures, risky tests
-without `--allow-risky`, or planning errors, `2` invalid invocation,
-configuration, discovery or Git context.
+Exit codes: `0` success, help, or an empty selection explained by a reason;
+`1` test failures, an incomplete run, `no_tests_found`, risky tests without
+`--allow-risky`, or planning errors; `2` invalid invocation, configuration,
+discovery or Git context.
 
 By default, a full run discovers every directory declared by
 `SelectionConfig::tests()`. When no selection file exists, that is `tests`. An
@@ -98,11 +99,16 @@ exits with `2`. A changed bootstrap inside the workspace invalidates
 ## JSON report
 
 `--json=FILE` writes a document with `schemaVersion: 1`, `totals`, `phases`,
-`planningErrors`, `runtimeErrors`, `missing`, `workerResources`, `selection`
-(or `null` without `--changed`) and `tests`. `totals.expected` counts the
-planned cases and `missing` lists the planned ids that produced no terminal
-result; the text report prints a `MISSING` line for each one and the run exits
-with `1`. Each test exposes `id`, `status`, `message`,
+`planningErrors`, `runtimeErrors`, `missing`, `emptyReason`, `scope`,
+`workerResources`, `selection` (or `null` without `--changed`) and `tests`.
+`totals.expected` counts the planned cases and `missing` lists the planned ids
+that produced no terminal result; the text report prints a `MISSING` line for
+each one and the run exits with `1`.
+
+`emptyReason` is `no_workspace_changes`, `no_relevant_changes`,
+`excluded_by_filters` or `no_tests_found`, or `null` for a non-empty run.
+`scope` reports `selection` (`full` or `changed`), `inventoryRestricted` and
+`filtered`, so an agent can tell a full run from a selected or filtered one. Each test exposes `id`, `status`, `message`,
 `assertions`, `durationMs`, `acquisitionMs`, `testMs`, `cleanupMs` and
 `resources`. This schema is an experimental output for tooling, not a frozen
 format; changes are recorded in the changelog.

@@ -140,15 +140,18 @@ guarantee.
 
 | Situation | Behavior |
 | --- | --- |
-| No changes | Empty selection, `No tests selected.`, exit `0` |
-| Only documentation changes | Empty selection, exit `0` |
-| Configuration invalid or missing test directory | `SelectionError`, CLI exit `2` |
-| Changes but zero discovered tests | Discovery error, exit `2` |
+| No changes | `no_workspace_changes`, exit `0` |
+| Only documentation or local-state changes | `no_relevant_changes`, exit `0` |
+| No test file in the inventory | `no_tests_found`, exit `1` |
+| Configuration invalid or missing test directory | `InvalidArgumentException`, exit `2` |
+| A selected test file disappeared before discovery | Error, exit `2` |
 | No changes but previous failures exist | Failed files are selected |
-| Selected file disappeared before discovery | Warning; the file is dropped |
+| Filters remove every plan | `excluded_by_filters`, exit `0` |
 
 `--filter`, `--without` and `--requires` apply after planning and can reduce a
-selection to zero; that is reported as `No tests selected.` with exit `0`.
+selection to zero; that is reported as `excluded_by_filters` with exit `0`.
+Every empty outcome prints `No tests selected (<reason>).`, and the JSON report
+carries the same token in `emptyReason`.
 
 ## Limits
 

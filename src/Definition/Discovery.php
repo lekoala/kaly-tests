@@ -47,9 +47,11 @@ final class Discovery
 {
     /**
      * @param list<string> $paths Files or directories
+     * @param bool $allowEmpty Return an empty list instead of failing when no
+     *        test file is found. The CLI reports that case as no_tests_found.
      * @return list<DiscoveredTest>
      */
-    public function discover(array $paths, string $root): array
+    public function discover(array $paths, string $root, bool $allowEmpty = false): array
     {
         $root = rtrim(str_replace('\\', '/', $root), '/');
         $files = [];
@@ -89,6 +91,10 @@ final class Discovery
         usort($files, static fn (string $a, string $b): int => $a <=> $b);
 
         if ($files === []) {
+            if ($allowEmpty) {
+                return [];
+            }
+
             throw new DiscoveryError(sprintf(
                 'No test files ending in ".test.php" were found in: %s.',
                 implode(', ', $paths),

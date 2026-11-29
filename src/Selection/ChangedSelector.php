@@ -258,6 +258,12 @@ final class ChangedSelector
             $reasons[$file] = array_values(array_unique($selected[$file]));
         }
 
+        $emptyReason = null;
+
+        if ($reasons === []) {
+            $emptyReason = $changes === [] ? 'no_workspace_changes' : 'no_relevant_changes';
+        }
+
         return new Selection(
             array_keys($reasons),
             $changes,
@@ -266,6 +272,7 @@ final class ChangedSelector
             [],
             $warnings,
             [],
+            $emptyReason,
         );
     }
 
