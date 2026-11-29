@@ -272,12 +272,7 @@ final class FailedHistory
             return;
         }
 
-        $canClear = $outcome->successful
-            && $outcome->unrestricted
-            && !$outcome->filtered
-            && $outcome->fullSelection;
-
-        if (!$canClear || $state['marker'] === null) {
+        if (!$outcome->mayClear || $state['marker'] === null) {
             return;
         }
 

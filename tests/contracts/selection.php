@@ -1058,38 +1058,29 @@ $first->snapshot();
 $second = new FailedHistory($historyPath);
 $second->snapshot();
 
-$first->update([], false, [], [], new RunOutcome('run-a', ['worker_lifecycle'], false, true, false, true));
+$first->update([], false, [], [], new RunOutcome('run-a', ['worker_lifecycle'], false));
 $marker = (new FailedHistory($historyPath))->marker();
 checkSame('run-a', $marker['runId'] ?? null, 'A lifecycle failure records the incomplete marker.');
 
-$second->update([], false, [], [], new RunOutcome('run-b', [], true, true, false, true));
+$second->update([], false, [], [], new RunOutcome('run-b', [], true));
 $marker = (new FailedHistory($historyPath))->marker();
 checkSame('run-a', $marker['runId'] ?? null, 'A stale successful run cannot clear a newer marker.');
 
 $third = new FailedHistory($historyPath);
 $third->snapshot();
-$third->update([], false, [], [], new RunOutcome('run-c', [], true, true, false, true));
+$third->update([], false, [], [], new RunOutcome('run-c', [], true));
 checkSame(null, (new FailedHistory($historyPath))->marker(), 'A fresh successful full run clears the marker.');
 checkSame([], glob($historyRoot . '/failed.json.tmp-*') ?: [], 'No temporary history file is left behind.');
 
-foreach ([
-    ['restricted', false, false],
-    ['filtered', true, true],
-] as [$label, $unrestricted, $filtered]) {
+foreach (['restricted', 'filtered'] as $label) {
     $path = $historyRoot . '/' . $label . '.json';
     $seed = new FailedHistory($path);
     $seed->snapshot();
-    $seed->update([], false, [], [], new RunOutcome('run-' . $label, ['worker_lifecycle'], false, true, false, true));
+    $seed->update([], false, [], [], new RunOutcome('run-' . $label, ['worker_lifecycle'], false));
 
     $successful = new FailedHistory($path);
     $successful->snapshot();
-    $successful->update(
-        [],
-        false,
-        [],
-        [],
-        new RunOutcome('run-' . $label . '-next', [], true, $unrestricted, $filtered, true),
-    );
+    $successful->update([], false, [], [], new RunOutcome('run-' . $label . '-next', [], false));
 
     $marker = (new FailedHistory($path))->marker();
     checkSame('run-' . $label, $marker['runId'] ?? null, 'A ' . $label . ' successful run cannot clear the marker.');

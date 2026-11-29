@@ -16,7 +16,6 @@ final class Selection
      * @param list<string> $fullReasons
      * @param list<string> $warnings
      * @param list<string> $unclassified
-     * @param string|null $emptyReason Stable token explaining an empty selection
      */
     public function __construct(
         public readonly array $files,
@@ -26,7 +25,6 @@ final class Selection
         public readonly array $fullReasons,
         public readonly array $warnings,
         public readonly array $unclassified,
-        public readonly ?string $emptyReason = null,
     ) {}
 
     public function isEmpty(): bool

@@ -196,7 +196,7 @@ final class Application
 
             if ($selection->isEmpty()) {
                 $this->reportEmpty(
-                    $selection->emptyReason ?? 'no_relevant_changes',
+                    $selection->changes === [] ? 'no_workspace_changes' : 'no_relevant_changes',
                     $options['json'],
                     $this->emptyPhases($selectionMs, 0.0, 0.0),
                     $selection,
@@ -323,14 +323,14 @@ final class Application
 
             $fullSelection = !$options['changed'] || ($selection !== null && $selection->fullRun);
 
-            $outcome = new RunOutcome(
-                $this->runId,
-                $incompleteReasons,
-                $result->isSuccessful($options['allowRisky']),
-                $scope['inventoryRestricted'] === false,
-                $scope['filtered'],
-                $fullSelection,
-            );
+            // Only a complete, successful, unrestricted and unfiltered run
+            // covering the whole inventory may clear the incomplete marker.
+            $mayClear = $result->isSuccessful($options['allowRisky'])
+                && $scope['inventoryRestricted'] === false
+                && !$scope['filtered']
+                && $fullSelection;
+
+            $outcome = new RunOutcome($this->runId, $incompleteReasons, $mayClear);
 
             $history->update($statuses, $options['allowRisky'], $planningErrorIds, $plannedIds, $outcome);
 
