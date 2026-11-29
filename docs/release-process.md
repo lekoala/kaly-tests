@@ -9,7 +9,7 @@ publication. This repository contains no automatic release workflow.
 
 - [x] Package identity, namespace, binary and MIT copyright recorded. Provenance
       is documented in [design.md](design.md) with the full source SHA.
-- [x] Contract suite imported independently; 153 engine and 104 selection checks
+- [x] Contract suite imported independently; 165 engine and 123 selection checks
       pass with assertions enabled and with `zend.assertions=-1`.
 - [ ] CI matrix executed on PHP 8.3/8.4/8.5/8.6 with Kaly DI 0.4 and 0.6. The
       workflow is configured; local results are not a substitute.
@@ -18,9 +18,11 @@ publication. This repository contains no automatic release workflow.
       The example provider refuses a missing DSN and a non-disposable database
       name before its first write.
 - [x] Workspace selection covered by the contract harness: mappings with
-      multiple targets, repeated module declarations, invalidation priority,
-      stray test files, unknown changes, previous failures, deletes/renames and
-      combined changes.
+      multiple targets (including Markdown assets), repeated module
+      declarations, invalidation priority, stray test files, custom test
+      directories, full-run inventory from `SelectionConfig`, planning-error
+      history, unknown changes, previous failures, deletes/renames and combined
+      changes.
 - [x] Public surface and `@internal` annotations reviewed; CLI options, exit
       codes and JSON schema documented.
 - [x] `composer.json` validated strictly; executable mode, autoload files and

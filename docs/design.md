@@ -57,37 +57,17 @@ behavior should follow demonstrated friction in applications.
 
 ## Provenance
 
-The validated engine was imported unchanged from the historical spike:
-
-| Item | Value |
-| --- | --- |
-| Repository | `kaly-test` (local checkout; no remote configured) |
-| Branch | `spike/dependency-driven` |
-| Commit | `db1c016629ef962eb127d1b443d4952c1ea7d42e` |
-| Commit subject | `phase 5: prepare the experimental 0.1 surface and documentation` |
-| Imported paths | `spike/src/` to `src/`, `spike/bin/kaly-tests` to `bin/kaly-tests` |
-
-The pre-port baseline was reproduced on the historical checkout: 131 engine
-checks and 76 selection checks passed. The import reproduced those counts, then
-adapted paths, namespace, binary resolution and packaging. Later regression
-fixes added 22 engine checks and 28 selection checks; the imported engine
-behavior is otherwise unchanged.
+The engine was imported from the validated historical spike. The exact source
+commit, imported paths and import evidence are kept in the development
+repository's `CONTRIBUTING.md` for maintainers.
 
 ## Evidence and limits
 
-Local verification on 2026-11-29 used PHP 8.3.6, 8.4.1, 8.5.13 and 8.6.0 with
-Kaly DI 0.4.0 and 0.6.1:
-
-- `composer test`: 153 engine checks and 104 selection checks.
-- `composer test:no-assertions`: the same checks with `zend.assertions=-1`
-  forwarded to both child harnesses.
-- `composer test:postgres` against a disposable PostgreSQL 19 container: 10
-  checks covering a constraint error, rollback, commit visibility from a second
-  connection, reset, the sequence caveat and worker invalidation after a cleanup
-  failure. The example provider refuses a missing DSN and a non-disposable
-  database name before its first write.
-- The examples and a clean Composer consumer were verified against the packaged
-  binary. The distribution archive was installed in a second consumer.
+Local verification covered PHP 8.3 through 8.6, both declared Kaly DI series,
+the contract suite with assertions enabled and disabled, a disposable
+PostgreSQL 19 database, the examples, and an archive installed in a clean
+Composer consumer. Exact counts and dates belong to the release record, not to
+this design document.
 
 The historical experiments support the resource model and selection-before-discovery.
 They do not establish a universal speed advantage, sound impact analysis,

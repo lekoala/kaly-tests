@@ -13,6 +13,19 @@ vendor/bin/kaly-tests --changed
 vendor/bin/kaly-tests --changed=origin/main --plan
 ```
 
+A plan is an inspection, not an execution:
+
+```text
+Changed:
+  M src/Booking/Service.php
+
+Selected: 1 test file(s)
+  tests/Booking/Service.test.php
+
+Reasons:
+  tests/Booking/Service.test.php: module Booking (src/Booking/Service.php)
+```
+
 `--changed` combines the working tree status (including untracked files) with,
 when a reference is given, `git diff --name-status REF...HEAD`. The three-dot
 form compares the merge base, so commits already on the reference branch are not
@@ -40,16 +53,21 @@ return SelectionConfig::create()
 
 | Method | Effect |
 | --- | --- |
-| `tests(...$directories)` | Test directories scanned for the inventory; defaults to `tests` |
+| `tests(...$directories)` | Test directories for the inventory and a default full run; defaults to `tests` |
 | `map($source, $target)` | A change under `$source` selects tests under `$target`; every matching map contributes |
 | `invalidateOn(...$paths)` | A change under any path forces a full run, before documentation exclusion |
 | `module($module, ...$dependsOn)` | Declares that `$module` consumes the listed modules; repeated calls merge |
 
 Module names are matched against `src/<module>/`. By default, a change to
-`src/Booking/...` selects `tests/Booking/...`. A dependency declaration selects
-the consumer's test prefix transitively, even when a directory map matched
-first. This is why the mapped-module test exists: a binding or shared-module
-change must not disappear behind an earlier mapping.
+`src/Booking/...` selects `<test-directory>/Booking/...` in every configured test
+directory. A dependency declaration selects the consumer's test prefix
+transitively, even when a directory map matched first. This is why the
+mapped-module test exists: a binding or shared-module change must not disappear
+behind an earlier mapping.
+
+The directories declared by `tests()` are also the default inventory for a full
+run. An explicit `--tests=DIR` overrides them for that invocation, so use one or
+the other consistently in CI.
 
 ## Built-in rules
 
@@ -82,11 +100,14 @@ change widens selection rather than silently dropping tests.
 ## Failure history
 
 Previous failures are added to the candidate files until they pass or their file
-disappears. The default store is `.kaly-tests/failed.json`; change it with
-`--failed-history=FILE`, or disable it with `--no-failed-history`. A plan does
-not write history: `--plan` reads the store for selection but never prunes or
-updates it. Skipped and excluded cases are never treated as successes. A risky
-case is retained unless the run used `--allow-risky`.
+disappears. Planning errors are retained in the same store under a separate
+list, so a clean `--changed` run reintroduces a test whose signature or resource
+is still invalid. A planning entry is cleared as soon as the test plans
+successfully again. The default store is `.kaly-tests/failed.json`; change it
+with `--failed-history=FILE`, or disable it with `--no-failed-history`. A plan
+does not write history: `--plan` reads the store for selection but never prunes
+or updates it. Skipped and excluded cases are never treated as successes. A
+risky case is retained unless the run used `--allow-risky`.
 
 The history is a local JSON file with no locking. Add `.kaly-tests/` to
 `.gitignore`: the selector already ignores it, so an untracked history file does

@@ -34,17 +34,21 @@ when cleanup succeeds. When cleanup also fails, it throws a `ResourceException`
 whose message starts with the primary error and lists every cleanup failure;
 the primary error is available as `getPrevious()`.
 
+An invalid callback signature is also reported as a `ResourceException`. This
+keeps the internal planning error out of the public contract while preserving
+its message.
+
 ## Documented exceptions
 
 | Exception | Namespace | Meaning |
 | --- | --- | --- |
 | `AssertionFailure` | `Kaly\Tests\Assertion` | An assertion failed; extends `RuntimeException` |
-| `DiscoveryError` | `Kaly\Tests\Definition` | A test file cannot be loaded or returns an invalid value |
-| `ResourceException` | `Kaly\Tests\Resource` | Resource definition, acquisition or cleanup failure |
+| `ResourceException` | `Kaly\Tests\Resource` | Resource definition, acquisition or cleanup failure, or an invalid `Runtime` signature |
 | `SelectionError` | `Kaly\Tests\Selection` | Invalid selection configuration or Git context |
 
-`PlanningError` and `PlanningResult` are internal. Planning failures reach the
-CLI as reported errors; callers that use the planner directly are relying on an
+`DiscoveryError`, `PlanningError` and `PlanningResult` are internal. Discovery
+failures reach the CLI with exit `2`; planning failures are reported per test
+with exit `1`. Callers that use those internals directly are relying on an
 internal contract.
 
 ## CLI
@@ -53,15 +57,15 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--tests=DIR` | `tests` | Test directory |
+| `--tests=DIR` | from `SelectionConfig::tests()`, else `tests` | Test directory; overrides the configured directories for this run |
 | `--resources=FILE` | `<tests>/resources.php` | Resource definitions |
 | `--selection=FILE` | `<tests>/selection.php` | Selection configuration |
 | `--changed[=REF]` | off | Select from working-tree changes, optionally since a Git reference |
 | `--failed-history=FILE` | `.kaly-tests/failed.json` | Failure history store |
 | `--no-failed-history` | off | Do not read or write failure history |
 | `--filter=REGEX` | none | Keep cases whose id matches; a bare value is a literal substring |
-| `--without=TAG[,TAG]` | none | Skip plans using any listed resource tag |
-| `--requires=TAG[,TAG]` | none | Keep only plans using all listed tags |
+| `--without=TAG[,TAG]` | none | Skip plans using any listed resource tag; repeatable, values accumulate |
+| `--requires=TAG[,TAG]` | none | Keep only plans using all listed tags; repeatable, values accumulate |
 | `--plan` | off | Print the plan without executing or writing failure history |
 | `--json=FILE` | none | Write a JSON report |
 | `--allow-risky` | off | Accept cases that executed no assertion |
@@ -71,6 +75,12 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 Exit codes: `0` success/help/empty selection, `1` test failures, risky tests
 without `--allow-risky`, or planning errors, `2` invalid invocation,
 configuration, discovery or Git context.
+
+By default, a full run discovers every directory declared by
+`SelectionConfig::tests()`. When no selection file exists, that is `tests`. An
+explicit `--tests=DIR` overrides the configured directories for the current
+invocation; `--changed` still uses the selection configuration for its
+candidate inventory.
 
 `--bootstrap` is optional. Its path is resolved relative to the current working
 directory unless absolute. It runs after the engine autoloader and before test

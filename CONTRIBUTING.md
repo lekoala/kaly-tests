@@ -36,6 +36,28 @@ type/flow diagnostics in the imported engine. Fixing them is a separate,
 deliberate change, not a reformat of the import. Do not add another analyzer in
 the meantime.
 
+## Provenance and verification record
+
+The engine was imported from the historical `kaly-test` spike:
+
+| Item | Value |
+| --- | --- |
+| Repository | `kaly-test` (local checkout; no remote configured) |
+| Branch | `spike/dependency-driven` |
+| Commit | `db1c016629ef962eb127d1b443d4952c1ea7d42e` |
+| Commit subject | `phase 5: prepare the experimental 0.1 surface and documentation` |
+| Imported paths | `spike/src/` to `src/`, `spike/bin/kaly-tests` to `bin/kaly-tests` |
+
+The pre-port baseline was 131 engine checks and 76 selection checks. The import
+reproduced those counts, then adapted paths, namespace, binary resolution and
+packaging. Later regression fixes added 34 engine checks and 47 selection
+checks; the imported engine behavior is otherwise unchanged.
+
+Local verification on 2026-11-29 used PHP 8.3.6, 8.4.1, 8.5.13 and 8.6.0 with
+Kaly DI 0.4.0 and 0.6.1: 165 engine checks and 123 selection checks with
+assertions on and off, 10 PostgreSQL 19 checks, and an archive installed in a
+clean Composer consumer. The GitHub CI matrix remains a separate gate.
+
 ## Scope
 
 Keep changes narrowly scoped: separate behavior changes from formatting, file

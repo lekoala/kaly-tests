@@ -14,8 +14,9 @@ Resources live in `tests/resources.php` by default (or the file passed with
 
 declare(strict_types=1);
 
-use App\Tests\Resources\FrozenClock;
-use App\Tests\Resources\TempDirectory;
+use App\Database;
+use App\FrozenClock;
+use App\TempDirectory;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Resource\Scope;
 
@@ -35,6 +36,10 @@ return ResourceDefinitions::create()
     ->tag(Database::class, 'database');
 ```
 
+`FrozenClock`, `TempDirectory` and `Database` are placeholder application
+classes under `src/`; map `App\` to `src/` in Composer as shown in
+[Getting started](getting-started.md).
+
 The exact signature is:
 
 ```php
@@ -48,12 +53,23 @@ ResourceDefinitions::factory(
 ResourceDefinitions::tag(string $id, string ...$tags): self
 ```
 
-The resource id is the class name requested by a test parameter. A factory
-declares its own dependencies through its typed parameters; those dependencies
-are resolved recursively and must be registered too. `tag()` enables the
-`--without=TAG` and `--requires=TAG` CLI filters.
+The resource id is normally the class name requested by a test parameter. It
+may also be an interface, which is the usual way to replace an external
+boundary: declare the parameter with the interface type and register the
+concrete factory under the interface id.
+
+A factory declares its own dependencies through its typed parameters; those
+dependencies are resolved recursively and must be registered too. A release
+callback receives the released instance as its only argument. It cannot declare
+additional dependencies; resolve any auxiliary cleanup through the resource
+itself. `tag()` enables the `--without=TAG` and `--requires=TAG` CLI filters.
+
+Tags propagate through the resource dependency graph. A test that requires a
+resource which itself depends on a tagged resource inherits that tag.
 
 ## Two lifetimes
+
+In 0.1, a worker is one CLI run, or one `Runtime::invoke()` call.
 
 | Scope | Lifetime | Typical use |
 | --- | --- | --- |

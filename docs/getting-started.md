@@ -65,6 +65,16 @@ return [
 vendor/bin/kaly-tests
 ```
 
+```text
+PASSED  tests/Example.test.php::VAT is included in the total
+
+Tests: 1, passed: 1, failed: 0, errors: 0, skipped: 0, risky: 0, assertions: 1, time: 2.4 ms
+Phases: selection 0.0 ms, discovery 1.1 ms, planning 1.2 ms, execution 2.4 ms (acquisition 0.0 ms, test 1.5 ms, cleanup 0.0 ms)
+```
+
+Timings vary; the line format is stable enough for humans, not a machine
+contract.
+
 The default test directory is `tests`. The runner discovers files ending in
 `.test.php`, recursively, in sorted order. A file may return one
 `TestDefinition` or a list of them.
@@ -80,17 +90,31 @@ declared once in `tests/resources.php` (or another file passed with
 
 declare(strict_types=1);
 
-use App\Tests\Resources\FrozenClock;
+use App\FrozenClock;
 use Kaly\Tests\Resource\ResourceDefinitions;
 
 return ResourceDefinitions::create()
     ->factory(FrozenClock::class, static fn (): FrozenClock => new FrozenClock());
 ```
 
+`src/FrozenClock.php` is an application class under the `App\` namespace mapped
+to `src/`. The test file is complete:
+
 ```php
-test('Frozen clock returns the fixed timestamp', function (FrozenClock $clock): void {
-    expect($clock->now())->toBe('2026-01-01 12:00:00');
-});
+<?php
+
+declare(strict_types=1);
+
+use App\FrozenClock;
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('Frozen clock returns the fixed timestamp', function (FrozenClock $clock): void {
+        expect($clock->now())->toBe('2026-01-01 12:00:00');
+    }),
+];
 ```
 
 The default file is optional; a suite without resources needs no
@@ -98,7 +122,9 @@ The default file is optional; a suite without resources needs no
 
 ## Selection configuration
 
-`--changed` reads `tests/selection.php` (or `--selection=FILE`). See
+`--changed` reads `tests/selection.php` (or `--selection=FILE`). The
+`tests()` directories declared there are also the default inventory for a full
+run; an explicit `--tests=DIR` overrides them for that invocation. See
 [Workspace selection](selection.md).
 
 ## Commands and exit codes

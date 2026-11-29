@@ -49,6 +49,20 @@ First experimental release, ported from the validated `kaly-test` spike commit
   overwrite another's failure-history entry.
 - The JSON report keeps `tests[].resources` and fails with exit `2` when the
   destination cannot be written, including an existing directory.
+- Planning errors are retained in the failure history and reintroduced by
+  `--changed`; they are cleared as soon as the test plans again.
+- A mapped Markdown asset is selected through its map instead of being ignored
+  as documentation.
+- Module prefixes use every configured test directory, including custom
+  directories such as `spec/`.
+- A full run uses the `tests()` directories from `SelectionConfig`; an explicit
+  `--tests=DIR` overrides them for that invocation.
+- An invalid `Runtime::invoke()` signature is reported as a `ResourceException`
+  instead of leaking the internal planning error.
+- A factory that returns the wrong type is reported with the resource id and the
+  actual type.
+- CLI diagnostics include the exception class. Empty `--tests`, repeated
+  `--without`/`--requires` flags and `--changed=REF` are handled explicitly.
 
 ### Known limits
 
@@ -61,7 +75,8 @@ First experimental release, ported from the validated `kaly-test` spike commit
 
 ### Verification
 
-- 153 engine checks and 104 selection checks with assertions on and off.
-- 10 PostgreSQL checks against a disposable PostgreSQL 19 database.
-- Verified locally on PHP 8.3.6, 8.4.1, 8.5.13 and 8.6.0, with Kaly DI 0.4.0 and
-  0.6.1. The CI workflow declares PHP 8.3/8.4/8.5/8.6 and Kaly DI 0.4/0.6.
+- Independent contract suite passes with assertions enabled and disabled.
+- Opt-in PostgreSQL check passes against a disposable PostgreSQL 19 database.
+- Verified locally on PHP 8.3 through 8.6 with both declared Kaly DI series. The
+  CI workflow declares PHP 8.3/8.4/8.5/8.6 and Kaly DI 0.4/0.6; the matrix has
+  not been executed in CI yet.
