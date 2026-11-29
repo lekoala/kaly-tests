@@ -9,7 +9,7 @@ publication. This repository contains no automatic release workflow.
 
 - [x] Package identity, namespace, binary and MIT copyright recorded. Provenance
       is documented in [design.md](design.md) with the full source SHA.
-- [x] Contract suite imported independently; 195 engine and 190 selection checks
+- [x] Contract suite imported independently; 195 engine and 196 selection checks
       pass with assertions enabled and with `zend.assertions=-1`.
 - [x] CI matrix executed on PHP 8.3/8.4/8.5/8.6 with Kaly DI 0.4 and 0.6 for the
       0.1.0 tag. The 0.1.1 matrix runs after the release commit; local results
@@ -50,7 +50,7 @@ publication. This repository contains no automatic release workflow.
       concurrent run that cannot clear a newer marker.
 - [x] Empty outcomes carry `emptyReason`; a full run without tests exits with
       `1`. Selection diagnostics stay on stderr.
-- [x] Contract suite: 195 engine and 190 selection checks with assertions on and
+- [x] Contract suite: 195 engine and 196 selection checks with assertions on and
       off.
 - [x] PHP 8.3.6, 8.4.1, 8.5.13 and 8.6.0; Kaly DI 0.4.0 and 0.6.1.
 - [x] PostgreSQL 19 checks and PostgreSQL examples.
