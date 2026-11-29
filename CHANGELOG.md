@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.1.2
+
+Ergonomics pass, driven by two real repositories. No behaviour change for an
+existing test file.
+
+### Added
+
+- Assertions: `notToBe`, `notToEqual`, `notToBeNull`, `notToContain`,
+  `notToHaveKey`, `notToBeEmpty`, `toBeEmpty`, `toStartWith`, `toEndWith`,
+  `toBeGreaterThan`, `toBeGreaterThanOrEqual`, `toBeLessThan`,
+  `toBeLessThanOrEqual`, `toBeString`, `toBeInt`, `toBeFloat`, `toBeArray`,
+  `toBeBool`, `toBeFile`, `toBeDirectory`.
+- `toThrow()` accepts `messageContains:` and refuses to capture the runner's own
+  control signals: an inner assertion failure stays a failure and a dynamic skip
+  stays a skip.
+- `expect($value, $context)` prefixes every failure of the chain with a context.
+- A failure carries the calling file and line. The text report prints `at
+  path:line`; the JSON report exposes `location`.
+- `skip(string $reason)` skips at execution time, after acquisition, with the
+  normal cleanup. A skip during acquisition is an error, and a cleanup failure
+  wins over a skip.
+- `TestDefinition::withDataset(iterable)` accepts any iterable of argument rows;
+  a string key names the case.
+- `SelectionConfig::map()` accepts exact files as well as directories, on both
+  sides. Paths match on a boundary, so `src/Foo.php` never matches
+  `src/FooBar.php`.
+- The failure history is partitioned by the resources file actually resolved:
+  `tests/resources.php` keeps the shared store, any other file gets
+  `.kaly-tests/compositions/<path>.json`. `--failed-history` still wins.
+- A planning error for an unregistered resource points at a `resources.php`
+  found next to the failing test file.
+
+### Changed
+
+- A dynamic skip is a distinct status from the declarative one but shares its
+  history semantics: it never clears a previous failure.
+- The assertion message text is not a compatibility surface; the structured
+  data is.
+
 ## 0.1.1
 
 Reliability release for the selection gate and the failure history.

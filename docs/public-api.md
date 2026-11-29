@@ -10,7 +10,8 @@ visibility must be `public`; implementation classes carry an `@internal` marker.
 namespace Kaly\Tests;
 
 function test(string $name, Closure $callback): TestDefinition;
-function expect(mixed $actual): Expectation;
+function expect(mixed $actual, string $context = ''): Expectation;
+function skip(string $reason): never;
 ```
 
 `src/functions.php` is loaded through Composer `autoload.files`.
@@ -19,15 +20,24 @@ function expect(mixed $actual): Expectation;
 
 | Contract | Namespace | Signature |
 | --- | --- | --- |
-| `TestDefinition` | `Kaly\Tests\Definition` | `with(array ...$rows): self`, `withNamed(string $name, array $arguments = []): self`, `skip(string $reason): self` |
-| `Expectation` | `Kaly\Tests\Assertion` | `toBe`, `toEqual`, `toBeTrue`, `toBeFalse`, `toBeNull`, `toBeInstanceOf(string $class)`, `toHaveCount(int $expected)`, `toContain(mixed $needle)`, `toHaveKey(int\|string $key)`, `toMatch(string $pattern)`, `toThrow(string $expectedClass)` |
+| `TestDefinition` | `Kaly\Tests\Definition` | `with(array ...$rows): self`, `withNamed(string $name, array $arguments = []): self`, `withDataset(iterable $cases): self`, `skip(string $reason): self` |
+| `Expectation` | `Kaly\Tests\Assertion` | `toBe`, `notToBe`, `toEqual`, `notToEqual`, `toBeTrue`, `toBeFalse`, `toBeNull`, `notToBeNull`, `toBeInstanceOf(string $class)`, `toBeEmpty()`, `notToBeEmpty()`, `toHaveCount(int $expected)`, `toContain(mixed $needle)`, `notToContain(mixed $needle)`, `toHaveKey(int\|string $key)`, `notToHaveKey(int\|string $key)`, `toMatch(string $pattern)`, `toStartWith(string $prefix)`, `toEndWith(string $suffix)`, `toBeGreaterThan`, `toBeGreaterThanOrEqual`, `toBeLessThan`, `toBeLessThanOrEqual` (`int\|float`), `toBeString`, `toBeInt`, `toBeFloat`, `toBeArray`, `toBeBool`, `toBeFile`, `toBeDirectory`, `toThrow(string $expectedClass, ?string $messageContains = null)` |
 | `ResourceDefinitions` | `Kaly\Tests\Resource` | `create(): self`, `factory(string $id, Closure $factory, ?Closure $release = null, Scope $scope = Scope::Test): self`, `tag(string $id, string ...$tags): self` |
 | `Scope` | `Kaly\Tests\Resource` | Enum cases `Test` (`test`) and `Worker` (`worker`) |
 | `Runtime` | `Kaly\Tests` | `__construct(ResourceDefinitions $resources)`, `invoke(Closure $callback): mixed` |
 | `SelectionConfig` | `Kaly\Tests\Selection` | `create(): self`, `tests(string ...$directories): self`, `map(string $source, string $target): self`, `invalidateOn(string ...$paths): self`, `module(string $module, string ...$dependsOn): self` |
 
 `TestDefinition` is returned by a test file. `Expectation` accepts the exact
-method list above; there is no `__call()` and no generated assertion.
+method list above; there is no `__call()` and no generated assertion. `map()`
+takes directories or exact files on both sides, matched on a path boundary.
+
+`skip()` is only meaningful in the body of a scenario: it runs the normal
+cleanup and produces a `skipped` case. A resource factory that calls it is an
+error, and a cleanup failure takes precedence over the skip.
+
+The assertion message is human text and may change between versions. The
+machine-readable parts are the case status, the context, and the caller file and
+line reported as `location` in the JSON report.
 
 `Runtime::invoke()` rethrows the callable or acquisition exception unchanged
 when cleanup succeeds. When cleanup also fails, it throws a `ResourceException`
@@ -62,7 +72,7 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--resources=FILE` | `<tests>/resources.php` | Resource definitions |
 | `--selection=FILE` | `<tests>/selection.php` | Selection configuration |
 | `--changed[=REF]` | off | Select from working-tree changes, optionally since a Git reference |
-| `--failed-history=FILE` | `.kaly-tests/failed.json` | Failure history store |
+| `--failed-history=FILE` | per resolved resources file: `.kaly-tests/failed.json` for `tests/resources.php`, `.kaly-tests/compositions/<path>.json` otherwise | Failure history store |
 | `--no-failed-history` | off | Do not read or write failure history |
 | `--filter=REGEX` | none | Keep cases whose id matches; a bare value is a literal substring |
 | `--without=TAG[,TAG]` | none | Skip plans using any listed resource tag; repeatable, values accumulate |

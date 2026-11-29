@@ -9,7 +9,7 @@ publication. This repository contains no automatic release workflow.
 
 - [x] Package identity, namespace, binary and MIT copyright recorded. Provenance
       is documented in [design.md](design.md) with the full source SHA.
-- [x] Contract suite imported independently; 195 engine and 196 selection checks
+- [x] Contract suite imported independently; 220 engine and 218 selection checks
       pass with assertions enabled and with `zend.assertions=-1`.
 - [x] CI matrix executed on PHP 8.3/8.4/8.5/8.6 with Kaly DI 0.4 and 0.6 for the
       0.1.0 tag. The 0.1.1 matrix runs after the release commit; local results
@@ -61,6 +61,27 @@ publication. This repository contains no automatic release workflow.
       `no_tests_found` verified.
 - [ ] CI matrix for 0.1.1 after the release commit is pushed.
 - [ ] Maintainer approval and tag `0.1.1`.
+
+## 0.1.2 gate
+
+- [x] Assertion surface and diagnostics covered by the engine harness: negations
+      share the positive type check, comparisons, types, files, context,
+      caller location, `toThrow(messageContains:)` and its refusal to capture a
+      skip or an assertion failure.
+- [x] Dynamic skip covered: body only, cleanup guaranteed, cleanup failure wins,
+      acquisition skip is an error.
+- [x] Selection covered: exact-file maps on both sides, path boundary, nested
+      resources file diagnostic, iterable datasets.
+- [x] Failure history partitioned by the resolved resources file, including the
+      implicit/explicit equivalence and a nested file.
+- [x] Contract suite: 220 engine and 218 selection checks with assertions on and
+      off.
+- [x] Mago 1.61: `composer lint` and `composer analyze` exit with zero errors.
+- [x] Two real repositories replayed as integration harnesses: existing ports
+      stay green, flat-file mapping narrows to the declared consumers, and the
+      same contract file yields `skipped` on SQLite and `passed` on PostgreSQL.
+- [ ] CI matrix for 0.1.2 after the release commit is pushed.
+- [ ] Maintainer approval and tag `0.1.2`.
 
 After publication, verify a clean installation from the published distribution.
 Record actual results. Do not rewrite or silently replace a published tag.
