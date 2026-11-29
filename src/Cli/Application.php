@@ -6,6 +6,8 @@ namespace Kaly\Tests\Cli;
 
 use InvalidArgumentException;
 use Kaly\Tests\Definition\Discovery;
+use Kaly\Tests\Execution\Parallel\WorkerPool;
+use Kaly\Tests\Execution\Parallel\WorkerRunner;
 use Kaly\Tests\Execution\RunResult;
 use Kaly\Tests\Execution\Runner;
 use Kaly\Tests\Execution\TestResult;
@@ -13,9 +15,12 @@ use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Planning\PlanningResult;
 use Kaly\Tests\Planning\TestPlan;
 use Kaly\Tests\Reporting\JsonReporter;
+use Kaly\Tests\Reporting\JUnitReporter;
 use Kaly\Tests\Reporting\PlanReporter;
 use Kaly\Tests\Reporting\TextReporter;
 use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\RunContext;
+use Kaly\Tests\Resource\WorkerContext;
 use Kaly\Tests\Selection\ChangedSelector;
 use Kaly\Tests\Selection\FailedHistory;
 use Kaly\Tests\Selection\GitChanges;
@@ -38,6 +43,7 @@ use function bin2hex;
 use function dirname;
 use function explode;
 use function fwrite;
+use function getmypid;
 use function hrtime;
 use function implode;
 use function is_dir;
@@ -85,6 +91,10 @@ use const STDOUT;
  *   requires: list<string>,
  *   plan: bool,
  *   json: ?string,
+ *   junit: ?string,
+ *   workers: int,
+ *   workerTimeout: int,
+ *   workerDir: ?string,
  *   allowRisky: bool,
  *   help: bool
  * }
@@ -116,6 +126,11 @@ final class Application
     private function execute(array $argv): int
     {
         $options = $this->parse(array_slice($argv, 1));
+
+        // Hidden worker mode: skip supervisor setup and run the worker loop.
+        if ($options['workerDir'] !== null) {
+            return (new WorkerRunner())->run($options['workerDir']);
+        }
 
         // Help is answered before anything is validated or loaded. A broken
         // project must not prevent the CLI from explaining itself.
@@ -186,6 +201,9 @@ final class Application
         $scope = $this->scope($options, $inventoryDirectories, $selectionConfig);
         $selectionMs = 0.0;
 
+        $composition = $this->compositionName($resourcesPath);
+        $runContext = new RunContext($this->runId, $composition, $options['workers']);
+
         if ($options['changed']) {
             $selectionStartedAt = hrtime(true);
             $changes = (new GitChanges())->read($this->root, $options['changedRef']);
@@ -224,9 +242,11 @@ final class Application
                 $this->reportEmpty(
                     $selection->changes === [] ? 'no_workspace_changes' : 'no_relevant_changes',
                     $options['json'],
+                    $options['junit'],
                     $this->emptyPhases($selectionMs, 0.0, 0.0),
                     $selection,
                     $scope,
+                    $runContext,
                 );
 
                 return 0;
@@ -249,9 +269,11 @@ final class Application
             $this->reportEmpty(
                 'no_tests_found',
                 $options['json'],
+                $options['junit'],
                 $this->emptyPhases($selectionMs, $discoveryMs, 0.0),
                 $selection,
                 $scope,
+                $runContext,
             );
 
             return 1;
@@ -284,9 +306,11 @@ final class Application
             $this->reportEmpty(
                 $emptyReason,
                 $options['json'],
+                $options['junit'],
                 $this->emptyPhases($selectionMs, $discoveryMs, $planningMs),
                 $selection,
                 $scope,
+                $runContext,
             );
 
             return $emptyReason === 'no_tests_found' ? 1 : 0;
@@ -306,9 +330,24 @@ final class Application
             }
         }
 
-        $runner = new Runner($resources);
         $executionStartedAt = hrtime(true);
-        $raw = $runner->run($plans);
+
+        if ($options['workers'] > 1) {
+            $pool = new WorkerPool(
+                $this->root,
+                dirname(__DIR__, 2) . '/bin/kaly-tests',
+                $bootstrapPath,
+                $resourcesPath,
+                $runContext,
+                $options['workerTimeout'],
+            );
+            $raw = $pool->run($plans, $planning->errors);
+        } else {
+            $pid = getmypid();
+            $workerContext = new WorkerContext($runContext, 1, $pid === false ? 0 : $pid);
+            $raw = (new Runner($resources, $workerContext))->run($plans);
+        }
+
         $executionMs = (hrtime(true) - $executionStartedAt) / 1_000_000;
 
         $result = new RunResult(
@@ -318,6 +357,9 @@ final class Application
             $raw->workerResources,
             $raw->runtimeErrors,
             $expectedIds,
+            $runContext,
+            $raw->workers,
+            $raw->resourceStats,
         );
 
         if ($history !== null) {
@@ -384,6 +426,14 @@ final class Application
             $this->writeJson($options['json'], (new JsonReporter())->document($result, $phases, $selection, $scope));
         }
 
+        if ($options['junit'] !== null) {
+            $this->writeFile(
+                $options['junit'],
+                (new JUnitReporter())->report($result, $options['allowRisky']),
+                'JUnit XML report',
+            );
+        }
+
         return $result->exitCode($options['allowRisky']);
     }
 
@@ -406,6 +456,10 @@ final class Application
      *   requires: list<string>,
      *   plan: bool,
      *   json: ?string,
+     *   junit: ?string,
+     *   workers: int,
+     *   workerTimeout: int,
+     *   workerDir: ?string,
      *   allowRisky: bool,
      *   help: bool
      * }
@@ -429,6 +483,10 @@ final class Application
             'requires' => [],
             'plan' => false,
             'json' => null,
+            'junit' => null,
+            'workers' => 1,
+            'workerTimeout' => WorkerPool::DEFAULT_WORKER_TIMEOUT,
+            'workerDir' => null,
             'allowRisky' => false,
             'help' => false,
         ];
@@ -526,6 +584,26 @@ final class Application
                 continue;
             }
 
+            if (str_starts_with($argument, '--junit=')) {
+                $options['junit'] = $this->pathValue($argument, 8, '--junit');
+                continue;
+            }
+
+            if (str_starts_with($argument, '--workers=')) {
+                $options['workers'] = $this->intValue($argument, 10, '--workers', 1);
+                continue;
+            }
+
+            if (str_starts_with($argument, '--worker-timeout=')) {
+                $options['workerTimeout'] = $this->intValue($argument, 17, '--worker-timeout', 0);
+                continue;
+            }
+
+            if (str_starts_with($argument, '--worker=')) {
+                $options['workerDir'] = $this->pathValue($argument, 9, '--worker');
+                continue;
+            }
+
             throw new InvalidArgumentException('Unknown option: ' . $argument);
         }
 
@@ -538,6 +616,23 @@ final class Application
 
         if ($value === '') {
             throw new InvalidArgumentException($option . ' requires a non-empty path.');
+        }
+
+        return $value;
+    }
+
+    private function intValue(string $argument, int $prefixLength, string $option, int $min): int
+    {
+        $raw = trim(substr($argument, $prefixLength));
+
+        if ($raw === '' || preg_match('/^\d+$/', $raw) !== 1) {
+            throw new InvalidArgumentException($option . ' requires an integer >= ' . $min . '.');
+        }
+
+        $value = (int) $raw;
+
+        if ($value < $min) {
+            throw new InvalidArgumentException($option . ' requires an integer >= ' . $min . '.');
         }
 
         return $value;
@@ -924,7 +1019,7 @@ final class Application
     }
 
     /**
-     * Reports a run that selected no case, in text and optionally JSON.
+     * Reports a run that selected no case, in text and optionally JSON/JUnit.
      *
      * @param array<string, float> $phases
      * @param array{selection: string, inventoryRestricted: bool, filtered: bool} $scope
@@ -932,23 +1027,51 @@ final class Application
     private function reportEmpty(
         string $emptyReason,
         ?string $json,
+        ?string $junit,
         array $phases,
         ?Selection $selection,
         array $scope,
+        RunContext $runContext,
     ): void {
         fwrite(STDOUT, 'No tests selected (' . $emptyReason . ").\n");
 
-        if ($json === null) {
-            return;
+        $emptyResult = new RunResult([], [], 0.0, [], [], [], $runContext);
+
+        if ($json !== null) {
+            $this->writeJson($json, (new JsonReporter())->document(
+                $emptyResult,
+                $phases,
+                $selection,
+                $scope,
+                $emptyReason,
+            ));
         }
 
-        $this->writeJson($json, (new JsonReporter())->document(
-            new RunResult([], [], 0.0),
-            $phases,
-            $selection,
-            $scope,
-            $emptyReason,
-        ));
+        if ($junit !== null) {
+            $this->writeFile(
+                $junit,
+                (new JUnitReporter())->report($emptyResult, false),
+                'JUnit XML report',
+            );
+        }
+    }
+
+    private function compositionName(?string $resourcesPath): string
+    {
+        if ($resourcesPath === null) {
+            return 'default';
+        }
+
+        $root = rtrim($this->normalizePath(realpath($this->root) ?: $this->root), '/');
+        $real = $this->normalizePath(realpath($resourcesPath) ?: $resourcesPath);
+
+        if (str_starts_with($real, $root . '/')) {
+            $relative = substr($real, strlen($root) + 1);
+
+            return $relative === 'tests/resources.php' ? 'default' : $relative;
+        }
+
+        return $real;
     }
 
     /** @return array<string, float> */
@@ -983,10 +1106,16 @@ final class Application
 
     private function writeJson(string $path, array $document): void
     {
+        $contents = json_encode($document, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
+        $this->writeFile($path, $contents, 'JSON report');
+    }
+
+    private function writeFile(string $path, string $contents, string $label): void
+    {
         $absolute = $this->absolute($path);
 
         if (is_dir($absolute)) {
-            throw new InvalidArgumentException('Cannot write JSON report to a directory: ' . $absolute);
+            throw new InvalidArgumentException('Cannot write ' . $label . ' to a directory: ' . $absolute);
         }
 
         $directory = dirname($absolute);
@@ -994,8 +1123,6 @@ final class Application
         if (!is_dir($directory) && !mkdir($directory, 0o777, true) && !is_dir($directory)) {
             throw new InvalidArgumentException('Cannot create report directory: ' . $directory);
         }
-
-        $contents = json_encode($document, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
 
         set_error_handler(static function (int $severity, string $message): bool {
             throw new InvalidArgumentException($message);
@@ -1008,7 +1135,7 @@ final class Application
         }
 
         if ($written === false) {
-            throw new InvalidArgumentException('Cannot write JSON report: ' . $absolute);
+            throw new InvalidArgumentException('Cannot write ' . $label . ': ' . $absolute);
         }
     }
 
@@ -1039,7 +1166,10 @@ Usage: kaly-tests [options]
   --without=TAG[,TAG]   Skip tests using any of these resource tags
   --requires=TAG[,TAG]  Run only tests using all of these tags
   --plan                Print the execution plan without running
+  --workers=N           Number of parallel worker processes (default: 1)
+  --worker-timeout=SEC  Worker inactivity timeout in seconds (default: 600, 0 disables)
   --json=FILE           Write a JSON report
+  --junit=FILE          Write a JUnit XML report
   --allow-risky         Accept tests without assertions
   --bootstrap=FILE      Load a project bootstrap before discovery
   --help                Show this help
