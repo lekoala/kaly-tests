@@ -11,7 +11,7 @@ use function Kaly\Tests\expect;
 use function Kaly\Tests\test;
 
 return [
-    test('Invoice uses the frozen clock', function (FrozenClock $clock): void {
+    test('Frozen clock returns the fixed timestamp', function (FrozenClock $clock): void {
         expect($clock->now())->toBe('2026-01-01 12:00:00');
     }),
 

@@ -96,12 +96,20 @@ final class ChangedSelector
                 continue;
             }
 
+            // Explicit invalidation paths win over the documentation
+            // exclusion: a changed config or template is not inert just
+            // because its file name ends in .md.
+            if ($this->matchesInvalidation($path, $invalidation)) {
+                $markFull('invalidated by ' . $path);
+                continue;
+            }
+
             if ($this->isDocumentation($path) && ($oldPath === null || $this->isDocumentation($oldPath))) {
                 continue;
             }
 
             if ($isTestFile || $oldIsTestFile) {
-                $this->selectTestFileChange($change, $selectFile, $selectPrefix, $warnings, $root);
+                $this->selectTestFileChange($change, $selectFile, $selectPrefix, $warnings, $inventory, $root);
                 continue;
             }
 
@@ -118,11 +126,6 @@ final class ChangedSelector
                 || ($oldPath !== null && $this->isUnderTestDirectory($oldPath, $testDirectories))
             ) {
                 $markFull('test support file changed: ' . $change->describe());
-                continue;
-            }
-
-            if ($this->matchesInvalidation($path, $invalidation)) {
-                $markFull('invalidated by ' . $path);
                 continue;
             }
 
@@ -232,18 +235,20 @@ final class ChangedSelector
      * @param callable(string, string): void $selectFile
      * @param callable(string, string): bool $selectPrefix
      * @param list<string> $warnings
+     * @param list<string> $inventory
      */
     private function selectTestFileChange(
         Change $change,
         callable $selectFile,
         callable $selectPrefix,
         array &$warnings,
+        array $inventory,
         string $root,
     ): void {
         $oldPath = $change->oldPath;
 
         if ($change->status === Change::DELETED) {
-            $module = $this->moduleOfPath($change->path);
+            $module = $this->moduleOfPath($oldPath ?? $change->path);
 
             if ($module !== null) {
                 $selectPrefix('tests/' . $module . '/', 'test file deleted: ' . $change->path);
@@ -260,6 +265,23 @@ final class ChangedSelector
                     $selectFile,
                     $selectPrefix,
                     $warnings,
+                    $inventory,
+                    $root,
+                );
+
+                return;
+            }
+
+            if (!in_array($change->path, $inventory, true)) {
+                $warnings[] = 'Test file renamed outside the configured test directories: '
+                    . ($oldPath ?? '?') . ' -> ' . $change->path;
+
+                $this->selectTestFileChange(
+                    new Change($change->path, Change::DELETED, $oldPath),
+                    $selectFile,
+                    $selectPrefix,
+                    $warnings,
+                    $inventory,
                     $root,
                 );
 
@@ -275,6 +297,12 @@ final class ChangedSelector
             return;
         }
 
+        if (!in_array($change->path, $inventory, true)) {
+            $warnings[] = 'Test file outside the configured test directories: ' . $change->path;
+
+            return;
+        }
+
         if (is_file($root . '/' . $change->path)) {
             $selectFile($change->path, 'test file changed: ' . $change->path);
         } else {
@@ -282,16 +310,24 @@ final class ChangedSelector
         }
     }
 
-    /** @param list<array{source: string, target: string}> $maps */
+    /**
+     * Every map whose source matches contributes its target. Declaring two
+     * maps for the same source must not silently discard the first target.
+     *
+     * @param list<array{source: string, target: string}> $maps
+     */
     private function selectMappedPath(string $path, array $maps, callable $selectPrefix): bool
     {
+        $matched = false;
+
         foreach ($maps as $map) {
             if (str_starts_with($path, $map['source'])) {
-                return $selectPrefix($map['target'], 'mapped from ' . $map['source'] . ' (' . $path . ')');
+                $matched = $selectPrefix($map['target'], 'mapped from ' . $map['source'] . ' (' . $path . ')')
+                    || $matched;
             }
         }
 
-        return false;
+        return $matched;
     }
 
     /**

@@ -53,13 +53,50 @@ final class Planner
     {
         $plans = [];
         $errors = [];
+        /** @var array<string, true> $caseIds */
+        $caseIds = [];
 
         foreach ($tests as $test) {
             try {
-                $plans[] = $this->plan($test);
+                $plan = $this->plan($test);
             } catch (PlanningError $exception) {
                 $errors[] = ['id' => $test->id, 'message' => $exception->getMessage()];
+
+                continue;
             }
+
+            $duplicate = null;
+            $planCaseIds = [];
+
+            foreach ($plan->cases as $case) {
+                if (isset($caseIds[$case->id]) || isset($planCaseIds[$case->id])) {
+                    $duplicate = $case->id;
+
+                    break;
+                }
+
+                $planCaseIds[$case->id] = true;
+            }
+
+            if ($duplicate !== null) {
+                // Two final ids must never share a failure-history entry.
+                // Refuse the later definition before anything is executed.
+                $errors[] = [
+                    'id' => $test->id,
+                    'message' => sprintf(
+                        'Case id "%s" is declared more than once in the plan; rename the test or the dataset case.',
+                        $duplicate,
+                    ),
+                ];
+
+                continue;
+            }
+
+            foreach ($planCaseIds as $id => $_) {
+                $caseIds[$id] = true;
+            }
+
+            $plans[] = $plan;
         }
 
         return new PlanningResult($plans, $errors);

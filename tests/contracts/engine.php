@@ -7,6 +7,7 @@ namespace Kaly\Tests\Contracts\Engine;
 use RuntimeException;
 use Kaly\Tests\Definition\Discovery;
 use Kaly\Tests\Definition\DiscoveryError;
+use Kaly\Tests\Examples\PostgresConnection;
 use Kaly\Tests\Execution\RunResult;
 use Kaly\Tests\Execution\Runner;
 use Kaly\Tests\Execution\TestStatus;
@@ -383,6 +384,25 @@ checkSame(0, count($namedPlanning->errors), 'Named datasets plan without error.'
 checkSame('test.test.php::named::low', $namedPlanning->plans[0]->cases[0]->id, 'Named dataset keeps a stable case id.');
 checkSame('test.test.php::named::high', $namedPlanning->plans[0]->cases[1]->id, 'Named dataset keeps the second case id.');
 
+$duplicateDirectory = fixture(<<<'PHP'
+return [
+    \Kaly\Tests\test('price', function (int $value): void {
+        \Kaly\Tests\expect($value)->toBe(2);
+    })->withNamed('vat', ['value' => 1]),
+    \Kaly\Tests\test('price::vat', function (): void {
+        \Kaly\Tests\expect(1)->toBe(1);
+    }),
+];
+PHP);
+$duplicateTests = (new Discovery())->discover([$duplicateDirectory], $duplicateDirectory);
+$duplicatePlanning = (new Planner($resourceSet))->planAll($duplicateTests);
+checkSame(1, count($duplicatePlanning->plans), 'Only the first definition with a duplicate case id is planned.');
+checkSame(1, count($duplicatePlanning->errors), 'A duplicate final case id is a planning error.');
+check(
+    str_contains($duplicatePlanning->errors[0]['message'], 'declared more than once'),
+    'The duplicate id error is explicit.',
+);
+
 // ---------------------------------------------------------------------------
 // Execution
 // ---------------------------------------------------------------------------
@@ -689,6 +709,27 @@ try {
 }
 
 // ---------------------------------------------------------------------------
+// Example safety
+// ---------------------------------------------------------------------------
+
+PostgresConnection::assertDisposable('pgsql:host=127.0.0.1;port=5432;dbname=kaly_tests', false);
+check(true, 'A disposable PostgreSQL database name is accepted.');
+
+try {
+    PostgresConnection::assertDisposable('pgsql:host=127.0.0.1;port=5432;dbname=production', false);
+    check(false, 'A non-disposable PostgreSQL database is refused.');
+} catch (ResourceException $exception) {
+    check(str_contains($exception->getMessage(), 'Refusing'), 'The PostgreSQL guard refuses a non-disposable database.');
+}
+
+try {
+    PostgresConnection::assertDisposable('pgsql:host=127.0.0.1;port=5432', false);
+    check(false, 'A PostgreSQL DSN without dbname is refused.');
+} catch (ResourceException $exception) {
+    check(str_contains($exception->getMessage(), 'dbname'), 'The PostgreSQL guard requires an inspectable database name.');
+}
+
+// ---------------------------------------------------------------------------
 // CLI integration
 // ---------------------------------------------------------------------------
 
@@ -751,6 +792,27 @@ check(is_array($document), 'The JSON report is valid.');
 checkSame(8, $document['totals']['passed'] ?? null, 'The JSON report counts eight passed tests.');
 checkSame(8, count($document['tests'] ?? []), 'The JSON report lists every case.');
 check(isset($document['phases']['discoveryMs'], $document['phases']['planningMs'], $document['phases']['acquisitionMs']), 'The JSON report exposes phases.');
+
+$temporaryCase = null;
+
+foreach ($document['tests'] ?? [] as $case) {
+    if (($case['id'] ?? null) === 'examples/resources/isolation.test.php::Temporary directory receives a file') {
+        $temporaryCase = $case;
+    }
+}
+
+check(is_array($temporaryCase), 'The JSON report contains the temporary-directory case.');
+check(
+    in_array('Kaly\Tests\Examples\TempDirectory', $temporaryCase['resources'] ?? [], true),
+    'The JSON report lists resources acquired before cleanup.',
+);
 unlink($jsonPath);
+
+$reportDirectory = sys_get_temp_dir() . '/kaly-report-dir-' . bin2hex(random_bytes(6));
+mkdir($reportDirectory);
+$directoryReport = cli(['--tests=examples/basic', '--json=' . $reportDirectory]);
+checkSame(2, $directoryReport['exit'], 'CLI refuses a directory as the JSON report path.');
+check(str_contains($directoryReport['stderr'], 'directory'), 'The JSON directory error is reported.');
+rmdir($reportDirectory);
 
 echo 'OK: ' . SmokeState::$checks . " engine checks passed.\n";

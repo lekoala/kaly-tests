@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Selection;
 
-use function array_keys;
 use function array_values;
+use function in_array;
 use function rtrim;
 use function str_replace;
 use function trim;
@@ -85,12 +85,12 @@ final class SelectionConfig
         foreach ($dependsOn as $dependency) {
             $dependency = trim($dependency);
 
-            if ($dependency !== '') {
-                $dependencies[$dependency] = true;
+            if ($dependency !== '' && !in_array($dependency, $dependencies, true)) {
+                $dependencies[] = $dependency;
             }
         }
 
-        $this->moduleDependencies[$module] = array_keys($dependencies);
+        $this->moduleDependencies[$module] = $dependencies;
 
         return $this;
     }

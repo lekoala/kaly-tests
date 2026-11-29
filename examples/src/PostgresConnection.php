@@ -10,6 +10,9 @@ use PDOException;
 
 use function getenv;
 use function is_string;
+use function preg_match;
+use function sprintf;
+use function stripos;
 
 /**
  * Reference PostgreSQL provider, worker scope.
@@ -24,8 +27,9 @@ final class PostgresConnection
 
     public static function connect(?string $dsn = null): self
     {
-        $dsn = $dsn ?? self::environment('KALY_TEST_POSTGRES_DSN')
-            ?? 'pgsql:host=127.0.0.1;port=5432;dbname=kaly_tests';
+        $dsn = self::resolveDsn($dsn);
+        self::assertDisposable($dsn);
+
         $user = self::environment('KALY_TEST_POSTGRES_USER') ?? 'postgres';
         $password = self::environment('KALY_TEST_POSTGRES_PASSWORD') ?? '';
 
@@ -51,6 +55,48 @@ final class PostgresConnection
         return new self($pdo);
     }
 
+    /**
+     * There is deliberately no default DSN: connecting is the first step that
+     * may write, so the caller must opt in explicitly.
+     */
+    public static function resolveDsn(?string $dsn = null): string
+    {
+        $dsn = $dsn ?? self::environment('KALY_TEST_POSTGRES_DSN');
+
+        if ($dsn === null) {
+            throw new ResourceException(
+                'KALY_TEST_POSTGRES_DSN is required; the PostgreSQL example only connects to an explicit disposable database.',
+            );
+        }
+
+        return $dsn;
+    }
+
+    /**
+     * The guard lives in the provider so every caller, including the runnable
+     * example, refuses a database that is not marked as disposable before the
+     * first CREATE or TRUNCATE.
+     */
+    public static function assertDisposable(string $dsn, ?bool $allowDestructive = null): void
+    {
+        $database = self::databaseName($dsn);
+        $allowDestructive ??= self::environment('KALY_TEST_POSTGRES_ALLOW_DESTRUCTIVE') === '1';
+
+        if ($database === '') {
+            throw new ResourceException(
+                'The PostgreSQL DSN must name a database with dbname= so the destructive guard can inspect it.',
+            );
+        }
+
+        if (!$allowDestructive && stripos($database, 'test') === false) {
+            throw new ResourceException(sprintf(
+                'Refusing to run destructive PostgreSQL checks against database "%s". '
+                . 'Use a database whose name contains "test" or set KALY_TEST_POSTGRES_ALLOW_DESTRUCTIVE=1.',
+                $database,
+            ));
+        }
+    }
+
     public function pdo(): PDO
     {
         if ($this->pdo === null) {
@@ -70,6 +116,11 @@ final class PostgresConnection
         $value = getenv($name);
 
         return is_string($value) && $value !== '' ? $value : null;
+    }
+
+    private static function databaseName(string $dsn): string
+    {
+        return preg_match('/(?:^|[;:])dbname=([^;]+)/', $dsn, $matches) === 1 ? $matches[1] : '';
     }
 
     private static function probe(string $event): void

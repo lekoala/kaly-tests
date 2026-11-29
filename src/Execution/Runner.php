@@ -92,6 +92,7 @@ final class Runner
         $status = TestStatus::Passed;
         $message = '';
         $assertions = 0;
+        $resources = [];
         $acquisitionMs = 0.0;
         $testMs = 0.0;
         $cleanupMs = 0.0;
@@ -134,6 +135,8 @@ final class Runner
             $status = TestStatus::Error;
             $message = sprintf('%s: %s', $exception::class, $exception->getMessage());
         } finally {
+            // Capture the acquisitions before cleanup clears the container.
+            $resources = $invocation->acquiredIds();
             $cleanupStartedAt = hrtime(true);
             $cleanupErrors = $invocation->cleanup();
             $cleanupMs = (hrtime(true) - $cleanupStartedAt) / 1_000_000;
@@ -156,7 +159,7 @@ final class Runner
             $acquisitionMs,
             $testMs,
             $cleanupMs,
-            $invocation->acquiredIds(),
+            $resources,
         );
     }
 }

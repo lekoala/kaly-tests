@@ -523,16 +523,32 @@ final class Application
     private function writeJson(string $path, array $document): void
     {
         $absolute = $this->absolute($path);
+
+        if (is_dir($absolute)) {
+            throw new InvalidArgumentException('Cannot write JSON report to a directory: ' . $absolute);
+        }
+
         $directory = dirname($absolute);
 
         if (!is_dir($directory) && !mkdir($directory, 0o777, true) && !is_dir($directory)) {
             throw new InvalidArgumentException('Cannot create report directory: ' . $directory);
         }
 
-        file_put_contents(
-            $absolute,
-            json_encode($document, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n",
-        );
+        $contents = json_encode($document, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
+
+        set_error_handler(static function (int $severity, string $message): bool {
+            throw new InvalidArgumentException($message);
+        });
+
+        try {
+            $written = file_put_contents($absolute, $contents);
+        } finally {
+            restore_error_handler();
+        }
+
+        if ($written === false) {
+            throw new InvalidArgumentException('Cannot write JSON report: ' . $absolute);
+        }
     }
 
     private function absolute(string $path): string

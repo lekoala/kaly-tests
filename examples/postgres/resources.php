@@ -12,8 +12,9 @@ use Kaly\Tests\Resource\Scope;
  * the run (worker scope); the transaction is isolated per case (test scope).
  *
  * The server is external. Set KALY_TEST_POSTGRES_DSN, KALY_TEST_POSTGRES_USER
- * and KALY_TEST_POSTGRES_PASSWORD, and point them at a disposable database:
- * the provider truncates its own kaly_users table when it connects.
+ * and KALY_TEST_POSTGRES_PASSWORD, and point them at a disposable database.
+ * There is no default DSN; the provider refuses a database whose name does not
+ * contain "test" before it truncates its own kaly_users table.
  */
 return ResourceDefinitions::create()
     ->factory(

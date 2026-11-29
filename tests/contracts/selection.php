@@ -327,6 +327,18 @@ $selection = select($root, $config);
 checkContains('tests/Booking/New.test.php', implode(',', $selection->files), 'An untracked test file is selected.');
 
 [$root, $config] = repository();
+put($root, 'other/stray.test.php', "<?php\n");
+$selection = select($root, $config);
+check($selection->isEmpty(), 'A test file outside the configured test directories is not selected.');
+checkContains('outside the configured test directories', implode(' ', $selection->warnings), 'The stray test file is reported.');
+
+[$root, $config] = repository();
+mkdir($root . '/docs');
+git($root, ['mv', 'tests/Booking/Service.test.php', 'docs/Service.php']);
+$selection = select($root, $config);
+checkContains('tests/Booking/Other.test.php', implode(',', $selection->files), 'A test file renamed to a non-test file keeps its old module selected.');
+
+[$root, $config] = repository();
 put($root, 'src/Shared/Util.php', "<?php // changed\n");
 $selection = select($root, $config);
 checkContains('tests/Shared/Util.test.php', implode(',', $selection->files), 'A shared module selects its own tests.');
@@ -334,11 +346,32 @@ checkContains('tests/Booking/Service.test.php', implode(',', $selection->files),
 checkContains('tests/Billing/Invoice.test.php', implode(',', $selection->files), 'A shared module selects every declared consumer.');
 check(!$selection->fullRun, 'Declared module dependencies do not force a full run.');
 
+[$root] = repository();
+$config = SelectionConfig::create()
+    ->tests('tests')
+    ->module('Booking', 'Shared')
+    ->module('Booking', 'Billing');
+put($root, 'src/Shared/Util.php', "<?php // changed\n");
+$selection = select($root, $config);
+checkContains('tests/Booking/Service.test.php', implode(',', $selection->files), 'Repeated module() calls keep every dependency.');
+checkContains('tests/Shared/Util.test.php', implode(',', $selection->files), 'The shared module still selects its own tests.');
+
 [$root, $config] = repository();
 put($root, 'templates/list.php', "<?php // changed\n");
 $selection = select($root, $config);
 checkSame(['tests/View/List.test.php'], $selection->files, 'A mapped template selects the mapped tests.');
 check(!$selection->fullRun, 'A mapped template does not force a full run.');
+
+[$root] = repository();
+$config = SelectionConfig::create()
+    ->tests('tests')
+    ->map('templates/', 'tests/View/')
+    ->map('templates/', 'tests/Billing/');
+put($root, 'templates/list.php', "<?php // changed\n");
+$selection = select($root, $config);
+checkContains('tests/View/List.test.php', implode(',', $selection->files), 'The first map target is selected.');
+checkContains('tests/Billing/Invoice.test.php', implode(',', $selection->files), 'Every additional map target is selected.');
+check(!$selection->fullRun, 'Multiple maps for one source do not force a full run.');
 
 [$root, $config] = mappedRepository();
 put($root, 'src/Knowledge/Scanner.php', "<?php // changed\n");
@@ -400,6 +433,13 @@ $selection = select($root, $config);
 check($selection->isEmpty(), 'A documentation-only change selects no tests.');
 check(!$selection->fullRun, 'A documentation-only change does not force a full run.');
 
+[$root] = repository();
+$config = SelectionConfig::create()->tests('tests')->invalidateOn('config/');
+put($root, 'config/rules.md', "# Rules\n");
+$selection = select($root, $config);
+check($selection->fullRun, 'An explicit invalidation wins over the documentation exclusion.');
+checkContains('invalidated by config/rules.md', implode(' ', $selection->fullReasons), 'The invalidation reason is explicit.');
+
 [$root, $config] = repository();
 put($root, 'scripts/tool.sh', "#!/bin/sh\n");
 $selection = select($root, $config);
@@ -460,6 +500,32 @@ git($root, ['reset', '--hard']);
 $result = cli($root, ['--tests=tests', '--changed', '--plan']);
 checkSame(0, $result['exit'], 'CLI --changed with a clean workspace exits successfully.');
 checkContains('No tests selected.', $result['stdout'], 'CLI --changed reports an empty selection.');
+
+[$root] = repository(true);
+put($root, 'tests/selection.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Selection\SelectionConfig;
+
+return SelectionConfig::create()
+    ->tests('tests')
+    ->invalidateOn('config/');
+PHP);
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'config invalidation']);
+put($root, 'config/rules.md', "# Rules\n");
+$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+checkSame(0, $result['exit'], 'An invalidated documentation path plans successfully.');
+checkContains('Full run: yes', $result['stdout'], 'An invalidated documentation path forces a full run.');
+check(!str_contains($result['stdout'], 'No tests selected.'), 'The invalidated run is not an empty selection.');
+
+[$root] = repository(true);
+put($root, 'other/stray.test.php', "<?php\n");
+$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+checkSame(0, $result['exit'], 'A stray test file does not break the plan.');
+checkContains('outside the configured test directories', $result['stdout'], 'The stray test file is warned about.');
+checkContains('No tests selected.', $result['stdout'], 'The stray test file is not loaded.');
 
 [$root, $config] = repository(true);
 put($root, 'tests/Booking/Failing.test.php', <<<'PHP'
@@ -600,6 +666,31 @@ $result = cli($root, ['--tests=tests', '--changed', '--without=database']);
 checkSame(0, $result['exit'], '--without excludes a previously failed database test.');
 checkContains('No tests selected.', $result['stdout'], 'The excluded database test leaves no selection.');
 check(in_array($dbFailedId, failedIds($root), true), '--without does not clear the failure history.');
+
+[$root] = repository(true);
+put($root, 'tests/Booking/Duplicate.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('price', function (int $value): void {
+        expect($value)->toBe(2);
+    })->withNamed('vat', ['value' => 1]),
+    test('price::vat', function (): void {
+        expect(1)->toBe(1);
+    }),
+];
+PHP);
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'duplicate case ids']);
+$result = cli($root, ['--tests=tests']);
+checkSame(1, $result['exit'], 'A duplicate final case id fails the run.');
+checkContains('declared more than once', $result['stdout'], 'The duplicate id is reported.');
+$duplicateId = 'tests/Booking/Duplicate.test.php::price::vat';
+check(in_array($duplicateId, failedIds($root), true), 'A duplicate id does not erase the failure history.');
 
 $noGit = sys_get_temp_dir() . '/kaly-selection-nogit-' . bin2hex(random_bytes(5));
 mkdir($noGit, 0o777, true);

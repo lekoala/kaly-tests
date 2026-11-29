@@ -33,23 +33,11 @@ use function Kaly\Tests\test;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
-$dsn = getenv('KALY_TEST_POSTGRES_DSN');
-
-if (!is_string($dsn) || $dsn === '') {
-    fwrite(STDERR, "test:postgres requires KALY_TEST_POSTGRES_DSN and a disposable PostgreSQL database.\n");
-
-    exit(2);
-}
-
-$database = preg_match('/(?:^|;)dbname=([^;]+)/', $dsn, $matches) === 1 ? $matches[1] : '';
-$allowDestructive = getenv('KALY_TEST_POSTGRES_ALLOW_DESTRUCTIVE') === '1';
-
-if (!$allowDestructive && stripos($database, 'test') === false) {
-    fwrite(STDERR, sprintf(
-        "Refusing to run destructive PostgreSQL checks against database \"%s\".\n"
-        . "Use a database whose name contains \"test\" or set KALY_TEST_POSTGRES_ALLOW_DESTRUCTIVE=1.\n",
-        $database,
-    ));
+try {
+    $dsn = PostgresConnection::resolveDsn();
+    PostgresConnection::assertDisposable($dsn);
+} catch (ResourceException $exception) {
+    fwrite(STDERR, $exception->getMessage() . "\n");
 
     exit(2);
 }
