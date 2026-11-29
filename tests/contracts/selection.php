@@ -512,6 +512,48 @@ $selection = select($root, $config);
 checkSame(['tests/Booking/Renamed.test.php'], $selection->files, 'A renamed test file selects the new path.');
 check(!$selection->fullRun, 'A renamed test file does not force a full run.');
 
+$monorepo = sys_get_temp_dir() . '/kaly-monorepo-smoke-' . bin2hex(random_bytes(5));
+mkdir($monorepo, 0o777, true);
+SmokeState::$fixtures[] = $monorepo;
+git($monorepo, ['init', '-b', 'main']);
+git($monorepo, ['config', 'user.email', 'test@example.com']);
+git($monorepo, ['config', 'user.name', 'Test']);
+git($monorepo, ['config', 'commit.gpgsign', 'false']);
+put($monorepo, 'project/src/Booking/Service.php', "<?php\n");
+put($monorepo, 'project/tests/Booking/Service.test.php', "<?php\n");
+put($monorepo, 'project/tests/Booking/Other.test.php', "<?php\n");
+git($monorepo, ['add', '-A']);
+git($monorepo, ['commit', '-m', 'init']);
+
+$project = $monorepo . '/project';
+$monoConfig = SelectionConfig::create()->tests('tests');
+mkdir($monorepo . '/outside');
+
+git($monorepo, ['mv', 'project/src/Booking/Service.php', 'outside/Service.php']);
+$selection = select($project, $monoConfig);
+check($selection->fullRun, 'A source rename out of the project forces a full run.');
+checkContains('source deletion or rename', implode(' ', $selection->fullReasons), 'The outgoing source rename is reported as a deletion.');
+
+git($monorepo, ['reset', '--hard']);
+put($monorepo, 'outside/Incoming.php', "<?php\n");
+git($monorepo, ['add', '-A']);
+git($monorepo, ['commit', '-m', 'outside file']);
+git($monorepo, ['mv', 'outside/Incoming.php', 'project/src/Booking/Incoming.php']);
+$selection = select($project, $monoConfig);
+check(!$selection->fullRun, 'A source rename into the project is an addition.');
+checkContains('tests/Booking/Service.test.php', implode(',', $selection->files), 'The incoming rename selects the module tests.');
+
+git($monorepo, ['reset', '--hard']);
+git($monorepo, ['mv', 'project/src/Booking/Service.php', 'project/src/Booking/Renamed.php']);
+$selection = select($project, $monoConfig);
+check($selection->fullRun, 'A source rename inside the project still forces a full run.');
+
+git($monorepo, ['reset', '--hard']);
+git($monorepo, ['mv', 'project/tests/Booking/Other.test.php', 'outside/Other.test.php']);
+$selection = select($project, $monoConfig);
+check(!$selection->fullRun, 'A test file renamed out of the project is a deletion.');
+checkSame(['tests/Booking/Service.test.php'], $selection->files, 'The remaining module test is selected after the outgoing test rename.');
+
 [$root, $config] = repository();
 put($root, 'src/Billing/Invoice.php', "<?php // committed\n");
 git($root, ['add', '-A']);

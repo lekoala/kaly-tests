@@ -174,11 +174,36 @@ final class GitChanges
 
             $path = $this->stripPrefix($path, $prefix);
 
+            // A rename that crosses the project boundary is an addition or a
+            // deletion from this project's point of view. Dropping the whole
+            // record would hide a source deletion and produce a false green.
+            if ($status === Change::RENAMED) {
+                if ($path === null && $oldPath === null) {
+                    continue;
+                }
+
+                if ($path === null) {
+                    $changes[] = new Change($oldPath, Change::DELETED);
+
+                    continue;
+                }
+
+                if ($oldPath === null) {
+                    $changes[] = new Change($path, Change::ADDED);
+
+                    continue;
+                }
+
+                $changes[] = new Change($path, Change::RENAMED, $oldPath);
+
+                continue;
+            }
+
             if ($path === null) {
                 continue;
             }
 
-            $changes[] = new Change($path, $status, $oldPath);
+            $changes[] = new Change($path, $status);
         }
 
         return $changes;
