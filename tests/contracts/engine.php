@@ -910,7 +910,7 @@ checkSame(0, $document['totals']['missing'] ?? null, 'The JSON report counts mis
 checkSame([], $document['missing'] ?? null, 'The JSON report lists no missing ids.');
 checkSame(null, $document['emptyReason'] ?? null, 'A non-empty JSON report has no empty reason.');
 checkSame('full', $document['scope']['selection'] ?? null, 'The JSON report exposes a full selection.');
-checkSame(false, $document['scope']['inventoryRestricted'] ?? null, 'The JSON report exposes an unrestricted inventory.');
+checkSame(true, $document['scope']['inventoryRestricted'] ?? null, 'The JSON report exposes a custom inventory without a selection file as restricted.');
 checkSame(false, $document['scope']['filtered'] ?? null, 'The JSON report exposes no filters.');
 check(isset($document['phases']['discoveryMs'], $document['phases']['planningMs'], $document['phases']['acquisitionMs']), 'The JSON report exposes phases.');
 

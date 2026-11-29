@@ -530,6 +530,13 @@ check($selection->fullRun, 'An explicit invalidation wins over the documentation
 checkContains('invalidated by config/rules.md', implode(' ', $selection->fullReasons), 'The invalidation reason is explicit.');
 
 [$root, $config] = repository();
+mkdir($root . '/docs');
+git($root, ['mv', 'composer.lock', 'docs/composer.md']);
+$selection = select($root, $config);
+check($selection->fullRun, 'Renaming an invalidation file into documentation forces a full run.');
+checkContains('invalidated by composer.lock', implode(' ', $selection->fullReasons), 'The old invalidation path is reported.');
+
+[$root, $config] = repository();
 put($root, 'scripts/tool.sh', "#!/bin/sh\n");
 $selection = select($root, $config);
 check($selection->fullRun, 'An unclassified change forces a full run.');
@@ -1152,6 +1159,24 @@ checkSame('worker_lifecycle', $marker['reasons'][0] ?? null, 'A restricted succe
 $result = cli($root, ['--tests=tests']);
 checkSame(0, $result['exit'], 'A full run succeeds after removing the failure.');
 checkSame(null, historyMarker($root), 'A successful unrestricted full run clears the marker.');
+
+[$root] = repository(true);
+unlink($root . '/tests/selection.php');
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'drop selection file']);
+
+$seed = new FailedHistory($root . '/.kaly-tests/failed.json');
+$seed->snapshot();
+$seed->update([], false, [], [], new RunOutcome('seed', ['worker_lifecycle'], false));
+
+$result = cli($root, ['--tests=tests/Booking']);
+checkSame(0, $result['exit'], 'A restricted run succeeds without a selection file.');
+$marker = historyMarker($root);
+checkSame('seed', $marker['runId'] ?? null, 'A restricted run cannot clear the marker without a selection file.');
+
+$result = cli($root, ['--tests=tests']);
+checkSame(0, $result['exit'], 'The default tests inventory succeeds without a selection file.');
+checkSame(null, historyMarker($root), 'The default tests inventory clears the marker without a selection file.');
 
 [$root] = repository(true);
 $reportPath = sys_get_temp_dir() . '/kaly-selection-report-' . bin2hex(random_bytes(5)) . '.json';

@@ -82,7 +82,8 @@ By default, a full run discovers every directory declared by
 `SelectionConfig::tests()`. When no selection file exists, that is `tests`. An
 explicit `--tests=DIR` restricts the inventory for the current invocation in
 every mode. A nested path inherits the nearest `selection.php` and
-`resources.php`, so module conventions keep working.
+`resources.php`, so module conventions keep working. Without a selection file,
+the built-in `tests` root is used; declare a custom root in `selection.php`.
 
 The CLI writes the final report, the plan and an empty-selection outcome to
 stdout. Selection diagnostics, warnings, history pruning and configuration

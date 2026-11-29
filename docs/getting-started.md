@@ -126,7 +126,9 @@ The default file is optional; a suite without resources needs no
 `tests()` directories declared there are the default inventory in every mode.
 An explicit `--tests=DIR` restricts the inventory for that invocation, in full
 runs as well as `--changed`; a nested path inherits the nearest selection and
-resource files. See [Workspace selection](selection.md).
+resource files. Without a selection file, the built-in `tests` root applies; a
+custom root must declare itself in `selection.php`. See
+[Workspace selection](selection.md).
 
 ## Commands and exit codes
 

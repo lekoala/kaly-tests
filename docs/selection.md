@@ -74,7 +74,8 @@ An explicit `--tests=DIR` restricts the inventory to that path for the
 invocation, in full runs as well as `--changed` and `--plan`. Maps and module
 dependencies still come from the selection file, so a nested path such as
 `tests/Booking` inherits the nearest `selection.php` and `resources.php`.
-Without a selection file, `--tests` is also the convention root.
+Without a selection file, the built-in `tests` root is the convention root; a
+custom root must declare itself in `selection.php`.
 
 ## Built-in rules
 

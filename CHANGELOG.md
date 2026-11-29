@@ -9,6 +9,8 @@ Reliability release for the selection gate and the failure history.
 - `--tests=DIR` restricts the inventory in full, `--changed` and `--plan` runs.
   A nested path such as `tests/Booking` inherits the nearest
   `selection.php` and `resources.php`, so module conventions keep working.
+  Without a selection file, the built-in `tests` root is the convention; a
+  custom root must declare itself in `selection.php`.
 - A mapped Markdown source deletion or rename forces a full run. Both paths of
   a rename are inspected before the documentation exclusion.
 - A rename that crosses the project boundary becomes a deletion or an addition
@@ -21,7 +23,9 @@ Reliability release for the selection gate and the failure history.
   caused by a worker lifecycle error or a missing result, is recorded. The next
   `--changed` run widens to the full inventory, and only a complete, successful,
   unrestricted full run clears the marker. Concurrent runs cannot clear a newer
-  marker.
+  marker. A restricted `--tests` run without a selection file cannot clear it.
+- Renaming an invalidation file into documentation, such as `composer.lock` to
+  `docs/composer.md`, forces a full run. Both paths of a rename are checked.
 - A planned case without a terminal result is reported as `MISSING`, makes the
   run incomplete and exits with `1`.
 - An empty outcome carries `emptyReason` and `scope` in the JSON report. A full
@@ -35,7 +39,9 @@ Reliability release for the selection gate and the failure history.
 
 - The failure history file is version 2. Version 1 files remain readable.
 - `--tests` no longer uses different inventories for full and `--changed` runs.
-- Mago is pinned to 1.61.0. It remains a development tool, not a release gate.
+- Mago is pinned to 1.61.0. `mago analyze src` is a CI gate; maintainability
+  lint metrics are warnings, and the contract harness is excluded from the
+  analyzer.
 
 ## 0.1.0
 

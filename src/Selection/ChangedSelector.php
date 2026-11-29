@@ -7,6 +7,7 @@ namespace Kaly\Tests\Selection;
 use FilesystemIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use SplFileInfo;
 
 use function array_keys;
 use function array_merge;
@@ -49,9 +50,7 @@ final class ChangedSelector
         private readonly ?array $testDirectories = null,
     ) {
         $declared = $config->declaredTestDirectories();
-        $this->conventions = $declared !== []
-            ? $declared
-            : ($testDirectories ?? $config->testDirectories());
+        $this->conventions = $declared !== [] ? $declared : $config->testDirectories();
     }
 
     /**
@@ -63,19 +62,25 @@ final class ChangedSelector
         $root = rtrim(str_replace('\\', '/', $root), '/');
         $testDirectories = $this->inventoryDirectories();
         $conventions = $this->conventions;
+        /** @var list<string> $inventory */
         $inventory = $this->inventory($testDirectories, $root);
 
         if ($inventory === [] && !$this->hasTestDirectory($testDirectories, $root)) {
             throw new SelectionError('No test directory found for selection: ' . implode(', ', $testDirectories));
         }
 
+        /** @var list<string> $invalidation */
         $invalidation = $this->invalidationPaths($conventions);
         $maps = $this->config->maps();
         $dependencies = $this->config->moduleDependencies();
 
+        /** @var array<string, list<string>> $selected */
         $selected = [];
+        /** @var list<string> $fullReasons */
         $fullReasons = [];
+        /** @var list<string> $warnings */
         $warnings = [];
+        /** @var list<string> $unclassified */
         $unclassified = [];
 
         $selectFile = static function (string $file, string $reason) use (&$selected): void {
@@ -119,9 +124,14 @@ final class ChangedSelector
 
             // Explicit invalidation paths win over the documentation
             // exclusion: a changed config or template is not inert just
-            // because its file name ends in .md.
-            if ($this->matchesInvalidation($path, $invalidation)) {
-                $markFull('invalidated by ' . $path);
+            // because its file name ends in .md. Both paths of a rename are
+            // checked: leaving an invalidation path is a full-run change.
+            $invalidated = $this->matchesInvalidation($path, $invalidation)
+                ? $path
+                : ($oldPath !== null && $this->matchesInvalidation($oldPath, $invalidation) ? $oldPath : null);
+
+            if ($invalidated !== null) {
+                $markFull('invalidated by ' . $invalidated);
                 continue;
             }
 
@@ -277,12 +287,14 @@ final class ChangedSelector
     public function fullSelection(array $changes, string $reason, string $root): Selection
     {
         $root = rtrim(str_replace('\\', '/', $root), '/');
+        /** @var list<string> $inventory */
         $inventory = $this->inventory($this->inventoryDirectories(), $root);
 
         if ($inventory === []) {
             throw new SelectionError('A full run is required but no test files were found.');
         }
 
+        /** @var array<string, list<string>> $reasons */
         $reasons = [];
 
         foreach ($inventory as $file) {
@@ -378,6 +390,7 @@ final class ChangedSelector
      * maps for the same source must not silently discard the first target.
      *
      * @param list<array{source: string, target: string}> $maps
+     * @param callable(string, string): bool $selectPrefix
      */
     private function selectMappedPath(string $path, array $maps, callable $selectPrefix): bool
     {
@@ -425,6 +438,7 @@ final class ChangedSelector
     /**
      * @param array<string, list<string>> $dependencies
      * @param list<array{source: string, target: string}> $maps
+     * @param callable(string, string): bool $selectPrefix
      */
     private function selectConsumers(string $module, array $dependencies, array $maps, callable $selectPrefix): bool
     {
@@ -566,6 +580,10 @@ final class ChangedSelector
             );
 
             foreach ($iterator as $file) {
+                if (!$file instanceof SplFileInfo) {
+                    continue;
+                }
+
                 if (!$file->isFile() || !str_ends_with($file->getFilename(), '.test.php')) {
                     continue;
                 }

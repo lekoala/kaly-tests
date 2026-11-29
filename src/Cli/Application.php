@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use Kaly\Tests\Definition\Discovery;
 use Kaly\Tests\Execution\RunResult;
 use Kaly\Tests\Execution\Runner;
+use Kaly\Tests\Execution\TestResult;
 use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Planning\PlanningResult;
 use Kaly\Tests\Planning\TestPlan;
@@ -66,7 +67,30 @@ use const JSON_UNESCAPED_SLASHES;
 use const STDERR;
 use const STDOUT;
 
-/** @internal CLI implementation, not part of the public engine surface. */
+/**
+ * @phpstan-type CliOptions array{
+ *   tests: string,
+ *   testsExplicit: bool,
+ *   resources: ?string,
+ *   resourcesExplicit: bool,
+ *   selection: ?string,
+ *   selectionExplicit: bool,
+ *   bootstrap: ?string,
+ *   changed: bool,
+ *   changedRef: ?string,
+ *   failedHistory: ?string,
+ *   noFailedHistory: bool,
+ *   filter: ?string,
+ *   without: list<string>,
+ *   requires: list<string>,
+ *   plan: bool,
+ *   json: ?string,
+ *   allowRisky: bool,
+ *   help: bool
+ * }
+ *
+ * @internal CLI implementation, not part of the public engine surface.
+ */
 final class Application
 {
     private readonly string $runId;
@@ -129,7 +153,7 @@ final class Application
             $options['tests'],
             'selection.php',
         );
-        $selectionConfig = $this->loadSelection($selectionPath, $options['tests']);
+        $selectionConfig = $this->loadSelection($selectionPath);
 
         // A changed definition file must invalidate the selection even when it
         // was passed explicitly or lives above the test directory.
@@ -344,9 +368,9 @@ final class Application
             'discoveryMs' => $discoveryMs,
             'planningMs' => $planningMs,
             'executionMs' => $executionMs,
-            'acquisitionMs' => $this->sumPhase($result, 'acquisitionMs'),
-            'testMs' => $this->sumPhase($result, 'testMs'),
-            'cleanupMs' => $this->sumPhase($result, 'cleanupMs'),
+            'acquisitionMs' => $this->sumPhase($result, static fn (TestResult $case): float => $case->acquisitionMs),
+            'testMs' => $this->sumPhase($result, static fn (TestResult $case): float => $case->testMs),
+            'cleanupMs' => $this->sumPhase($result, static fn (TestResult $case): float => $case->cleanupMs),
         ];
 
         $reporter = new TextReporter();
@@ -538,7 +562,7 @@ final class Application
      * Help is handled before this method, so an unusable project still gets
      * its usage text.
      *
-     * @param array<string, mixed> $options
+     * @param CliOptions $options
      */
     private function validatePaths(array $options): void
     {
@@ -642,10 +666,12 @@ final class Application
         return $resources;
     }
 
-    private function loadSelection(?string $absolute, string $testsDirectory): SelectionConfig
+    private function loadSelection(?string $absolute): SelectionConfig
     {
         if ($absolute === null) {
-            return SelectionConfig::create()->tests($testsDirectory);
+            // No project configuration: the built-in `tests` convention
+            // applies. A custom root must declare itself in selection.php.
+            return SelectionConfig::create();
         }
 
         $config = (static fn (string $file): mixed => require $file)($absolute);
@@ -704,6 +730,7 @@ final class Application
 
     /**
      * @param list<TestPlan> $plans
+     * @param CliOptions $options
      * @return list<TestPlan>
      */
     private function filter(array $plans, array $options): array
@@ -766,9 +793,13 @@ final class Application
         return '/' . preg_quote($filter, '/') . '/';
     }
 
-    /** @param list<string> $left @param list<string> $right */
+    /**
+     * @param list<string> $left
+     * @param list<string> $right
+     */
     private function sameDirectories(array $left, array $right): bool
     {
+        /** @param array<array-key, string> $directories @return list<string> */
         $normalize = static function (array $directories): array {
             $normalized = [];
 
@@ -785,12 +816,13 @@ final class Application
         return $normalize($left) === $normalize($right);
     }
 
-    private function sumPhase(RunResult $result, string $property): float
+    /** @param callable(TestResult): float $value */
+    private function sumPhase(RunResult $result, callable $value): float
     {
         $total = 0.0;
 
         foreach ($result->results as $case) {
-            $total += $case->{$property};
+            $total += $value($case);
         }
 
         return $total;
@@ -839,18 +871,15 @@ final class Application
     }
 
     /**
-     * @param array<string, mixed> $options
+     * @param CliOptions $options
      * @param list<string> $inventoryDirectories
      * @return array{selection: string, inventoryRestricted: bool, filtered: bool}
      */
     private function scope(array $options, array $inventoryDirectories, SelectionConfig $config): array
     {
-        $declared = $config->declaredTestDirectories();
-        $conventions = $declared !== [] ? $declared : $inventoryDirectories;
-
         return [
             'selection' => $options['changed'] ? 'changed' : 'full',
-            'inventoryRestricted' => !$this->sameDirectories($inventoryDirectories, $conventions),
+            'inventoryRestricted' => !$this->sameDirectories($inventoryDirectories, $config->testDirectories()),
             'filtered' => $options['filter'] !== null
                 || $options['without'] !== []
                 || $options['requires'] !== [],
