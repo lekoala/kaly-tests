@@ -51,6 +51,7 @@
             "/.gitattributes",
             "/.editorconfig",
             "/.kaly-tests",
+            "/.temp",
             "/AGENTS.md",
             "/CONTRIBUTING.md",
             "/composer.lock",

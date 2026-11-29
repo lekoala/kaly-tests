@@ -50,11 +50,11 @@ The engine was imported from the historical `kaly-test` spike:
 
 The pre-port baseline was 131 engine checks and 76 selection checks. The import
 reproduced those counts, then adapted paths, namespace, binary resolution and
-packaging. Later regression fixes added 34 engine checks and 47 selection
+packaging. The 0.1.1 reliability fixes add 64 engine checks and 114 selection
 checks; the imported engine behavior is otherwise unchanged.
 
 Local verification on 2026-11-29 used PHP 8.3.6, 8.4.1, 8.5.13 and 8.6.0 with
-Kaly DI 0.4.0 and 0.6.1: 165 engine checks and 123 selection checks with
+Kaly DI 0.4.0 and 0.6.1: 195 engine checks and 190 selection checks with
 assertions on and off, 10 PostgreSQL 19 checks, and an archive installed in a
 clean Composer consumer. The GitHub CI matrix remains a separate gate.
 

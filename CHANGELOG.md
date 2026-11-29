@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.1.1
+
+Reliability release for the selection gate and the failure history.
+
+### Fixed
+
+- `--tests=DIR` restricts the inventory in full, `--changed` and `--plan` runs.
+  A nested path such as `tests/Booking` inherits the nearest
+  `selection.php` and `resources.php`, so module conventions keep working.
+- A mapped Markdown source deletion or rename forces a full run. Both paths of
+  a rename are inspected before the documentation exclusion.
+- A rename that crosses the project boundary becomes a deletion or an addition
+  instead of being dropped.
+- The project bootstrap is loaded by the CLI after option validation and before
+  the resource and selection definitions. `--help` no longer executes it.
+  Changes to the bootstrap, an explicit `--resources` file or an explicit
+  `--selection` file invalidate `--changed`.
+- The failure history is written atomically under a lock. An incomplete run,
+  caused by a worker lifecycle error or a missing result, is recorded. The next
+  `--changed` run widens to the full inventory, and only a complete, successful,
+  unrestricted full run clears the marker. Concurrent runs cannot clear a newer
+  marker.
+- A planned case without a terminal result is reported as `MISSING`, makes the
+  run incomplete and exits with `1`.
+- An empty outcome carries `emptyReason` and `scope` in the JSON report. A full
+  run without any test file exits with `1`; no changes, documentation-only
+  changes and filter exclusions exit with `0` and their reason.
+- The selection report, warnings and CLI diagnostics go to stderr. stdout only
+  carries the plan or the test report.
+- Empty path options and a missing `--tests` directory are rejected explicitly.
+
+### Changed
+
+- The failure history file is version 2. Version 1 files remain readable.
+- `--tests` no longer uses different inventories for full and `--changed` runs.
+- Mago is pinned to 1.61.0. It remains a development tool, not a release gate.
+
 ## 0.1.0
 
 First experimental release.

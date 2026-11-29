@@ -9,10 +9,11 @@ publication. This repository contains no automatic release workflow.
 
 - [x] Package identity, namespace, binary and MIT copyright recorded. Provenance
       is documented in [design.md](design.md) with the full source SHA.
-- [x] Contract suite imported independently; 165 engine and 123 selection checks
+- [x] Contract suite imported independently; 195 engine and 190 selection checks
       pass with assertions enabled and with `zend.assertions=-1`.
-- [ ] CI matrix executed on PHP 8.3/8.4/8.5/8.6 with Kaly DI 0.4 and 0.6. The
-      workflow is configured; local results are not a substitute.
+- [x] CI matrix executed on PHP 8.3/8.4/8.5/8.6 with Kaly DI 0.4 and 0.6 for the
+      0.1.0 tag. The 0.1.1 matrix runs after the release commit; local results
+      are not a substitute.
 - [x] Disposable PostgreSQL 19 verification executed locally (rollback,
       constraint error, commit visibility, reset, sequence, worker invalidation).
       The example provider refuses a missing DSN and a non-disposable database
@@ -36,8 +37,28 @@ publication. This repository contains no automatic release workflow.
       was created, inspected and installed in a second consumer.
 - [x] README commands and the complete resource example executed in a fresh
       Composer consumer with `composer update` and `vendor/bin/kaly-tests`.
-- [ ] Changelog, limitations, examples and agent guide reviewed.
-- [ ] Explicit maintainer approval for `v0.1.0`.
+- [x] Changelog, limitations, examples and agent guide reviewed.
+- [x] Explicit maintainer approval for `v0.1.0`.
+
+## 0.1.1 gate
+
+- [x] Selection regressions covered: mapped Markdown deletion/rename,
+      cross-project rename, declared module conventions with a nested `--tests`
+      path, and full/changed/plan inventory parity.
+- [x] Incomplete-run history covered: worker lifecycle failure, missing result,
+      restricted and filtered runs that cannot clear the marker, and a stale
+      concurrent run that cannot clear a newer marker.
+- [x] Empty outcomes carry `emptyReason`; a full run without tests exits with
+      `1`. Selection diagnostics stay on stderr.
+- [x] Contract suite: 195 engine and 190 selection checks with assertions on and
+      off.
+- [x] PHP 8.3.6, 8.4.1, 8.5.13 and 8.6.0; Kaly DI 0.4.0 and 0.6.1.
+- [x] PostgreSQL 19 checks and PostgreSQL examples.
+- [x] Distribution archive (73 files) inspected, `.temp/` excluded and installed
+      in a clean consumer; `--tests` restriction, bootstrap, JSON scope and
+      `no_tests_found` verified.
+- [ ] CI matrix for 0.1.1 after the release commit is pushed.
+- [ ] Maintainer approval and tag `0.1.1`.
 
 After publication, verify a clean installation from the published distribution.
 Record actual results. Do not rewrite or silently replace a published tag.
