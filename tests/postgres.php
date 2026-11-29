@@ -1,0 +1,264 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Opt-in PostgreSQL contract check.
+ *
+ * Requires an explicit disposable database:
+ *
+ *   KALY_TEST_POSTGRES_DSN='pgsql:host=127.0.0.1;port=5432;dbname=kaly_tests' \
+ *   KALY_TEST_POSTGRES_USER=postgres \
+ *   KALY_TEST_POSTGRES_PASSWORD=secret \
+ *   composer test:postgres
+ *
+ * The database name must contain "test" unless
+ * KALY_TEST_POSTGRES_ALLOW_DESTRUCTIVE=1 is set. The script truncates its own
+ * kaly_users table; never point it at a database whose data matters.
+ */
+
+use Kaly\Tests\Definition\DiscoveredTest;
+use Kaly\Tests\Execution\RunResult;
+use Kaly\Tests\Execution\Runner;
+use Kaly\Tests\Execution\TestStatus;
+use Kaly\Tests\Examples\PostgresConnection;
+use Kaly\Tests\Examples\PostgresTransaction;
+use Kaly\Tests\Planning\Planner;
+use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\ResourceException;
+use Kaly\Tests\Resource\Scope;
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+$dsn = getenv('KALY_TEST_POSTGRES_DSN');
+
+if (!is_string($dsn) || $dsn === '') {
+    fwrite(STDERR, "test:postgres requires KALY_TEST_POSTGRES_DSN and a disposable PostgreSQL database.\n");
+
+    exit(2);
+}
+
+$database = preg_match('/(?:^|;)dbname=([^;]+)/', $dsn, $matches) === 1 ? $matches[1] : '';
+$allowDestructive = getenv('KALY_TEST_POSTGRES_ALLOW_DESTRUCTIVE') === '1';
+
+if (!$allowDestructive && stripos($database, 'test') === false) {
+    fwrite(STDERR, sprintf(
+        "Refusing to run destructive PostgreSQL checks against database \"%s\".\n"
+        . "Use a database whose name contains \"test\" or set KALY_TEST_POSTGRES_ALLOW_DESTRUCTIVE=1.\n",
+        $database,
+    ));
+
+    exit(2);
+}
+
+$checks = 0;
+
+function check(bool $condition, string $message): void
+{
+    global $checks;
+
+    $checks++;
+
+    if (!$condition) {
+        fwrite(STDERR, 'FAIL: ' . $message . "\n");
+
+        exit(1);
+    }
+}
+
+function checkStatus(TestStatus $expected, RunResult $result, int $index, string $message): void
+{
+    $actual = $result->results[$index]->status ?? null;
+
+    check($actual === $expected, $message . ' (got ' . ($actual?->value ?? 'none') . ')');
+}
+
+/**
+ * @param list<\Kaly\Tests\Definition\TestDefinition> $definitions
+ */
+function runDefinitions(array $definitions, ResourceDefinitions $resources): RunResult
+{
+    $tests = [];
+
+    foreach ($definitions as $definition) {
+        $tests[] = new DiscoveredTest('postgres/' . $definition->name(), 'tests/postgres.php', $definition);
+    }
+
+    $planning = (new Planner($resources))->planAll($tests);
+    check($planning->errors === [], 'PostgreSQL scenarios plan without errors.');
+
+    return (new Runner($resources))->run($planning->plans);
+}
+
+function secondConnection(string $dsn): PDO
+{
+    $user = getenv('KALY_TEST_POSTGRES_USER');
+    $password = getenv('KALY_TEST_POSTGRES_PASSWORD');
+
+    return new PDO(
+        $dsn,
+        is_string($user) && $user !== '' ? $user : 'postgres',
+        is_string($password) ? $password : '',
+        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 1],
+    );
+}
+
+final class CommittedUsers
+{
+    private readonly PDO $pdo;
+
+    public function __construct(
+        PostgresConnection $connection,
+        private readonly string $dsn,
+    ) {
+        $this->pdo = $connection->pdo();
+        $this->reset();
+    }
+
+    public function insert(string $name): void
+    {
+        $this->pdo->prepare('INSERT INTO kaly_users (name) VALUES (?)')->execute([$name]);
+    }
+
+    public function count(): int
+    {
+        return (int) $this->pdo->query('SELECT COUNT(*) FROM kaly_users')->fetchColumn();
+    }
+
+    public function visibleFromAnotherConnection(string $name): bool
+    {
+        $statement = secondConnection($this->dsn)->prepare('SELECT COUNT(*) FROM kaly_users WHERE name = ?');
+        $statement->execute([$name]);
+
+        return (int) $statement->fetchColumn() === 1;
+    }
+
+    public function reset(): void
+    {
+        $this->pdo->exec('TRUNCATE kaly_users RESTART IDENTITY');
+    }
+
+    public function release(): void
+    {
+        $this->reset();
+    }
+}
+
+final class ExplodingCleanup
+{
+    public function release(): void
+    {
+        throw new ResourceException('Intentional cleanup failure');
+    }
+}
+
+$transactionalResources = ResourceDefinitions::create()
+    ->factory(
+        PostgresConnection::class,
+        static fn (): PostgresConnection => PostgresConnection::connect($dsn),
+        static fn (PostgresConnection $connection) => $connection->close(),
+        Scope::Worker,
+    )
+    ->factory(
+        PostgresTransaction::class,
+        static fn (PostgresConnection $connection): PostgresTransaction => new PostgresTransaction($connection),
+        static fn (PostgresTransaction $transaction) => $transaction->release(),
+    )
+    ->factory(
+        CommittedUsers::class,
+        static fn (PostgresConnection $connection): CommittedUsers => new CommittedUsers($connection, $dsn),
+        static fn (CommittedUsers $users) => $users->release(),
+    );
+
+$result = runDefinitions([
+    test('constraint error is contained by the transaction', function (
+        PostgresConnection $connection,
+        PostgresTransaction $transaction,
+    ): void {
+        expect($transaction->count())->toBe(0);
+        expect(static fn () => $connection->pdo()
+            ->prepare('INSERT INTO kaly_users (name) VALUES (NULL)')
+            ->execute())
+            ->toThrow(PDOException::class);
+    }),
+
+    test('a new case starts from the prepared state', function (PostgresTransaction $transaction): void {
+        expect($transaction->count())->toBe(0);
+    }),
+
+    test('a committed row is visible from a second connection', function (CommittedUsers $users): void {
+        $users->insert('committed');
+
+        expect($users->count())->toBe(1);
+        expect($users->visibleFromAnotherConnection('committed'))->toBeTrue();
+    }),
+
+    test('the committed scenario is reset for the next case', function (CommittedUsers $users): void {
+        expect($users->count())->toBe(0);
+    }),
+
+    test('rollback does not reset the sequence', function (PostgresConnection $connection): void {
+        $pdo = $connection->pdo();
+        $pdo->beginTransaction();
+        $pdo->exec("INSERT INTO kaly_users (name) VALUES ('first')");
+        $first = (int) $pdo->lastInsertId('kaly_users_id_seq');
+        $pdo->rollBack();
+
+        $pdo->beginTransaction();
+        $pdo->exec("INSERT INTO kaly_users (name) VALUES ('second')");
+        $second = (int) $pdo->lastInsertId('kaly_users_id_seq');
+        $pdo->rollBack();
+
+        expect($second > $first)->toBeTrue();
+    }),
+], $transactionalResources);
+
+check($result->results !== [], 'The transactional scenarios produced results.');
+check($result->runtimeErrors === [], 'The transactional worker was released without runtime errors.');
+check($result->isSuccessful(), 'The transactional scenarios pass: ' . $result->summaryLine());
+
+$invalidationResources = ResourceDefinitions::create()
+    ->factory(
+        PostgresConnection::class,
+        static fn (): PostgresConnection => PostgresConnection::connect($dsn),
+        static fn (PostgresConnection $connection) => $connection->close(),
+        Scope::Worker,
+    )
+    ->factory(
+        ExplodingCleanup::class,
+        static fn (): ExplodingCleanup => new ExplodingCleanup(),
+        static fn (ExplodingCleanup $cleanup) => $cleanup->release(),
+    );
+
+$invalidation = runDefinitions([
+    test('cleanup failure is reported', function (
+        PostgresConnection $connection,
+        ExplodingCleanup $cleanup,
+    ): void {
+        expect($connection->pdo())->toBeInstanceOf(PDO::class);
+    }),
+
+    test('the invalidated worker is refused', function (PostgresConnection $connection): void {
+        expect($connection->pdo())->toBeInstanceOf(PDO::class);
+    }),
+], $invalidationResources);
+
+checkStatus(TestStatus::Error, $invalidation, 0, 'The cleanup failure is an error.');
+check(
+    str_contains($invalidation->results[0]->message, 'Intentional cleanup failure'),
+    'The cleanup failure is reported.',
+);
+checkStatus(TestStatus::Error, $invalidation, 1, 'The next worker consumer is refused.');
+check(
+    str_contains($invalidation->results[1]->message, 'invalidated'),
+    'The refusal explains the worker invalidation.',
+);
+check(
+    in_array(PostgresConnection::class, $invalidation->workerResources, true),
+    'The worker resource was acquired before invalidation.',
+);
+
+echo 'OK: ' . $checks . " PostgreSQL checks passed.\n";

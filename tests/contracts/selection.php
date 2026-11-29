@@ -1,0 +1,585 @@
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Tests\Selection\ChangedSelector;
+use Kaly\Tests\Selection\GitChanges;
+use Kaly\Tests\Selection\Selection;
+use Kaly\Tests\Selection\SelectionConfig;
+use Kaly\Tests\Smoke\SmokeState;
+
+$expectedAssertions = getenv('KALY_TEST_EXPECT_ASSERTIONS');
+
+if (is_string($expectedAssertions) && ini_get('zend.assertions') !== $expectedAssertions) {
+    fwrite(STDERR, 'FAIL: expected zend.assertions=' . $expectedAssertions . ', got ' . ini_get('zend.assertions') . "\n");
+
+    exit(1);
+}
+
+echo 'Selection contract harness running with zend.assertions=' . ini_get('zend.assertions') . ".\n";
+
+require dirname(__DIR__, 2) . '/vendor/autoload.php';
+require __DIR__ . '/Support.php';
+
+register_shutdown_function(static function (): void {
+    set_error_handler(static fn (): bool => true);
+
+    foreach (SmokeState::$fixtures as $directory) {
+        removePath($directory);
+    }
+
+    restore_error_handler();
+});
+
+function check(bool $condition, string $message): void
+{
+    SmokeState::$checks++;
+
+    if (!$condition) {
+        fwrite(STDERR, 'FAIL: ' . $message . "\n");
+
+        exit(1);
+    }
+}
+
+function checkSame(mixed $expected, mixed $actual, string $message): void
+{
+    if ($expected !== $actual) {
+        fwrite(STDERR, "FAIL: {$message}\n  expected: " . var_export($expected, true) . "\n  actual: " . var_export($actual, true) . "\n");
+
+        exit(1);
+    }
+
+    SmokeState::$checks++;
+}
+
+function checkContains(string $needle, string $haystack, string $message): void
+{
+    check(str_contains($haystack, $needle), $message . ' (missing: ' . $needle . ')');
+}
+
+function removePath(string $path): void
+{
+    if (is_file($path)) {
+        chmod($path, 0o666);
+        unlink($path);
+
+        return;
+    }
+
+    if (!is_dir($path)) {
+        return;
+    }
+
+    foreach (scandir($path) ?: [] as $entry) {
+        if ($entry === '.' || $entry === '..') {
+            continue;
+        }
+
+        removePath($path . '/' . $entry);
+    }
+
+    chmod($path, 0o777);
+    rmdir($path);
+}
+
+function git(string $root, array $arguments): string
+{
+    $command = array_merge(['git', '-C', $root], $arguments);
+    $errorFile = tempnam(sys_get_temp_dir(), 'kaly-git-');
+    $process = proc_open(
+        $command,
+        [1 => ['pipe', 'w'], 2 => ['file', $errorFile, 'w']],
+        $pipes,
+    );
+
+    if (!is_resource($process)) {
+        unlink($errorFile);
+
+        throw new RuntimeException('Cannot start Git.');
+    }
+
+    $stdout = (string) stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    $exit = proc_close($process);
+    $stderr = (string) file_get_contents($errorFile);
+    unlink($errorFile);
+
+    if ($exit !== 0) {
+        throw new RuntimeException('git ' . implode(' ', $arguments) . ' failed: ' . $stderr);
+    }
+
+    return $stdout;
+}
+
+function put(string $root, string $path, string $content): void
+{
+    $absolute = $root . '/' . $path;
+    $directory = dirname($absolute);
+
+    if (!is_dir($directory)) {
+        mkdir($directory, 0o777, true);
+    }
+
+    file_put_contents($absolute, $content);
+}
+
+/** @return array{0: string, 1: SelectionConfig} */
+function repository(bool $withTests = false): array
+{
+    $root = sys_get_temp_dir() . '/kaly-selection-smoke-' . bin2hex(random_bytes(5));
+    mkdir($root, 0o777, true);
+    SmokeState::$fixtures[] = $root;
+
+    git($root, ['init', '-b', 'main']);
+    git($root, ['config', 'user.email', 'test@example.com']);
+    git($root, ['config', 'user.name', 'Test']);
+    git($root, ['config', 'commit.gpgsign', 'false']);
+
+    put($root, 'src/Booking/Service.php', "<?php\n");
+    put($root, 'src/Billing/Invoice.php', "<?php\n");
+    put($root, 'src/Shared/Util.php', "<?php\n");
+    put($root, 'tests/support.php', "<?php\n");
+    put($root, 'templates/list.php', "<?php\n");
+    put($root, 'README.md', "# Test\n");
+    put($root, 'composer.lock', "{}\n");
+    put($root, '.gitignore', ".kaly-tests/\n");
+
+    if ($withTests) {
+        put($root, 'tests/Booking/Service.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('booking passes', function (): void {
+        expect(1)->toBe(1);
+    }),
+];
+PHP);
+        put($root, 'tests/Billing/Invoice.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('billing passes', function (): void {
+        expect(1)->toBe(1);
+    }),
+];
+PHP);
+    } else {
+        put($root, 'tests/Booking/Service.test.php', "<?php\n");
+        put($root, 'tests/Booking/Other.test.php', "<?php\n");
+        put($root, 'tests/Billing/Invoice.test.php', "<?php\n");
+        put($root, 'tests/Shared/Util.test.php', "<?php\n");
+        put($root, 'tests/View/List.test.php', "<?php\n");
+    }
+
+    put($root, 'tests/selection.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Selection\SelectionConfig;
+
+return SelectionConfig::create()
+    ->tests('tests')
+    ->map('templates/', 'tests/View/')
+    ->module('Booking', 'Shared')
+    ->module('Billing', 'Shared');
+PHP);
+
+    git($root, ['add', '-A']);
+    git($root, ['commit', '-m', 'init']);
+
+    /** @var SelectionConfig $config */
+    $config = require $root . '/tests/selection.php';
+
+    return [$root, $config];
+}
+
+function select(string $root, SelectionConfig $config, ?string $ref = null, array $previous = []): Selection
+{
+    return (new ChangedSelector($config))->select((new GitChanges())->read($root, $ref), $previous, $root);
+}
+
+/** @return array{0: string, 1: SelectionConfig} */
+function mappedRepository(): array
+{
+    $root = sys_get_temp_dir() . '/kaly-selection-smoke-' . bin2hex(random_bytes(5));
+    mkdir($root, 0o777, true);
+    SmokeState::$fixtures[] = $root;
+
+    git($root, ['init', '-b', 'main']);
+    git($root, ['config', 'user.email', 'test@example.com']);
+    git($root, ['config', 'user.name', 'Test']);
+    git($root, ['config', 'commit.gpgsign', 'false']);
+
+    put($root, 'src/Knowledge/Scanner.php', "<?php\n");
+    put($root, 'src/Agent/Pipeline.php', "<?php\n");
+    put($root, 'src/Orphan/Thing.php', "<?php\n");
+    put($root, 'suites/Knowledge/Scanner.test.php', "<?php\n");
+    put($root, 'suites/Agent/Pipeline.test.php', "<?php\n");
+    put($root, 'README.md', "# Test\n");
+
+    git($root, ['add', '-A']);
+    git($root, ['commit', '-m', 'init']);
+
+    $config = SelectionConfig::create()
+        ->tests('suites')
+        ->map('src/Knowledge', 'suites/Knowledge')
+        ->map('src/Agent', 'suites/Agent')
+        ->map('src/Orphan', 'suites/Orphan')
+        ->module('Agent', 'Knowledge');
+
+    return [$root, $config];
+}
+
+function failingRepository(): string
+{
+    [$root] = repository(true);
+    put($root, 'tests/Booking/Failing.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('booking fails', function (): void {
+        expect(1)->toBe(2);
+    }),
+];
+PHP);
+    git($root, ['add', '-A']);
+    git($root, ['commit', '-m', 'failing test']);
+
+    $result = cli($root, ['--tests=tests']);
+    checkSame(1, $result['exit'], 'The fixture full run fails.');
+    check(is_file($root . '/.kaly-tests/failed.json'), 'The fixture writes the failure history.');
+
+    return $root;
+}
+
+/** @return list<string> */
+function failedIds(string $root): array
+{
+    $document = json_decode((string) file_get_contents($root . '/.kaly-tests/failed.json'), true);
+
+    return is_array($document) && is_array($document['failed'] ?? null) ? $document['failed'] : [];
+}
+
+/** @return array{exit: int, stdout: string, stderr: string} */
+function cli(string $root, array $arguments): array
+{
+    $mainRoot = dirname(__DIR__, 2);
+    $command = array_merge([PHP_BINARY, $mainRoot . '/bin/kaly-tests'], $arguments);
+    $errorFile = tempnam(sys_get_temp_dir(), 'kaly-cli-');
+    $process = proc_open(
+        $command,
+        [1 => ['pipe', 'w'], 2 => ['file', $errorFile, 'w']],
+        $pipes,
+        $root,
+    );
+
+    if (!is_resource($process)) {
+        unlink($errorFile);
+
+        throw new RuntimeException('Cannot start kaly-tests.');
+    }
+
+    $stdout = (string) stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    $exit = proc_close($process);
+    $stderr = (string) file_get_contents($errorFile);
+    unlink($errorFile);
+
+    return ['exit' => $exit, 'stdout' => $stdout, 'stderr' => $stderr];
+}
+
+// ---------------------------------------------------------------------------
+// Direct selection
+// ---------------------------------------------------------------------------
+
+[$root, $config] = repository();
+check(select($root, $config)->isEmpty(), 'A clean workspace selects no tests.');
+check(!select($root, $config)->fullRun, 'A clean workspace does not force a full run.');
+
+put($root, 'src/Booking/Service.php', "<?php // changed\n");
+$selection = select($root, $config);
+checkSame(['tests/Booking/Other.test.php', 'tests/Booking/Service.test.php'], $selection->files, 'A Booking source change selects Booking tests.');
+check(!$selection->fullRun, 'A known module does not force a full run.');
+
+git($root, ['add', 'src/Booking/Service.php']);
+$selection = select($root, $config);
+checkSame(['tests/Booking/Other.test.php', 'tests/Booking/Service.test.php'], $selection->files, 'A staged change is selected.');
+check(!$selection->fullRun, 'A staged change keeps the narrow selection.');
+
+put($root, 'tests/Booking/New.test.php', "<?php\n");
+$selection = select($root, $config);
+checkContains('tests/Booking/New.test.php', implode(',', $selection->files), 'An untracked test file is selected.');
+
+[$root, $config] = repository();
+put($root, 'src/Shared/Util.php', "<?php // changed\n");
+$selection = select($root, $config);
+checkContains('tests/Shared/Util.test.php', implode(',', $selection->files), 'A shared module selects its own tests.');
+checkContains('tests/Booking/Service.test.php', implode(',', $selection->files), 'A shared module selects declared consumers.');
+checkContains('tests/Billing/Invoice.test.php', implode(',', $selection->files), 'A shared module selects every declared consumer.');
+check(!$selection->fullRun, 'Declared module dependencies do not force a full run.');
+
+[$root, $config] = repository();
+put($root, 'templates/list.php', "<?php // changed\n");
+$selection = select($root, $config);
+checkSame(['tests/View/List.test.php'], $selection->files, 'A mapped template selects the mapped tests.');
+check(!$selection->fullRun, 'A mapped template does not force a full run.');
+
+[$root, $config] = mappedRepository();
+put($root, 'src/Knowledge/Scanner.php', "<?php // changed\n");
+$selection = select($root, $config);
+checkSame(
+    ['suites/Agent/Pipeline.test.php', 'suites/Knowledge/Scanner.test.php'],
+    $selection->files,
+    'A mapped module change selects its mapped tests and its declared consumers.',
+);
+checkContains(
+    'module dependency Agent -> Knowledge',
+    implode(',', $selection->reasons['suites/Agent/Pipeline.test.php'] ?? []),
+    'The mapped consumer reason is explicit.',
+);
+check(!$selection->fullRun, 'A mapped module with tests and consumers does not force a full run.');
+git($root, ['checkout', '--', 'src/Knowledge/Scanner.php']);
+
+put($root, 'src/Agent/Pipeline.php', "<?php // changed\n");
+$selection = select($root, $config);
+checkSame(['suites/Agent/Pipeline.test.php'], $selection->files, 'A mapped consumer change selects only its own tests.');
+check(!$selection->fullRun, 'A mapped consumer does not force a full run.');
+git($root, ['checkout', '--', 'src/Agent/Pipeline.php']);
+
+put($root, 'src/Orphan/Thing.php', "<?php // changed\n");
+$selection = select($root, $config);
+check($selection->fullRun, 'A mapped source with no tests or consumers forces a full run.');
+checkContains('source module has no tests or consumers', implode(' ', $selection->fullReasons), 'The unmapped module is reported.');
+
+[$root, $config] = repository();
+put($root, 'tests/support.php', "<?php // changed\n");
+$selection = select($root, $config);
+check($selection->fullRun, 'A test support file forces a full run.');
+checkContains('test support file changed', implode(' ', $selection->fullReasons), 'The support-file reason is explicit.');
+
+[$root, $config] = repository();
+put($root, 'composer.lock', "{}\n// changed\n");
+$selection = select($root, $config);
+check($selection->fullRun, 'A lock file forces a full run.');
+
+[$root, $config] = repository();
+put($root, 'README.md', "# Changed\n");
+$selection = select($root, $config);
+check($selection->isEmpty(), 'A documentation-only change selects no tests.');
+check(!$selection->fullRun, 'A documentation-only change does not force a full run.');
+
+[$root, $config] = repository();
+put($root, 'scripts/tool.sh', "#!/bin/sh\n");
+$selection = select($root, $config);
+check($selection->fullRun, 'An unclassified change forces a full run.');
+checkContains('scripts/tool.sh', implode(' ', $selection->unclassified), 'The unclassified path is reported.');
+
+[$root, $config] = repository();
+unlink($root . '/src/Booking/Service.php');
+$selection = select($root, $config);
+check($selection->fullRun, 'A deleted source file forces a full run.');
+checkContains('source deletion or rename', implode(' ', $selection->fullReasons), 'The deletion reason is explicit.');
+
+[$root, $config] = repository();
+git($root, ['mv', 'src/Booking/Service.php', 'src/Billing/Service.php']);
+$selection = select($root, $config);
+check($selection->fullRun, 'A renamed source file forces a full run.');
+
+[$root, $config] = repository();
+git($root, ['mv', 'tests/Booking/Service.test.php', 'tests/Booking/Renamed.test.php']);
+$selection = select($root, $config);
+checkSame(['tests/Booking/Renamed.test.php'], $selection->files, 'A renamed test file selects the new path.');
+check(!$selection->fullRun, 'A renamed test file does not force a full run.');
+
+[$root, $config] = repository();
+put($root, 'src/Billing/Invoice.php', "<?php // committed\n");
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'billing']);
+$selection = select($root, $config, 'HEAD~1');
+checkSame(['tests/Billing/Invoice.test.php'], $selection->files, '--changed=REF reads committed changes since the merge base.');
+
+[$root, $config] = repository();
+$selection = select($root, $config, null, ['tests/Booking/Service.test.php::booking passes']);
+checkSame(['tests/Booking/Service.test.php'], $selection->files, 'A previous failure is reintegrated.');
+checkContains('previous failure', implode(' ', $selection->reasons['tests/Booking/Service.test.php']), 'The previous-failure reason is explicit.');
+
+[$root, $config] = repository();
+$selection = select($root, $config, null, ['tests/Gone/Gone.test.php::gone']);
+check($selection->isEmpty(), 'A missing previous failure is not selected.');
+checkContains('no longer exists', implode(' ', $selection->warnings), 'A missing previous failure is reported.');
+
+// ---------------------------------------------------------------------------
+// CLI integration
+// ---------------------------------------------------------------------------
+
+[$root, $config] = repository(true);
+put($root, 'src/Booking/Service.php', "<?php // changed\n");
+$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+checkSame(0, $result['exit'], 'CLI --changed --plan exits successfully.');
+checkContains('Changed:', $result['stdout'], 'CLI --changed prints changed files.');
+checkContains('tests/Booking/Service.test.php', $result['stdout'], 'CLI --changed prints selected files.');
+checkContains('booking passes', $result['stdout'], 'CLI --changed plans the selected definition.');
+
+$result = cli($root, ['--tests=tests', '--changed']);
+checkSame(0, $result['exit'], 'CLI --changed runs the selected tests.');
+checkContains('PASSED', $result['stdout'], 'CLI --changed reports the execution.');
+
+git($root, ['reset', '--hard']);
+$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+checkSame(0, $result['exit'], 'CLI --changed with a clean workspace exits successfully.');
+checkContains('No tests selected.', $result['stdout'], 'CLI --changed reports an empty selection.');
+
+[$root, $config] = repository(true);
+put($root, 'tests/Booking/Failing.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('booking fails', function (): void {
+        expect(1)->toBe(2);
+    }),
+];
+PHP);
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'failing test']);
+$result = cli($root, ['--tests=tests']);
+checkSame(1, $result['exit'], 'A full run records the failing test.');
+check(is_file($root . '/.kaly-tests/failed.json'), 'The failure history is written.');
+
+put($root, 'README.md', "# Changed\n");
+$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+checkSame(0, $result['exit'], '--changed --plan exits successfully with a previous failure.');
+checkContains('tests/Booking/Failing.test.php', $result['stdout'], 'A previous failure is reintegrated by --changed.');
+checkContains('previous failure', $result['stdout'], 'The previous failure is justified.');
+
+$result = cli($root, ['--tests=tests', '--changed', '--plan', '--no-failed-history']);
+checkContains('No tests selected.', $result['stdout'], '--no-failed-history ignores previous failures.');
+
+put($root, 'tests/Booking/Failing.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('booking fails', function (): void {
+        expect(1)->toBe(1);
+    }),
+];
+PHP);
+$result = cli($root, ['--tests=tests', '--changed']);
+checkSame(0, $result['exit'], 'The corrected previous failure passes.');
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'fix failing test']);
+put($root, 'README.md', "# Changed again\n");
+$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+checkContains('No tests selected.', $result['stdout'], 'A resolved previous failure is removed from the history.');
+
+$root = failingRepository();
+$failedId = 'tests/Booking/Failing.test.php::booking fails';
+checkContains($failedId, implode(',', failedIds($root)), 'The failure is recorded before deletion.');
+$historyBefore = (string) file_get_contents($root . '/.kaly-tests/failed.json');
+$plan = cli($root, ['--tests=tests', '--changed', '--plan']);
+checkSame($historyBefore, (string) file_get_contents($root . '/.kaly-tests/failed.json'), '--plan does not update the failure history.');
+
+unlink($root . '/tests/Booking/Failing.test.php');
+$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+checkSame(0, $result['exit'], 'A deleted test file does not break --changed.');
+check(!in_array($failedId, failedIds($root), true), 'A deleted failure is pruned from the history.');
+checkContains('removed missing previous failure', $result['stderr'], 'The pruned failure is reported.');
+
+$root = failingRepository();
+$failedId = 'tests/Booking/Failing.test.php::booking fails';
+git($root, ['mv', 'tests/Booking/Failing.test.php', 'tests/Booking/Renamed.test.php']);
+$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+checkSame(0, $result['exit'], 'A renamed test file does not break --changed.');
+check(!in_array($failedId, failedIds($root), true), 'The old id is pruned after a rename.');
+checkContains('tests/Booking/Renamed.test.php', $result['stdout'], 'The renamed test is selected.');
+
+$root = failingRepository();
+$failedId = 'tests/Booking/Failing.test.php::booking fails';
+put($root, 'tests/Booking/Failing.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('booking fails', function (): void {
+        expect(1)->toBe(2);
+    })->skip('later'),
+];
+PHP);
+$result = cli($root, ['--tests=tests', '--changed']);
+checkSame(0, $result['exit'], 'A skipped test is not a failure.');
+check(in_array($failedId, failedIds($root), true), 'A skipped failure is kept in the history.');
+
+[$root] = repository(true);
+put($root, 'tests/FakeDb.php', "<?php\n\ndeclare(strict_types=1);\n\nfinal class FakeDb {}\n");
+put($root, 'tests/resources.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/FakeDb.php';
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+
+return ResourceDefinitions::create()
+    ->factory(FakeDb::class, static fn (): FakeDb => new FakeDb())
+    ->tag(FakeDb::class, 'database');
+PHP);
+put($root, 'tests/Booking/DbFailing.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/../FakeDb.php';
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('db fails', function (FakeDb $database): void {
+        expect(1)->toBe(2);
+    }),
+];
+PHP);
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'database failure']);
+$full = cli($root, ['--tests=tests']);
+checkSame(1, $full['exit'], 'The database fixture fails its full run.');
+$dbFailedId = 'tests/Booking/DbFailing.test.php::db fails';
+check(in_array($dbFailedId, failedIds($root), true), 'The database failure is recorded.');
+put($root, 'README.md', "# Changed\n");
+$result = cli($root, ['--tests=tests', '--changed', '--without=database']);
+checkSame(0, $result['exit'], '--without excludes a previously failed database test.');
+checkContains('No tests selected.', $result['stdout'], 'The excluded database test leaves no selection.');
+check(in_array($dbFailedId, failedIds($root), true), '--without does not clear the failure history.');
+
+$noGit = sys_get_temp_dir() . '/kaly-selection-nogit-' . bin2hex(random_bytes(5));
+mkdir($noGit, 0o777, true);
+SmokeState::$fixtures[] = $noGit;
+put($noGit, 'tests/selection.php', '<?php return \Kaly\Tests\Selection\SelectionConfig::create();');
+put($noGit, 'tests/Example.test.php', "<?php\n");
+$result = cli($noGit, ['--tests=tests', '--changed', '--plan']);
+checkSame(2, $result['exit'], '--changed outside a Git repository fails explicitly.');
+checkContains('Git', $result['stderr'], 'The Git failure is reported.');
+
+echo 'OK: ' . SmokeState::$checks . " selection checks passed.\n";

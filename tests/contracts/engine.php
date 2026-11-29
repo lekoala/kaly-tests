@@ -1,0 +1,700 @@
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Tests\Definition\Discovery;
+use Kaly\Tests\Definition\DiscoveryError;
+use Kaly\Tests\Execution\RunResult;
+use Kaly\Tests\Execution\Runner;
+use Kaly\Tests\Execution\TestStatus;
+use Kaly\Tests\Planning\Planner;
+use Kaly\Tests\Planning\PlanningResult;
+use Kaly\Tests\Reporting\JsonReporter;
+use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\Scope;
+use Kaly\Tests\Runtime;
+use Kaly\Tests\Smoke\BrokenWorker;
+use Kaly\Tests\Smoke\CleanupFailing;
+use Kaly\Tests\Smoke\CycleA;
+use Kaly\Tests\Smoke\CycleB;
+use Kaly\Tests\Smoke\Dependent;
+use Kaly\Tests\Smoke\FailingResource;
+use Kaly\Tests\Smoke\PerCaseResource;
+use Kaly\Tests\Smoke\SmokeState;
+use Kaly\Tests\Smoke\Tracked;
+use Kaly\Tests\Smoke\WorkerCleanupFailing;
+use Kaly\Tests\Smoke\WorkerDependent;
+use Kaly\Tests\Smoke\WorkerNeedsTest;
+use Kaly\Tests\Smoke\WorkerResource;
+
+$expectedAssertions = getenv('KALY_TEST_EXPECT_ASSERTIONS');
+
+if (is_string($expectedAssertions) && ini_get('zend.assertions') !== $expectedAssertions) {
+    fwrite(STDERR, 'FAIL: expected zend.assertions=' . $expectedAssertions . ', got ' . ini_get('zend.assertions') . "\n");
+
+    exit(1);
+}
+
+echo 'Engine contract harness running with zend.assertions=' . ini_get('zend.assertions') . ".\n";
+
+require dirname(__DIR__, 2) . '/vendor/autoload.php';
+require __DIR__ . '/Support.php';
+
+register_shutdown_function(static function (): void {
+    foreach (SmokeState::$fixtures as $directory) {
+        removePath($directory);
+    }
+});
+
+function check(bool $condition, string $message): void
+{
+    SmokeState::$checks++;
+
+    if (!$condition) {
+        fwrite(STDERR, 'FAIL: ' . $message . "\n");
+
+        exit(1);
+    }
+}
+
+function checkSame(mixed $expected, mixed $actual, string $message): void
+{
+    if ($expected !== $actual) {
+        fwrite(STDERR, "FAIL: {$message}\n  expected: " . var_export($expected, true) . "\n  actual: " . var_export($actual, true) . "\n");
+
+        exit(1);
+    }
+
+    SmokeState::$checks++;
+}
+
+function fixture(string $code, string $filename = 'test.test.php'): string
+{
+    $directory = sys_get_temp_dir() . '/kaly-tests-smoke-' . bin2hex(random_bytes(6));
+
+    if (!mkdir($directory, 0o777, true) && !is_dir($directory)) {
+        throw new RuntimeException('Cannot create fixture directory: ' . $directory);
+    }
+
+    file_put_contents(
+        $directory . '/' . $filename,
+        "<?php\ndeclare(strict_types=1);\n\n" . $code . "\n",
+    );
+
+    SmokeState::$fixtures[] = $directory;
+
+    return $directory;
+}
+
+function removePath(string $path): void
+{
+    if (is_file($path)) {
+        unlink($path);
+
+        return;
+    }
+
+    if (!is_dir($path)) {
+        return;
+    }
+
+    foreach (scandir($path) ?: [] as $entry) {
+        if ($entry === '.' || $entry === '..') {
+            continue;
+        }
+
+        removePath($path . '/' . $entry);
+    }
+
+    rmdir($path);
+}
+
+function expectDiscoveryError(string $code, string $needle): void
+{
+    $directory = fixture($code);
+
+    try {
+        (new Discovery())->discover([$directory], $directory);
+        check(false, 'Expected a discovery error containing "' . $needle . '".');
+    } catch (DiscoveryError $exception) {
+        check(str_contains($exception->getMessage(), $needle), 'Discovery error should contain "' . $needle . '", got: ' . $exception->getMessage());
+    }
+}
+
+function resources(): ResourceDefinitions
+{
+    return ResourceDefinitions::create()
+        ->factory(
+            Tracked::class,
+            static fn (): Tracked => Tracked::create(),
+            static fn (Tracked $tracked) => $tracked->release(),
+        )
+        ->factory(
+            Dependent::class,
+            static fn (Tracked $tracked): Dependent => new Dependent($tracked),
+            static fn (Dependent $dependent) => $dependent->release(),
+        )
+        ->factory(FailingResource::class, static fn (): FailingResource => new FailingResource())
+        ->factory(
+            CleanupFailing::class,
+            static fn (): CleanupFailing => new CleanupFailing(),
+            static fn (CleanupFailing $resource) => $resource->release(),
+        )
+        ->factory(CycleA::class, static fn (CycleB $b): CycleA => new CycleA($b))
+        ->factory(CycleB::class, static fn (CycleA $a): CycleB => new CycleB($a));
+}
+
+function workerResources(): ResourceDefinitions
+{
+    return ResourceDefinitions::create()
+        ->factory(
+            WorkerResource::class,
+            static fn (): WorkerResource => WorkerResource::create(),
+            static fn (WorkerResource $resource) => $resource->release(),
+            Scope::Worker,
+        )
+        ->factory(
+            WorkerDependent::class,
+            static fn (WorkerResource $worker): WorkerDependent => new WorkerDependent($worker),
+            static fn (WorkerDependent $resource) => $resource->release(),
+            Scope::Worker,
+        )
+        ->factory(
+            PerCaseResource::class,
+            static fn (WorkerResource $worker): PerCaseResource => new PerCaseResource($worker),
+            static fn (PerCaseResource $resource) => $resource->release(),
+        )
+        ->factory(
+            WorkerNeedsTest::class,
+            static fn (PerCaseResource $case): WorkerNeedsTest => new WorkerNeedsTest($case),
+            null,
+            Scope::Worker,
+        )
+        ->factory(
+            BrokenWorker::class,
+            static fn (WorkerResource $worker): BrokenWorker => new BrokenWorker($worker),
+            null,
+            Scope::Worker,
+        )
+        ->factory(
+            WorkerCleanupFailing::class,
+            static fn (): WorkerCleanupFailing => new WorkerCleanupFailing(),
+            static fn (WorkerCleanupFailing $resource) => $resource->release(),
+            Scope::Worker,
+        )
+        ->factory(
+            CleanupFailing::class,
+            static fn (): CleanupFailing => new CleanupFailing(),
+            static fn (CleanupFailing $resource) => $resource->release(),
+        );
+}
+
+/** @return array{0: PlanningResult, 1: RunResult} */
+function runCode(string $code, ResourceDefinitions $resources): array
+{
+    $directory = fixture($code);
+    $tests = (new Discovery())->discover([$directory], $directory);
+    $planning = (new Planner($resources))->planAll($tests);
+    $result = (new Runner($resources))->run($planning->plans);
+
+    return [$planning, $result];
+}
+
+function planError(string $code, ResourceDefinitions $resources, string $needle): void
+{
+    $directory = fixture($code);
+    $tests = (new Discovery())->discover([$directory], $directory);
+    $planning = (new Planner($resources))->planAll($tests);
+
+    checkSame(1, count($planning->errors), 'Expected one planning error.');
+    check(
+        str_contains($planning->errors[0]['message'], $needle),
+        'Planning error should contain "' . $needle . '", got: ' . $planning->errors[0]['message'],
+    );
+}
+
+/** @return array{exit: int, stdout: string, stderr: string} */
+function cli(array $arguments): array
+{
+    $root = dirname(__DIR__, 2);
+    $command = array_merge([PHP_BINARY, $root . '/bin/kaly-tests'], $arguments);
+    $process = proc_open(
+        $command,
+        [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        $root,
+    );
+
+    if (!is_resource($process)) {
+        throw new RuntimeException('Cannot start kaly-tests.');
+    }
+
+    $stdout = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    $stderr = stream_get_contents($pipes[2]);
+    fclose($pipes[2]);
+
+    return [
+        'exit' => proc_close($process),
+        'stdout' => (string) $stdout,
+        'stderr' => (string) $stderr,
+    ];
+}
+
+// ---------------------------------------------------------------------------
+// Discovery
+// ---------------------------------------------------------------------------
+
+$directory = fixture(<<<'PHP'
+return [
+    \Kaly\Tests\test('one', function (): void {}),
+    \Kaly\Tests\test('two', function (): void {}),
+];
+PHP);
+
+$discovered = (new Discovery())->discover([$directory], $directory);
+checkSame(2, count($discovered), 'Discovery returns two definitions.');
+checkSame('test.test.php::one', $discovered[0]->id, 'Discovery builds a stable id.');
+checkSame('test.test.php::two', $discovered[1]->id, 'Discovery keeps the second id.');
+
+$single = fixture('return \Kaly\Tests\test("single", function (): void {});');
+checkSame(1, count((new Discovery())->discover([$single], $single)), 'A file may return a single definition.');
+
+expectDiscoveryError('return "not a definition";', 'must return a TestDefinition');
+expectDiscoveryError('echo "noise"; return [\Kaly\Tests\test("x", function (): void {})];', 'produced output');
+expectDiscoveryError('return [', 'Could not load');
+
+$duplicateDirectory = fixture(<<<'PHP'
+return [
+    \Kaly\Tests\test('same', function (): void {}),
+    \Kaly\Tests\test('same', function (): void {}),
+];
+PHP);
+
+try {
+    (new Discovery())->discover([$duplicateDirectory], $duplicateDirectory);
+    check(false, 'Duplicate ids must be rejected.');
+} catch (DiscoveryError $exception) {
+    check(str_contains($exception->getMessage(), 'Duplicate test id'), 'Duplicate ids are reported.');
+}
+
+$emptyDirectory = sys_get_temp_dir() . '/kaly-tests-empty-' . bin2hex(random_bytes(6));
+mkdir($emptyDirectory, 0o777, true);
+SmokeState::$fixtures[] = $emptyDirectory;
+
+try {
+    (new Discovery())->discover([$emptyDirectory], $emptyDirectory);
+    check(false, 'An empty test directory must be rejected.');
+} catch (DiscoveryError $exception) {
+    check(str_contains($exception->getMessage(), 'No test files'), 'An empty test directory is reported.');
+}
+
+expectDiscoveryError('return [];', 'returned no definitions');
+
+// ---------------------------------------------------------------------------
+// Planning
+// ---------------------------------------------------------------------------
+
+$resourceSet = resources();
+
+planError(
+    'return [\Kaly\Tests\test("unregistered", function (\Kaly\Tests\Smoke\Unknown $unknown): void {})];',
+    $resourceSet,
+    'not a registered resource',
+);
+
+planError(
+    'return [\Kaly\Tests\test("nullable", function (?\Kaly\Tests\Smoke\Tracked $tracked): void {})];',
+    $resourceSet,
+    'nullable',
+);
+
+planError(
+    'return [\Kaly\Tests\test("default", function (\Kaly\Tests\Smoke\Tracked $tracked = null): void {})];',
+    $resourceSet,
+    'default value',
+);
+
+planError(
+    'return [\Kaly\Tests\test("union", function (\Kaly\Tests\Smoke\Tracked|\Kaly\Tests\Smoke\Dependent $value): void {})];',
+    $resourceSet,
+    'ambiguous',
+);
+
+planError(
+    'return [\Kaly\Tests\test("container", function (\Psr\Container\ContainerInterface $container): void {})];',
+    $resourceSet,
+    'container itself',
+);
+
+planError(
+    'return [\Kaly\Tests\test("cycle", function (\Kaly\Tests\Smoke\CycleA $a): void {})];',
+    $resourceSet,
+    'Circular resource dependency',
+);
+
+planError(
+    'return [\Kaly\Tests\test("collision", function (\Kaly\Tests\Smoke\Tracked $tracked): void {})->with([\Kaly\Tests\Smoke\Tracked::create()])];',
+    $resourceSet,
+    'registered resource',
+);
+
+planError(
+    'return [\Kaly\Tests\test("type", function (int $value): void {})->with(["value" => "nope"])];',
+    $resourceSet,
+    'does not match int',
+);
+
+planError(
+    'return [\Kaly\Tests\test("partial", function (int $value): void {})->with([1])->with([])];',
+    $resourceSet,
+    'provided by 1 of 2',
+);
+
+$namedDirectory = fixture(<<<'PHP'
+return [
+    \Kaly\Tests\test('named', function (int $rate): void {
+        \Kaly\Tests\expect($rate)->toBe(1);
+    })
+        ->withNamed('low', ['rate' => 1])
+        ->withNamed('high', ['rate' => 2]),
+];
+PHP);
+$namedTests = (new Discovery())->discover([$namedDirectory], $namedDirectory);
+$namedPlanning = (new Planner($resourceSet))->planAll($namedTests);
+checkSame(0, count($namedPlanning->errors), 'Named datasets plan without error.');
+checkSame('test.test.php::named::low', $namedPlanning->plans[0]->cases[0]->id, 'Named dataset keeps a stable case id.');
+checkSame('test.test.php::named::high', $namedPlanning->plans[0]->cases[1]->id, 'Named dataset keeps the second case id.');
+
+// ---------------------------------------------------------------------------
+// Execution
+// ---------------------------------------------------------------------------
+
+$executionCode = <<<'PHP'
+return [
+    \Kaly\Tests\test('pass', function (): void {
+        \Kaly\Tests\expect(1)->toBe(1);
+    }),
+    \Kaly\Tests\test('fail', function (): void {
+        \Kaly\Tests\expect(1)->toBe(2);
+    }),
+    \Kaly\Tests\test('error', function (): void {
+        throw new RuntimeException('boom');
+    }),
+    \Kaly\Tests\test('expected', function (): void {
+        \Kaly\Tests\expect(function (): void {
+            throw new RuntimeException('expected');
+        })->toThrow(RuntimeException::class);
+    }),
+    \Kaly\Tests\test('skipped', function (): void {})->skip('later'),
+    \Kaly\Tests\test('risky', function (): void {}),
+];
+PHP;
+
+[, $result] = runCode($executionCode, ResourceDefinitions::create());
+checkSame(6, count($result->results), 'Six execution cases are reported.');
+
+$byId = [];
+foreach ($result->results as $case) {
+    $byId[$case->id] = $case;
+}
+
+checkSame(TestStatus::Passed, $byId['test.test.php::pass']->status, 'A passing test is passed.');
+checkSame(TestStatus::Failed, $byId['test.test.php::fail']->status, 'A failed assertion is failed.');
+check(str_contains($byId['test.test.php::fail']->message, 'Expected 2'), 'The failure message is localised.');
+checkSame(TestStatus::Error, $byId['test.test.php::error']->status, 'An unexpected exception is an error.');
+checkSame(TestStatus::Passed, $byId['test.test.php::expected']->status, 'An expected exception is a pass.');
+checkSame(TestStatus::Skipped, $byId['test.test.php::skipped']->status, 'A skipped test has a distinct status.');
+checkSame('later', $byId['test.test.php::skipped']->message, 'A skipped test keeps its reason.');
+checkSame(TestStatus::Risky, $byId['test.test.php::risky']->status, 'A test without assertions is risky.');
+checkSame(1, $byId['test.test.php::pass']->assertions, 'Passing assertions are counted.');
+check(!$result->isSuccessful(false), 'A suite with failures is not successful.');
+
+[, $riskyResult] = runCode(
+    'return [\Kaly\Tests\test("risky", function (): void {})];',
+    ResourceDefinitions::create(),
+);
+checkSame(TestStatus::Risky, $riskyResult->results[0]->status, 'A lone risky test is risky.');
+check(!$riskyResult->isSuccessful(false), 'Risky is a failure by default.');
+check($riskyResult->isSuccessful(true), 'Risky can be accepted explicitly.');
+
+// ---------------------------------------------------------------------------
+// Resource lifecycle
+// ---------------------------------------------------------------------------
+
+Tracked::reset();
+[, $lazyResult] = runCode(
+    'return [\Kaly\Tests\test("pure", function (): void { \Kaly\Tests\expect(1)->toBe(1); })];',
+    resources(),
+);
+checkSame(0, Tracked::$constructed, 'An unused resource is never constructed.');
+checkSame(TestStatus::Passed, $lazyResult->results[0]->status, 'A pure test passes without touching resources.');
+
+Tracked::reset();
+[, $failureResult] = runCode(
+    'return [\Kaly\Tests\test("fails", function (\Kaly\Tests\Smoke\Tracked $tracked): void { \Kaly\Tests\expect(1)->toBe(2); })];',
+    resources(),
+);
+checkSame(TestStatus::Failed, $failureResult->results[0]->status, 'A failing test with a resource fails normally.');
+checkSame(1, Tracked::$released, 'Resources are released after a failed assertion.');
+
+Tracked::reset();
+[, $dependentResult] = runCode(
+    'return [\Kaly\Tests\test("dependent", function (\Kaly\Tests\Smoke\Dependent $dependent): void { \Kaly\Tests\expect($dependent->tracked->id)->toBe(1); })];',
+    resources(),
+);
+checkSame(TestStatus::Passed, $dependentResult->results[0]->status, 'A transitive dependency is resolved.');
+checkSame(['dependent', 'tracked'], Tracked::$releaseOrder, 'Resources are released in reverse acquisition order.');
+
+Tracked::reset();
+[, $partialResult] = runCode(
+    'return [\Kaly\Tests\test("partial", function (\Kaly\Tests\Smoke\Tracked $tracked, \Kaly\Tests\Smoke\FailingResource $failing): void {})];',
+    resources(),
+);
+checkSame(TestStatus::Error, $partialResult->results[0]->status, 'A failed acquisition is an error.');
+check(str_contains($partialResult->results[0]->message, 'factory failed'), 'The acquisition error is reported.');
+checkSame(1, Tracked::$released, 'Resources already acquired are released after a partial failure.');
+
+[, $cleanupResult] = runCode(
+    'return [\Kaly\Tests\test("cleanup", function (\Kaly\Tests\Smoke\CleanupFailing $resource): void { \Kaly\Tests\expect(1)->toBe(1); })];',
+    resources(),
+);
+checkSame(TestStatus::Error, $cleanupResult->results[0]->status, 'A cleanup failure turns a passing test into an error.');
+check(str_contains($cleanupResult->results[0]->message, 'cleanup failed'), 'The cleanup failure is reported.');
+
+Tracked::reset();
+[, $isolationResult] = runCode(<<<'PHP'
+return [
+    \Kaly\Tests\test('isolated', function (\Kaly\Tests\Smoke\Tracked $tracked, int $expected): void {
+        \Kaly\Tests\expect($tracked->id)->toBe($expected);
+    })
+        ->with(['expected' => 1])
+        ->with(['expected' => 2]),
+];
+PHP, resources());
+checkSame(2, count($isolationResult->results), 'Each dataset case is executed.');
+checkSame(TestStatus::Passed, $isolationResult->results[0]->status, 'The first dataset case gets a fresh resource.');
+checkSame(TestStatus::Passed, $isolationResult->results[1]->status, 'The second dataset case gets a fresh resource.');
+checkSame(2, Tracked::$constructed, 'Each dataset case constructs its own resource.');
+
+// ---------------------------------------------------------------------------
+// Worker scope
+// ---------------------------------------------------------------------------
+
+WorkerResource::reset();
+PerCaseResource::reset();
+[, $sharedResult] = runCode(<<<'PHP'
+return [
+    \Kaly\Tests\test('first', function (\Kaly\Tests\Smoke\PerCaseResource $case): void {
+        \Kaly\Tests\expect($case->id)->toBe(1);
+        \Kaly\Tests\expect($case->worker->id)->toBe(1);
+    }),
+    \Kaly\Tests\test('second', function (\Kaly\Tests\Smoke\PerCaseResource $case): void {
+        \Kaly\Tests\expect($case->id)->toBe(2);
+        \Kaly\Tests\expect($case->worker->id)->toBe(1);
+    }),
+];
+PHP, workerResources());
+checkSame(2, count($sharedResult->results), 'Two worker-scope cases are reported.');
+checkSame(TestStatus::Passed, $sharedResult->results[0]->status, 'The first case sharing a worker passes.');
+checkSame(TestStatus::Passed, $sharedResult->results[1]->status, 'The second case sharing a worker passes.');
+checkSame(1, WorkerResource::$constructed, 'A worker resource is constructed once for the run.');
+checkSame(2, PerCaseResource::$constructed, 'A test resource is constructed for every case.');
+checkSame(2, PerCaseResource::$released, 'Every test resource is released after its case.');
+checkSame(1, WorkerResource::$released, 'The worker resource is released once at the end of the run.');
+checkSame(['case', 'case', 'worker'], WorkerResource::$releaseOrder, 'Test resources are released before the worker resource.');
+checkSame([WorkerResource::class], $sharedResult->workerResources, 'The run reports the worker resources it acquired.');
+
+WorkerResource::reset();
+PerCaseResource::reset();
+[, $workerDataset] = runCode(<<<'PHP'
+return [
+    \Kaly\Tests\test('dataset', function (\Kaly\Tests\Smoke\PerCaseResource $case, int $expected): void {
+        \Kaly\Tests\expect($case->id)->toBe($expected);
+    })
+        ->with(['expected' => 1])
+        ->with(['expected' => 2]),
+];
+PHP, workerResources());
+checkSame(2, count($workerDataset->results), 'Each worker-backed dataset case is executed.');
+checkSame(2, PerCaseResource::$constructed, 'Each dataset case gets its own test resource.');
+checkSame(1, WorkerResource::$constructed, 'Dataset cases share one worker resource.');
+
+WorkerResource::reset();
+WorkerDependent::reset();
+[, $workerChain] = runCode(
+    'return [\Kaly\Tests\test("chain", function (\Kaly\Tests\Smoke\WorkerDependent $dependent): void { \Kaly\Tests\expect($dependent->worker->id)->toBe(1); })];',
+    workerResources(),
+);
+checkSame(TestStatus::Passed, $workerChain->results[0]->status, 'A worker resource may depend on another worker resource.');
+checkSame(1, WorkerDependent::$released, 'The dependent worker resource is released.');
+checkSame(['worker-dependent', 'worker'], WorkerResource::$releaseOrder, 'Worker resources are released in reverse acquisition order.');
+
+planError(
+    'return [\Kaly\Tests\test("inverse", function (\Kaly\Tests\Smoke\WorkerNeedsTest $worker): void {})];',
+    workerResources(),
+    'cannot depend on a test resource',
+);
+
+[, $workerCleanup] = runCode(
+    'return [\Kaly\Tests\test("cleanup", function (\Kaly\Tests\Smoke\WorkerCleanupFailing $worker): void { \Kaly\Tests\expect(1)->toBe(1); })];',
+    workerResources(),
+);
+checkSame(TestStatus::Passed, $workerCleanup->results[0]->status, 'The case itself passes when worker cleanup fails.');
+checkSame(1, count($workerCleanup->runtimeErrors), 'A worker cleanup failure is a run-level error.');
+check(str_contains($workerCleanup->runtimeErrors[0]['message'], 'Worker cleanup failed'), 'The worker cleanup failure is reported.');
+check(!$workerCleanup->isSuccessful(true), 'A worker cleanup failure makes the run unsuccessful.');
+
+WorkerResource::reset();
+PerCaseResource::reset();
+[, $brokenWorker] = runCode(<<<'PHP'
+return [
+    \Kaly\Tests\test('broken', function (\Kaly\Tests\Smoke\BrokenWorker $worker): void {}),
+    \Kaly\Tests\test('later', function (\Kaly\Tests\Smoke\PerCaseResource $case): void {
+        \Kaly\Tests\expect($case->id)->toBe(1);
+    }),
+];
+PHP, workerResources());
+checkSame(TestStatus::Error, $brokenWorker->results[0]->status, 'A failed worker acquisition is an error.');
+checkSame(1, WorkerResource::$constructed, 'The worker dependency is constructed before the failure.');
+checkSame(1, WorkerResource::$released, 'Worker resources acquired before the failure are released.');
+checkSame(TestStatus::Error, $brokenWorker->results[1]->status, 'A later case refuses an invalidated worker scope.');
+check(str_contains($brokenWorker->results[1]->message, 'invalidated'), 'The later case reports the invalidation.');
+checkSame(0, PerCaseResource::$constructed, 'The later case never builds a test resource on an invalidated scope.');
+
+WorkerResource::reset();
+[, $workerSkipped] = runCode(
+    'return [\Kaly\Tests\test("skipped", function (\Kaly\Tests\Smoke\WorkerResource $worker): void {})->skip("later")];',
+    workerResources(),
+);
+checkSame(TestStatus::Skipped, $workerSkipped->results[0]->status, 'A skipped worker-backed test is skipped.');
+checkSame(0, WorkerResource::$constructed, 'A skipped test never acquires a worker resource.');
+
+$workerDocument = (new JsonReporter())->document($sharedResult, [], null);
+checkSame([WorkerResource::class], $workerDocument['workerResources'], 'The JSON report lists worker resources.');
+checkSame([], $workerDocument['runtimeErrors'], 'The JSON report carries runtime errors.');
+
+WorkerResource::reset();
+[, $compromisedWorker] = runCode(<<<'PHP'
+return [
+    \Kaly\Tests\test('cleanup fails', function (\Kaly\Tests\Smoke\CleanupFailing $resource): void {
+        \Kaly\Tests\expect(1)->toBe(1);
+    }),
+    \Kaly\Tests\test('worker is refused', function (\Kaly\Tests\Smoke\WorkerResource $worker): void {
+        \Kaly\Tests\expect($worker->id)->toBe(1);
+    }),
+    \Kaly\Tests\test('pure still runs', function (): void {
+        \Kaly\Tests\expect(1)->toBe(1);
+    }),
+];
+PHP, workerResources());
+checkSame(TestStatus::Error, $compromisedWorker->results[0]->status, 'A test cleanup failure is an error.');
+check(str_contains($compromisedWorker->results[0]->message, 'cleanup failed'), 'The test cleanup failure is reported.');
+checkSame(TestStatus::Error, $compromisedWorker->results[1]->status, 'A worker resource is refused after a test cleanup failure.');
+check(str_contains($compromisedWorker->results[1]->message, 'invalidated after a test cleanup failure'), 'The worker invalidation is reported.');
+checkSame(TestStatus::Passed, $compromisedWorker->results[2]->status, 'A pure case still runs after the worker is invalidated.');
+checkSame(0, WorkerResource::$constructed, 'No worker resource is acquired after a test cleanup failure.');
+check(!$compromisedWorker->isSuccessful(true), 'A test cleanup failure makes the run unsuccessful.');
+
+// ---------------------------------------------------------------------------
+// Runtime outside the runner
+// ---------------------------------------------------------------------------
+
+Tracked::reset();
+$runtime = new Runtime(resources());
+$runtimeId = $runtime->invoke(static fn (Tracked $tracked): int => $tracked->id);
+checkSame(1, $runtimeId, 'Runtime invokes a callable with a resource.');
+checkSame(1, Tracked::$released, 'Runtime releases resources after invocation.');
+
+try {
+    $runtime->invoke(static function (Tracked $tracked): void {
+        throw new RuntimeException('runtime boom');
+    });
+    check(false, 'Runtime should propagate the callable exception.');
+} catch (RuntimeException $exception) {
+    checkSame('runtime boom', $exception->getMessage(), 'Runtime propagates the original exception.');
+}
+
+checkSame(2, Tracked::$released, 'Runtime releases resources even when the callable throws.');
+
+WorkerResource::reset();
+PerCaseResource::reset();
+$workerRuntime = new Runtime(workerResources());
+$runtimeWorkerId = $workerRuntime->invoke(static fn (PerCaseResource $case): int => $case->worker->id);
+checkSame(1, $runtimeWorkerId, 'Runtime resolves a test resource composed on a worker resource.');
+checkSame(1, WorkerResource::$constructed, 'Runtime builds its own worker scope.');
+checkSame(1, WorkerResource::$released, 'Runtime releases the worker scope.');
+checkSame(1, PerCaseResource::$released, 'Runtime releases the test resource.');
+$workerRuntime->invoke(static fn (PerCaseResource $case): int => $case->id);
+checkSame(2, WorkerResource::$constructed, 'Each Runtime invocation gets a fresh worker scope.');
+
+try {
+    $workerRuntime->invoke(static function (PerCaseResource $case): void {
+        throw new RuntimeException('worker runtime boom');
+    });
+    check(false, 'Runtime should propagate an exception thrown by a worker-backed callable.');
+} catch (RuntimeException $exception) {
+    checkSame('worker runtime boom', $exception->getMessage(), 'Runtime propagates the worker-backed exception.');
+}
+
+checkSame(3, WorkerResource::$released, 'Runtime releases the worker scope when the callable throws.');
+checkSame(3, PerCaseResource::$released, 'Runtime releases the test resource when the callable throws.');
+
+// ---------------------------------------------------------------------------
+// CLI integration
+// ---------------------------------------------------------------------------
+
+$plan = cli(['--tests=examples/resources', '--plan']);
+checkSame(0, $plan['exit'], 'CLI --plan exits successfully.');
+check(str_contains($plan['stdout'], 'Price includes VAT'), 'CLI --plan lists definitions.');
+
+$without = cli(['--tests=examples/resources', '--without=database', '--plan']);
+checkSame(0, $without['exit'], 'CLI --without exits successfully.');
+check(str_contains($without['stdout'], 'Price includes VAT'), 'CLI --without keeps unrelated tests.');
+check(!str_contains($without['stdout'], 'Repository returns active users'), 'CLI --without excludes tagged tests.');
+
+$filtered = cli(['--tests=examples/resources', '--filter=Negative']);
+checkSame(0, $filtered['exit'], 'CLI --filter exits successfully.');
+check(str_contains($filtered['stdout'], 'Negative price is rejected'), 'CLI --filter keeps the matching test.');
+check(!str_contains($filtered['stdout'], 'Price includes VAT'), 'CLI --filter drops other tests.');
+
+$required = cli(['--tests=examples/resources', '--requires=database', '--plan']);
+checkSame(0, $required['exit'], 'CLI --requires exits successfully.');
+check(str_contains($required['stdout'], 'Repository returns active users'), 'CLI --requires keeps tagged tests.');
+check(!str_contains($required['stdout'], 'Price includes VAT'), 'CLI --requires drops unrelated tests.');
+
+$bootstrap = sys_get_temp_dir() . '/kaly-bootstrap-' . bin2hex(random_bytes(6)) . '.php';
+$bootstrapMarker = $bootstrap . '.marker';
+file_put_contents(
+    $bootstrap,
+    '<?php file_put_contents(' . var_export($bootstrapMarker, true) . ', "loaded");',
+);
+$bootstrapped = cli(['--bootstrap=' . $bootstrap, '--tests=examples/resources', '--plan']);
+checkSame(0, $bootstrapped['exit'], 'CLI accepts a bootstrap file.');
+check(is_file($bootstrapMarker), 'CLI loads the bootstrap file before discovery.');
+unlink($bootstrap);
+
+if (is_file($bootstrapMarker)) {
+    unlink($bootstrapMarker);
+}
+
+$missingBootstrap = cli([
+    '--bootstrap=' . sys_get_temp_dir() . '/missing-kaly-bootstrap-' . bin2hex(random_bytes(6)) . '.php',
+    '--help',
+]);
+checkSame(2, $missingBootstrap['exit'], 'CLI refuses a missing bootstrap file.');
+check(str_contains($missingBootstrap['stderr'], 'bootstrap file not found'), 'The missing bootstrap is reported.');
+
+$jsonPath = sys_get_temp_dir() . '/kaly-tests-smoke-report-' . bin2hex(random_bytes(6)) . '.json';
+$jsonRun = cli(['--tests=examples/resources', '--json=' . $jsonPath]);
+checkSame(0, $jsonRun['exit'], 'CLI full run exits successfully.');
+check(is_file($jsonPath), 'CLI writes the JSON report.');
+
+$document = json_decode((string) file_get_contents($jsonPath), true);
+check(is_array($document), 'The JSON report is valid.');
+checkSame(8, $document['totals']['passed'] ?? null, 'The JSON report counts eight passed tests.');
+checkSame(8, count($document['tests'] ?? []), 'The JSON report lists every case.');
+check(isset($document['phases']['discoveryMs'], $document['phases']['planningMs'], $document['phases']['acquisitionMs']), 'The JSON report exposes phases.');
+unlink($jsonPath);
+
+echo 'OK: ' . SmokeState::$checks . " engine checks passed.\n";
