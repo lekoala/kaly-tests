@@ -72,12 +72,13 @@ behavior.
 
 ## Evidence and limits
 
-Local verification on 2026-11-29 used PHP 8.3.6 and Kaly DI 0.6.1:
+Local verification on 2026-11-29 used PHP 8.3.6, 8.4.1, 8.5.13 and 8.6.0 with
+Kaly DI 0.4.0 and 0.6.1:
 
 - `composer test`: 131 engine checks and 76 selection checks.
 - `composer test:no-assertions`: the same checks with `zend.assertions=-1`
   forwarded to both child harnesses.
-- `composer test:postgres` against a disposable PostgreSQL 16 container: 10
+- `composer test:postgres` against a disposable PostgreSQL 19 container: 10
   checks covering a constraint error, rollback, commit visibility from a second
   connection, reset, the sequence caveat and worker invalidation after a cleanup
   failure.
@@ -87,5 +88,5 @@ Local verification on 2026-11-29 used PHP 8.3.6 and Kaly DI 0.6.1:
 The historical experiments support the resource model and selection-before-discovery.
 They do not establish a universal speed advantage, sound impact analysis,
 long-term maintenance savings, Doctrine-specific support or concurrency
-support. The CI workflow declares PHP 8.3, 8.4 and 8.5 with Kaly DI 0.4 and 0.6;
-local runs do not substitute for that matrix.
+support. The CI workflow declares PHP 8.3, 8.4, 8.5 and 8.6 with Kaly DI 0.4 and
+0.6; local runs do not substitute for that matrix.

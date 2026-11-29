@@ -11,10 +11,10 @@ publication. This repository contains no automatic release workflow.
       is documented in [design.md](design.md) with the full source SHA.
 - [x] Contract suite imported independently; 131 engine and 76 selection checks
       pass with assertions enabled and with `zend.assertions=-1`.
-- [ ] CI matrix executed on PHP 8.3/8.4/8.5 with Kaly DI 0.4 and 0.6. The
+- [ ] CI matrix executed on PHP 8.3/8.4/8.5/8.6 with Kaly DI 0.4 and 0.6. The
       workflow is configured; local results are not a substitute.
-- [x] Disposable PostgreSQL verification executed locally (rollback, constraint
-      error, commit visibility, reset, sequence, worker invalidation).
+- [x] Disposable PostgreSQL 19 verification executed locally (rollback,
+      constraint error, commit visibility, reset, sequence, worker invalidation).
 - [x] Workspace selection covered by the contract harness: mappings, module
       propagation, unknown changes, previous failures, deletes/renames and
       combined changes.
