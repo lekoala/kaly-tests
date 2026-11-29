@@ -82,6 +82,10 @@ explicit `--tests=DIR` restricts the inventory for the current invocation in
 every mode. A nested path inherits the nearest `selection.php` and
 `resources.php`, so module conventions keep working.
 
+The CLI writes the final report, the plan and an empty-selection outcome to
+stdout. Selection diagnostics, warnings, history pruning and configuration
+errors go to stderr. No diagnostic is printed to stdout before the tests run.
+
 `--bootstrap` is optional. Its path is resolved relative to the current working
 directory unless absolute. The CLI loads it after argument validation and
 before the resource and selection definitions, so a project autoloader is

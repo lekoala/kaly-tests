@@ -619,7 +619,7 @@ checkContains('no longer exists', implode(' ', $selection->warnings), 'A missing
 put($root, 'src/Booking/Service.php', "<?php // changed\n");
 $result = cli($root, ['--tests=tests', '--changed', '--plan']);
 checkSame(0, $result['exit'], 'CLI --changed --plan exits successfully.');
-checkContains('Changed:', $result['stdout'], 'CLI --changed prints changed files.');
+checkContains('Changed:', $result['stderr'], 'CLI --changed prints changed files on stderr.');
 checkContains('tests/Booking/Service.test.php', $result['stdout'], 'CLI --changed prints selected files.');
 checkContains('booking passes', $result['stdout'], 'CLI --changed plans the selected definition.');
 
@@ -648,7 +648,7 @@ git($root, ['commit', '-m', 'config invalidation']);
 put($root, 'config/rules.md', "# Rules\n");
 $result = cli($root, ['--tests=tests', '--changed', '--plan']);
 checkSame(0, $result['exit'], 'An invalidated documentation path plans successfully.');
-checkContains('Full run: yes', $result['stdout'], 'An invalidated documentation path forces a full run.');
+checkContains('Full run: yes', $result['stderr'], 'An invalidated documentation path forces a full run.');
 check(!str_contains($result['stdout'], 'No tests selected.'), 'The invalidated run is not an empty selection.');
 
 [$root] = repository(true);
@@ -717,15 +717,15 @@ return [
 PHP);
 $result = cli($root, ['--tests=tests', '--changed', '--plan']);
 check(!str_contains($result['stdout'], 'extra booking passes'), '--tests restricts the changed inventory.');
-checkContains('outside the configured test directories', $result['stdout'], 'The excluded test file is reported.');
+checkContains('outside the configured test directories', $result['stderr'], 'The excluded test file is reported.');
 git($root, ['reset', '--hard']);
 
 [$root] = repository(true);
 put($root, 'src/Booking/Service.php', "<?php // changed\n");
 $result = cli($root, ['--tests=tests/Booking', '--changed', '--plan']);
-checkContains('Selected: 1 test file(s)', $result['stdout'], '--tests=tests/Booking selects the module file.');
-checkContains('module Booking', $result['stdout'], 'Module conventions are inherited from tests/selection.php.');
-check(!str_contains($result['stdout'], 'Full run: yes'), 'The Booking restriction is not a project full run.');
+checkContains('Selected: 1 test file(s)', $result['stderr'], '--tests=tests/Booking selects the module file.');
+checkContains('module Booking', $result['stderr'], 'Module conventions are inherited from tests/selection.php.');
+check(!str_contains($result['stderr'], 'Full run: yes'), 'The Booking restriction is not a project full run.');
 checkContains('booking passes', $result['stdout'], 'The Booking plan is printed.');
 check(!str_contains($result['stdout'], 'billing passes'), 'The Booking restriction excludes other modules.');
 
@@ -736,7 +736,7 @@ check(!str_contains($result['stdout'], 'billing passes'), 'A nested --tests dire
 
 put($root, 'src/Billing/Invoice.php', "<?php // changed\n");
 $result = cli($root, ['--tests=tests/Booking', '--changed', '--plan']);
-checkContains('Full run: yes', $result['stdout'], 'A change outside the restricted inventory widens to the restricted full run.');
+checkContains('Full run: yes', $result['stderr'], 'A change outside the restricted inventory widens to the restricted full run.');
 check(!str_contains($result['stdout'], 'billing passes'), 'The restricted full run stays inside tests/Booking.');
 
 [$root] = repository(true);
@@ -765,17 +765,17 @@ checkContains('No tests selected.', $result['stdout'], 'A clean workspace with a
 
 put($root, 'bootstrap.php', "<?php\n\n// project bootstrap changed\n");
 $result = cli($root, ['--tests=tests', '--bootstrap=bootstrap.php', '--changed', '--plan']);
-checkContains('invalidated by bootstrap.php', $result['stdout'], 'A changed bootstrap invalidates the selection.');
+checkContains('invalidated by bootstrap.php', $result['stderr'], 'A changed bootstrap invalidates the selection.');
 
 git($root, ['reset', '--hard']);
 put($root, 'custom/resources.php', "<?php\n\ndeclare(strict_types=1);\n\nuse Kaly\\Tests\\Resource\\ResourceDefinitions;\n\nreturn ResourceDefinitions::create();\n// changed\n");
 $result = cli($root, ['--tests=tests', '--resources=custom/resources.php', '--changed', '--plan']);
-checkContains('invalidated by custom/resources.php', $result['stdout'], 'A changed explicit resources file invalidates the selection.');
+checkContains('invalidated by custom/resources.php', $result['stderr'], 'A changed explicit resources file invalidates the selection.');
 
 git($root, ['reset', '--hard']);
 put($root, 'custom/selection.php', "<?php\n\ndeclare(strict_types=1);\n\nuse Kaly\\Tests\\Selection\\SelectionConfig;\n\nreturn SelectionConfig::create()->tests('tests');\n// changed\n");
 $result = cli($root, ['--tests=tests', '--selection=custom/selection.php', '--changed', '--plan']);
-checkContains('invalidated by custom/selection.php', $result['stdout'], 'A changed explicit selection file invalidates the selection.');
+checkContains('invalidated by custom/selection.php', $result['stderr'], 'A changed explicit selection file invalidates the selection.');
 
 [$root] = repository(true);
 put($root, 'bootstrap.php', "<?php\n\ndefine('KALY_BOOTSTRAP_SEEN', true);\n");
@@ -805,7 +805,7 @@ checkContains('bootstrap was not loaded first', $result['stderr'], 'The bootstra
 put($root, 'other/stray.test.php', "<?php\n");
 $result = cli($root, ['--tests=tests', '--changed', '--plan']);
 checkSame(0, $result['exit'], 'A stray test file does not break the plan.');
-checkContains('outside the configured test directories', $result['stdout'], 'The stray test file is warned about.');
+checkContains('outside the configured test directories', $result['stderr'], 'The stray test file is warned about.');
 checkContains('No tests selected.', $result['stdout'], 'The stray test file is not loaded.');
 
 [$root] = repository(true);
@@ -864,7 +864,7 @@ put($root, 'README.md', "# Changed\n");
 $result = cli($root, ['--tests=tests', '--changed', '--plan']);
 checkSame(0, $result['exit'], '--changed --plan exits successfully with a previous failure.');
 checkContains('tests/Booking/Failing.test.php', $result['stdout'], 'A previous failure is reintegrated by --changed.');
-checkContains('previous failure', $result['stdout'], 'The previous failure is justified.');
+checkContains('previous failure', $result['stderr'], 'The previous failure is justified.');
 
 $result = cli($root, ['--tests=tests', '--changed', '--plan', '--no-failed-history']);
 checkContains('No tests selected.', $result['stdout'], '--no-failed-history ignores previous failures.');
@@ -901,7 +901,7 @@ unlink($root . '/tests/Booking/Failing.test.php');
 $result = cli($root, ['--tests=tests', '--changed', '--plan']);
 checkSame(0, $result['exit'], 'A deleted test file does not break --changed --plan.');
 check(in_array($failedId, failedIds($root), true), '--plan keeps a deleted failure in the history.');
-checkContains('no longer exists', $result['stdout'], 'The plan reports the missing previous failure.');
+checkContains('no longer exists', $result['stderr'], 'The plan reports the missing previous failure.');
 
 $result = cli($root, ['--tests=tests', '--changed']);
 checkSame(0, $result['exit'], 'A real changed run survives a deleted test file.');
@@ -1144,8 +1144,8 @@ checkContains('Worker cleanup failed', $result['stdout'], 'The worker cleanup fa
 $historyBefore = (string) file_get_contents($root . '/.kaly-tests/failed.json');
 $result = cli($root, ['--tests=tests', '--changed', '--plan']);
 checkSame(0, $result['exit'], 'An incomplete marker widens --changed --plan.');
-checkContains('Full run: yes', $result['stdout'], 'The marker forces a full selection.');
-checkContains('previous run was incomplete', $result['stdout'], 'The marker reason is reported.');
+checkContains('Full run: yes', $result['stderr'], 'The marker forces a full selection.');
+checkContains('previous run was incomplete', $result['stderr'], 'The marker reason is reported.');
 checkContains('Worker.test.php', $result['stdout'], 'The full selection includes the unexecuted test.');
 checkSame($historyBefore, (string) file_get_contents($root . '/.kaly-tests/failed.json'), '--plan keeps the incomplete marker.');
 

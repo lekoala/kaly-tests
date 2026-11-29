@@ -26,6 +26,10 @@ Reasons:
   tests/Booking/Service.test.php: module Booking (src/Booking/Service.php)
 ```
 
+The selection report, its reasons and warnings go to stderr; the plan or the
+test report goes to stdout. This keeps stdout clean for tooling and avoids
+producing output before the tests run.
+
 `--changed` combines the working tree status (including untracked files) with,
 when a reference is given, `git diff --name-status REF...HEAD`. The three-dot
 form compares the merge base, so commits already on the reference branch are not

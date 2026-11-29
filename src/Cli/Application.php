@@ -64,6 +64,7 @@ use const JSON_PRETTY_PRINT;
 use const JSON_THROW_ON_ERROR;
 use const JSON_UNESCAPED_SLASHES;
 use const STDERR;
+use const STDOUT;
 
 /** @internal CLI implementation, not part of the public engine surface. */
 final class Application
@@ -95,7 +96,7 @@ final class Application
         // Help is answered before anything is validated or loaded. A broken
         // project must not prevent the CLI from explaining itself.
         if ($options['help']) {
-            echo $this->usage();
+            fwrite(STDOUT, $this->usage());
 
             return 0;
         }
@@ -178,14 +179,16 @@ final class Application
 
             $selectionMs = (hrtime(true) - $selectionStartedAt) / 1_000_000;
 
-            echo (new SelectionReporter())->report($selection);
+            // Diagnostics stay off stdout, so a test that sends headers is not
+            // affected by the selection report printed before execution.
+            fwrite(STDERR, (new SelectionReporter())->report($selection));
 
             if ($history?->warning !== null) {
                 fwrite(STDERR, 'kaly-tests: ' . $history->warning . "\n");
             }
 
             if ($selection->isEmpty()) {
-                echo "No tests selected.\n";
+                fwrite(STDOUT, "No tests selected.\n");
 
                 if ($options['json'] !== null) {
                     $this->writeEmptyReport($options['json'], $selectionMs, 0.0, 0.0, $selection);
@@ -229,13 +232,13 @@ final class Application
         $effective = new PlanningResult($plans, $planning->errors);
 
         if ($options['plan']) {
-            echo (new PlanReporter())->report($effective);
+            fwrite(STDOUT, (new PlanReporter())->report($effective));
 
             return $planning->errors === [] ? 0 : 1;
         }
 
         if ($plans === [] && $planning->errors === []) {
-            echo "No tests selected.\n";
+            fwrite(STDOUT, "No tests selected.\n");
 
             if ($options['json'] !== null) {
                 $this->writeEmptyReport($options['json'], $selectionMs, $discoveryMs, $planningMs, $selection);
@@ -328,8 +331,8 @@ final class Application
         ];
 
         $reporter = new TextReporter();
-        echo $reporter->report($result, $options['allowRisky']);
-        echo $reporter->phasesLine($phases) . "\n";
+        fwrite(STDOUT, $reporter->report($result, $options['allowRisky']));
+        fwrite(STDOUT, $reporter->phasesLine($phases) . "\n");
 
         if ($options['json'] !== null) {
             $this->writeJson($options['json'], (new JsonReporter())->document($result, $phases, $selection));
