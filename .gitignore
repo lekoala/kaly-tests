@@ -10,6 +10,7 @@
 /.env.local
 /.idea/
 /.vscode/
+/.temp/
 *.log
 .DS_Store
 Thumbs.db

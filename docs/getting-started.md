@@ -143,11 +143,12 @@ vendor/bin/kaly-tests --help
 | `1` | Test failures/errors, a risky test without `--allow-risky`, or planning errors in `--plan` |
 | `2` | Invalid invocation, invalid configuration, discovery failure, missing Git repository for `--changed` |
 
-`--bootstrap=FILE` is an optional escape hatch for loading a project bootstrap
-before discovery. Its path is resolved relative to the current working
-directory unless it is absolute. It runs after the package autoloader and before
-test discovery. A normal Composer installation does not need it. A bootstrap
-that throws is a configuration error: the CLI reports it and exits with `2`.
+`--bootstrap=FILE` is an optional escape hatch for loading a project bootstrap.
+Its path is resolved relative to the current working directory unless it is
+absolute. It runs after argument validation and the package autoloader, and
+before the resource and selection definitions and test discovery. `--help` does
+not load it. A normal Composer installation does not need it. A bootstrap that
+throws is a configuration error: the CLI reports it and exits with `2`.
 
 Add the local history directory to your project's `.gitignore`:
 

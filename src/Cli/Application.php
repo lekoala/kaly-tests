@@ -43,6 +43,7 @@ use function json_encode;
 use function mkdir;
 use function preg_match;
 use function preg_quote;
+use function realpath;
 use function restore_error_handler;
 use function rtrim;
 use function set_error_handler;
@@ -50,6 +51,7 @@ use function sprintf;
 use function str_contains;
 use function str_replace;
 use function str_starts_with;
+use function strlen;
 use function strtolower;
 use function substr;
 use function trim;
@@ -81,13 +83,45 @@ final class Application
     {
         $options = $this->parse(array_slice($argv, 1));
 
+        // Help is answered before anything is validated or loaded. A broken
+        // project must not prevent the CLI from explaining itself.
         if ($options['help']) {
             echo $this->usage();
 
             return 0;
         }
 
-        $resources = $this->loadResources($options['resources'], $options['tests'], $options['resourcesExplicit']);
+        $this->validatePaths($options);
+
+        $bootstrapPath = $options['bootstrap'] === null
+            ? null
+            : $this->absolute($options['bootstrap']);
+
+        if ($bootstrapPath !== null) {
+            $this->loadBootstrap($bootstrapPath);
+        }
+
+        $resourcesPath = $this->resolveDefinitionFile(
+            $options['resources'],
+            $options['tests'],
+            'resources.php',
+        );
+        $resources = $this->loadResources($resourcesPath);
+
+        $selectionPath = $this->resolveDefinitionFile(
+            $options['selection'],
+            $options['tests'],
+            'selection.php',
+        );
+        $selectionConfig = $this->loadSelection($selectionPath, $options['tests']);
+
+        // A changed definition file must invalidate the selection even when it
+        // was passed explicitly or lives above the test directory.
+        $selectionConfig = $selectionConfig->invalidateOn(...$this->invalidationInputs(
+            $bootstrapPath,
+            $resourcesPath,
+            $selectionPath,
+        ));
 
         $selection = null;
         $history = $options['noFailedHistory'] ? null : new FailedHistory($this->historyPath($options['failedHistory']));
@@ -98,14 +132,6 @@ final class Application
             foreach ($history->pruneMissingFiles($this->root) as $id) {
                 fwrite(STDERR, 'kaly-tests: removed missing previous failure: ' . $id . "\n");
             }
-        }
-
-        // SelectionConfig::tests() is the default inventory for both a full run
-        // and --changed. An explicit --tests=DIR overrides it for this run.
-        $selectionConfig = SelectionConfig::create()->tests($options['tests']);
-
-        if ($options['changed'] || !$options['testsExplicit']) {
-            $selectionConfig = $this->loadSelection($options['selection'], $options['tests'], $options['selectionExplicit']);
         }
 
         $discoveryPaths = $options['testsExplicit']
@@ -254,6 +280,7 @@ final class Application
      *   resourcesExplicit: bool,
      *   selection: ?string,
      *   selectionExplicit: bool,
+     *   bootstrap: ?string,
      *   changed: bool,
      *   changedRef: ?string,
      *   failedHistory: ?string,
@@ -276,6 +303,7 @@ final class Application
             'resourcesExplicit' => false,
             'selection' => null,
             'selectionExplicit' => false,
+            'bootstrap' => null,
             'changed' => false,
             'changedRef' => null,
             'failedHistory' => null,
@@ -335,19 +363,24 @@ final class Application
             }
 
             if (str_starts_with($argument, '--resources=')) {
-                $options['resources'] = substr($argument, 12);
+                $options['resources'] = $this->pathValue($argument, 12, '--resources');
                 $options['resourcesExplicit'] = true;
                 continue;
             }
 
             if (str_starts_with($argument, '--selection=')) {
-                $options['selection'] = substr($argument, 12);
+                $options['selection'] = $this->pathValue($argument, 12, '--selection');
                 $options['selectionExplicit'] = true;
                 continue;
             }
 
+            if (str_starts_with($argument, '--bootstrap=')) {
+                $options['bootstrap'] = $this->pathValue($argument, 12, '--bootstrap');
+                continue;
+            }
+
             if (str_starts_with($argument, '--failed-history=')) {
-                $options['failedHistory'] = substr($argument, 17);
+                $options['failedHistory'] = $this->pathValue($argument, 17, '--failed-history');
                 continue;
             }
 
@@ -373,7 +406,7 @@ final class Application
             }
 
             if (str_starts_with($argument, '--json=')) {
-                $options['json'] = substr($argument, 7);
+                $options['json'] = $this->pathValue($argument, 7, '--json');
                 continue;
             }
 
@@ -381,6 +414,17 @@ final class Application
         }
 
         return $options;
+    }
+
+    private function pathValue(string $argument, int $prefixLength, string $option): string
+    {
+        $value = trim(substr($argument, $prefixLength));
+
+        if ($value === '') {
+            throw new InvalidArgumentException($option . ' requires a non-empty path.');
+        }
+
+        return $value;
     }
 
     /** @return list<string> */
@@ -399,23 +443,108 @@ final class Application
         return array_keys($tags);
     }
 
-    private function loadResources(?string $path, string $testsDirectory, bool $explicit): ResourceDefinitions
+    /**
+     * Rejects explicit paths that cannot be used before anything is loaded.
+     *
+     * Help is handled before this method, so an unusable project still gets
+     * its usage text.
+     *
+     * @param array<string, mixed> $options
+     */
+    private function validatePaths(array $options): void
     {
-        if ($path === null) {
-            $path = rtrim($testsDirectory, '/') . '/resources.php';
+        if ($options['testsExplicit']) {
+            $tests = $this->absolute($options['tests']);
+
+            if (!is_dir($tests)) {
+                throw new InvalidArgumentException('Test directory not found: ' . $tests);
+            }
         }
 
-        $absolute = $this->absolute($path);
+        if ($options['bootstrap'] !== null) {
+            $bootstrap = $this->absolute($options['bootstrap']);
 
-        if (!is_file($absolute)) {
-            if ($explicit) {
-                throw new InvalidArgumentException('Resource file not found: ' . $absolute);
+            if (!is_file($bootstrap)) {
+                throw new InvalidArgumentException('bootstrap file not found: ' . $bootstrap);
+            }
+        }
+    }
+
+    /**
+     * Resolves an explicit definition file or the nearest conventional one.
+     *
+     * A test subdirectory inherits the project definitions: --tests=tests/Booking
+     * still uses tests/resources.php and tests/selection.php. The walk stops at
+     * the project root, and an absolute path outside the project is only
+     * examined where it points.
+     */
+    private function resolveDefinitionFile(?string $path, string $testsDirectory, string $filename): ?string
+    {
+        if ($path !== null) {
+            $absolute = $this->absolute($path);
+
+            if (!is_file($absolute)) {
+                throw new InvalidArgumentException(
+                    ($filename === 'resources.php' ? 'Resource' : 'Selection')
+                    . ' file not found: ' . $absolute,
+                );
             }
 
+            return $absolute;
+        }
+
+        $root = rtrim($this->normalizePath($this->root), '/');
+        $directory = rtrim($this->normalizePath($this->absolute($testsDirectory)), '/');
+
+        while (true) {
+            $candidate = $directory . '/' . $filename;
+
+            if (is_file($candidate)) {
+                return $candidate;
+            }
+
+            if ($directory === $root) {
+                return null;
+            }
+
+            $parent = dirname($directory);
+
+            if ($parent === $directory || !str_starts_with($parent . '/', $root . '/')) {
+                return null;
+            }
+
+            $directory = $parent;
+        }
+    }
+
+    /**
+     * Loads the optional project bootstrap in an isolated scope.
+     *
+     * It runs after argument validation and before resource and selection
+     * definitions, so a project autoloader is available to both.
+     */
+    private function loadBootstrap(string $absolute): void
+    {
+        try {
+            (static function (string $file): void {
+                require $file;
+            })($absolute);
+        } catch (Throwable $exception) {
+            throw new InvalidArgumentException(
+                'bootstrap failed: ' . $exception->getMessage(),
+                0,
+                $exception,
+            );
+        }
+    }
+
+    private function loadResources(?string $absolute): ResourceDefinitions
+    {
+        if ($absolute === null) {
             return ResourceDefinitions::create();
         }
 
-        $resources = require $absolute;
+        $resources = (static fn (string $file): mixed => require $file)($absolute);
 
         if (!$resources instanceof ResourceDefinitions) {
             throw new InvalidArgumentException('Resource file must return ResourceDefinitions: ' . $absolute);
@@ -424,29 +553,59 @@ final class Application
         return $resources;
     }
 
-    private function loadSelection(?string $path, string $testsDirectory, bool $explicit): SelectionConfig
+    private function loadSelection(?string $absolute, string $testsDirectory): SelectionConfig
     {
-        if ($path === null) {
-            $path = rtrim($testsDirectory, '/') . '/selection.php';
-        }
-
-        $absolute = $this->absolute($path);
-
-        if (!is_file($absolute)) {
-            if ($explicit) {
-                throw new InvalidArgumentException('Selection file not found: ' . $absolute);
-            }
-
+        if ($absolute === null) {
             return SelectionConfig::create()->tests($testsDirectory);
         }
 
-        $config = require $absolute;
+        $config = (static fn (string $file): mixed => require $file)($absolute);
 
         if (!$config instanceof SelectionConfig) {
             throw new InvalidArgumentException('Selection file must return SelectionConfig: ' . $absolute);
         }
 
         return $config;
+    }
+
+    /**
+     * Workspace-relative paths that must invalidate the selection.
+     *
+     * Files outside the project cannot be tracked by Git, so they are ignored.
+     *
+     * @return list<string>
+     */
+    private function invalidationInputs(?string ...$paths): array
+    {
+        $root = rtrim($this->normalizePath(realpath($this->root) ?: $this->root), '/');
+        $inputs = [];
+
+        foreach ($paths as $path) {
+            if ($path === null) {
+                continue;
+            }
+
+            $real = realpath($path);
+
+            if ($real === false) {
+                continue;
+            }
+
+            $real = $this->normalizePath($real);
+
+            if (!str_starts_with($real, $root . '/')) {
+                continue;
+            }
+
+            $inputs[] = substr($real, strlen($root) + 1);
+        }
+
+        return array_values(array_unique($inputs));
+    }
+
+    private function normalizePath(string $path): string
+    {
+        return str_replace('\\', '/', $path);
     }
 
     private function historyPath(?string $path): string
@@ -585,8 +744,8 @@ final class Application
 
     private function absolute(string $path): string
     {
-        $path = str_replace('\\', '/', $path);
-        $root = rtrim(str_replace('\\', '/', $this->root), '/');
+        $path = $this->normalizePath($path);
+        $root = rtrim($this->normalizePath($this->root), '/');
 
         if (str_starts_with($path, '/') || preg_match('/^[A-Za-z]:\//', $path) === 1) {
             return $path;

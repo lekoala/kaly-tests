@@ -91,8 +91,9 @@ the other consistently in CI.
 - `.kaly-tests/` is local engine state and is ignored.
 - The following paths force a full run by default: `composer.json`,
   `composer.lock`, `phpunit.xml`, `phpunit.xml.dist`, `mago.toml`,
-  `phpstan.neon`, `.github/`, `.onedev/`, `<tests>/resources.php` and
-  `<tests>/selection.php`.
+  `phpstan.neon`, `.github/`, `.onedev/`, `<tests>/resources.php`,
+  `<tests>/selection.php`, the loaded bootstrap and any explicit `--resources`
+  or `--selection` file inside the workspace.
 
 A full run selects the complete inventory; it is not an error. An unknown
 change widens selection rather than silently dropping tests.

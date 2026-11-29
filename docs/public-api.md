@@ -83,10 +83,13 @@ invocation; `--changed` still uses the selection configuration for its
 candidate inventory.
 
 `--bootstrap` is optional. Its path is resolved relative to the current working
-directory unless absolute. It runs after the engine autoloader and before test
-discovery, and does not replace the Composer autoloader. A normal Composer
-installation does not need it. A bootstrap that throws is reported as a
-configuration error and exits with `2`.
+directory unless absolute. The CLI loads it after argument validation and
+before the resource and selection definitions, so a project autoloader is
+available to both. It does not replace the Composer autoloader. A normal
+Composer installation does not need it. `--help` is answered before the
+bootstrap. A bootstrap that throws is reported as a configuration error and
+exits with `2`. A changed bootstrap inside the workspace invalidates
+`--changed`.
 
 ## JSON report
 

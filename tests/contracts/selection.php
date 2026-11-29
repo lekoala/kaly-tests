@@ -570,6 +570,68 @@ checkContains('Full run: yes', $result['stdout'], 'An invalidated documentation 
 check(!str_contains($result['stdout'], 'No tests selected.'), 'The invalidated run is not an empty selection.');
 
 [$root] = repository(true);
+put($root, 'bootstrap.php', "<?php\n\n// project bootstrap\n");
+put($root, 'custom/selection.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Selection\SelectionConfig;
+
+return SelectionConfig::create()->tests('tests');
+PHP);
+put($root, 'custom/resources.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+
+return ResourceDefinitions::create();
+PHP);
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'cli definition inputs']);
+
+$result = cli($root, ['--tests=tests', '--bootstrap=bootstrap.php', '--changed', '--plan']);
+checkContains('No tests selected.', $result['stdout'], 'A clean workspace with a bootstrap selects nothing.');
+
+put($root, 'bootstrap.php', "<?php\n\n// project bootstrap changed\n");
+$result = cli($root, ['--tests=tests', '--bootstrap=bootstrap.php', '--changed', '--plan']);
+checkContains('invalidated by bootstrap.php', $result['stdout'], 'A changed bootstrap invalidates the selection.');
+
+git($root, ['reset', '--hard']);
+put($root, 'custom/resources.php', "<?php\n\ndeclare(strict_types=1);\n\nuse Kaly\\Tests\\Resource\\ResourceDefinitions;\n\nreturn ResourceDefinitions::create();\n// changed\n");
+$result = cli($root, ['--tests=tests', '--resources=custom/resources.php', '--changed', '--plan']);
+checkContains('invalidated by custom/resources.php', $result['stdout'], 'A changed explicit resources file invalidates the selection.');
+
+git($root, ['reset', '--hard']);
+put($root, 'custom/selection.php', "<?php\n\ndeclare(strict_types=1);\n\nuse Kaly\\Tests\\Selection\\SelectionConfig;\n\nreturn SelectionConfig::create()->tests('tests');\n// changed\n");
+$result = cli($root, ['--tests=tests', '--selection=custom/selection.php', '--changed', '--plan']);
+checkContains('invalidated by custom/selection.php', $result['stdout'], 'A changed explicit selection file invalidates the selection.');
+
+[$root] = repository(true);
+put($root, 'bootstrap.php', "<?php\n\ndefine('KALY_BOOTSTRAP_SEEN', true);\n");
+put($root, 'tests/resources.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+
+if (!defined('KALY_BOOTSTRAP_SEEN')) {
+    throw new RuntimeException('bootstrap was not loaded first');
+}
+
+return ResourceDefinitions::create();
+PHP);
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'bootstrap ordering']);
+
+$result = cli($root, ['--tests=tests', '--bootstrap=bootstrap.php', '--plan']);
+checkSame(0, $result['exit'], 'The bootstrap is loaded before the resource definitions.');
+
+$result = cli($root, ['--tests=tests', '--plan']);
+checkSame(2, $result['exit'], 'Resource definitions run without the missing bootstrap.');
+checkContains('bootstrap was not loaded first', $result['stderr'], 'The bootstrap ordering failure is reported.');
+
+[$root] = repository(true);
 put($root, 'other/stray.test.php', "<?php\n");
 $result = cli($root, ['--tests=tests', '--changed', '--plan']);
 checkSame(0, $result['exit'], 'A stray test file does not break the plan.');

@@ -800,26 +800,50 @@ file_put_contents(
 $bootstrapped = cli(['--bootstrap=' . $bootstrap, '--tests=examples/resources', '--plan']);
 checkSame(0, $bootstrapped['exit'], 'CLI accepts a bootstrap file.');
 check(is_file($bootstrapMarker), 'CLI loads the bootstrap file before discovery.');
+
+unlink($bootstrapMarker);
+$helpWithBootstrap = cli(['--bootstrap=' . $bootstrap, '--help']);
+checkSame(0, $helpWithBootstrap['exit'], 'CLI --help exits before loading the bootstrap.');
+check(str_contains($helpWithBootstrap['stdout'], 'Usage:'), 'CLI --help prints usage.');
+check(!is_file($bootstrapMarker), 'CLI --help does not execute the bootstrap.');
 unlink($bootstrap);
 
 if (is_file($bootstrapMarker)) {
     unlink($bootstrapMarker);
 }
 
-$missingBootstrap = cli([
-    '--bootstrap=' . sys_get_temp_dir() . '/missing-kaly-bootstrap-' . bin2hex(random_bytes(6)) . '.php',
-    '--help',
-]);
+$missingBootstrapPath = sys_get_temp_dir() . '/missing-kaly-bootstrap-' . bin2hex(random_bytes(6)) . '.php';
+$missingBootstrap = cli(['--bootstrap=' . $missingBootstrapPath, '--tests=examples/resources']);
 checkSame(2, $missingBootstrap['exit'], 'CLI refuses a missing bootstrap file.');
 check(str_contains($missingBootstrap['stderr'], 'bootstrap file not found'), 'The missing bootstrap is reported.');
 
+$missingBootstrapHelp = cli(['--bootstrap=' . $missingBootstrapPath, '--help']);
+checkSame(0, $missingBootstrapHelp['exit'], 'CLI --help ignores a missing bootstrap file.');
+check(str_contains($missingBootstrapHelp['stdout'], 'Usage:'), 'CLI --help still prints usage with a missing bootstrap.');
+
 $failingBootstrap = sys_get_temp_dir() . '/kaly-bootstrap-throws-' . bin2hex(random_bytes(6)) . '.php';
 file_put_contents($failingBootstrap, '<?php throw new RuntimeException("bootstrap boom");');
-$failedBootstrap = cli(['--bootstrap=' . $failingBootstrap, '--help']);
+$failedBootstrap = cli(['--bootstrap=' . $failingBootstrap, '--tests=examples/resources']);
 checkSame(2, $failedBootstrap['exit'], 'CLI maps a bootstrap failure to exit 2.');
 check(str_contains($failedBootstrap['stderr'], 'bootstrap failed'), 'The bootstrap failure is reported.');
 check(str_contains($failedBootstrap['stderr'], 'bootstrap boom'), 'The bootstrap failure message is preserved.');
+
+$failedBootstrapHelp = cli(['--bootstrap=' . $failingBootstrap, '--help']);
+checkSame(0, $failedBootstrapHelp['exit'], 'CLI --help does not execute a failing bootstrap.');
+check(str_contains($failedBootstrapHelp['stdout'], 'Usage:'), 'CLI --help still prints usage with a failing bootstrap.');
 unlink($failingBootstrap);
+
+$emptyBootstrap = cli(['--bootstrap=', '--tests=examples/resources']);
+checkSame(2, $emptyBootstrap['exit'], 'CLI refuses an empty --bootstrap value.');
+check(str_contains($emptyBootstrap['stderr'], 'non-empty path'), 'The empty bootstrap value is reported.');
+
+$missingTests = cli(['--tests=missing-kaly-directory-' . bin2hex(random_bytes(4))]);
+checkSame(2, $missingTests['exit'], 'CLI refuses a missing --tests directory.');
+check(str_contains($missingTests['stderr'], 'Test directory not found'), 'The missing test directory is reported.');
+
+$missingTestsHelp = cli(['--tests=missing-kaly-directory-' . bin2hex(random_bytes(4)), '--help']);
+checkSame(0, $missingTestsHelp['exit'], 'CLI --help ignores a missing test directory.');
+check(str_contains($missingTestsHelp['stdout'], 'Usage:'), 'CLI --help still prints usage with a missing test directory.');
 
 $jsonPath = sys_get_temp_dir() . '/kaly-tests-smoke-report-' . bin2hex(random_bytes(6)) . '.json';
 $jsonRun = cli(['--tests=examples/resources', '--json=' . $jsonPath]);
