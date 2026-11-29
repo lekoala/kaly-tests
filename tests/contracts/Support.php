@@ -188,6 +188,11 @@ final class Unknown
 {
 }
 
+final class Defaulted
+{
+    public function release(): void {}
+}
+
 final class SmokeState
 {
     public static int $checks = 0;

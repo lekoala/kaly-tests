@@ -17,6 +17,7 @@ use Kaly\Tests\Smoke\BrokenWorker;
 use Kaly\Tests\Smoke\CleanupFailing;
 use Kaly\Tests\Smoke\CycleA;
 use Kaly\Tests\Smoke\CycleB;
+use Kaly\Tests\Smoke\Defaulted;
 use Kaly\Tests\Smoke\Dependent;
 use Kaly\Tests\Smoke\FailingResource;
 use Kaly\Tests\Smoke\PerCaseResource;
@@ -135,6 +136,7 @@ function resources(): ResourceDefinitions
             static fn (Dependent $dependent) => $dependent->release(),
         )
         ->factory(FailingResource::class, static fn (): FailingResource => new FailingResource())
+        ->factory(Defaulted::class, static fn (): Defaulted => new Defaulted())
         ->factory(
             CleanupFailing::class,
             static fn (): CleanupFailing => new CleanupFailing(),
@@ -309,8 +311,11 @@ planError(
     'nullable',
 );
 
+// Use a non-null default: `Tracked $tracked = null` relies on the implicit
+// nullable form that PHP 8.4 deprecated, and discovery must not see that
+// deprecation as test output.
 planError(
-    'return [\Kaly\Tests\test("default", function (\Kaly\Tests\Smoke\Tracked $tracked = null): void {})];',
+    'return [\Kaly\Tests\test("default", function (\Kaly\Tests\Smoke\Defaulted $value = new \Kaly\Tests\Smoke\Defaulted()): void {})];',
     $resourceSet,
     'default value',
 );
