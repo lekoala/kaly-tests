@@ -32,9 +32,10 @@ Mago is configured in `mago.toml`, but it is not a release gate yet. `includes`
 adds `vendor/` to symbol resolution without analyzing it, the contract harnesses
 use separate namespaces, and the resource container imports `Closure`; those
 tooling artifacts are fixed. The remaining findings are genuine complexity and
-type/flow diagnostics in the imported engine. Fixing them is a separate,
-deliberate change, not a reformat of the import. Do not add another analyzer in
-the meantime.
+type/flow diagnostics in the imported engine and in the CLI/history
+coordination added in 0.1.1: 26 lint errors and 81 analyze errors with Mago
+1.61.0 at the 0.1.1 release. Fixing them is a separate, deliberate change, not
+a reformat of the import. Do not add another analyzer in the meantime.
 
 ## Provenance and verification record
 
