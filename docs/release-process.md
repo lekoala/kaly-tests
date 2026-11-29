@@ -22,7 +22,9 @@ publication. This repository contains no automatic release workflow.
       codes and JSON schema documented.
 - [x] `composer.json` validated strictly; executable mode, autoload files and
       `bin` verified.
-- [ ] Clean Composer consumer and distribution archive verified before tagging.
+- [x] Clean Composer consumer verified through a path repository, including the
+      binary, a real test, `--plan` and `--bootstrap`. The distribution archive
+      was created, inspected and installed in a second consumer.
 - [ ] README commands and code samples re-checked against the final package.
 - [ ] Changelog, limitations, examples and agent guide reviewed.
 - [ ] Explicit maintainer approval for `v0.1.0`.

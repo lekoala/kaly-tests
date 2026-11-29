@@ -1,5 +1,6 @@
 /vendor/
 /composer.lock
+/dist/
 /.kaly-test/
 /.kaly-tests/
 /.mago/

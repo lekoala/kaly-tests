@@ -44,6 +44,23 @@
         "test:no-assertions": "@php -d zend.assertions=-1 tests/run.php",
         "test:postgres": "@php tests/postgres.php"
     },
+    "archive": {
+        "exclude": [
+            "/.github",
+            "/.gitignore",
+            "/.gitattributes",
+            "/.editorconfig",
+            "/.kaly-tests",
+            "/AGENTS.md",
+            "/CONTRIBUTING.md",
+            "/composer.lock",
+            "/dist",
+            "/docs/release-process.md",
+            "/mago.toml",
+            "/tests",
+            "/vendor"
+        ]
+    },
     "config": {
         "sort-packages": true
     },

@@ -7,7 +7,6 @@
 /.gitattributes export-ignore
 /.editorconfig export-ignore
 /AGENTS.md export-ignore
-/PORTING.md export-ignore
 /CONTRIBUTING.md export-ignore
 /mago.toml export-ignore
 /tests export-ignore

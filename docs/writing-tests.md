@@ -120,7 +120,7 @@ local to the scenario. Do not rely on demo or global seeders.
 | Assertion failure | `failed` case, run exit `1` |
 | Any other exception from the test | `error` case with the exception class, exit `1` |
 | Cleanup failure after a passed case | `error`, exit `1` |
-| Planning error | reported per test, exit `1` (or `2` in `--plan` mode) |
+| Planning error | reported per test, exit `1` |
 | Invalid file, missing directory or invalid configuration | CLI error, exit `2` |
 | No selected tests after filters or `--changed` | `No tests selected.`, exit `0` |
 
