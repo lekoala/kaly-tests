@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kaly\Tests\Examples;
 
 use PDO;
+use RuntimeException;
 
 final class FakeDatabase
 {
@@ -29,7 +30,13 @@ final class FakeDatabase
 
     public function activeUsers(): int
     {
-        return (int) $this->pdo->query('SELECT COUNT(*) FROM users WHERE active = 1')->fetchColumn();
+        $statement = $this->pdo->query('SELECT COUNT(*) FROM users WHERE active = 1');
+
+        if ($statement === false) {
+            throw new RuntimeException('Cannot count active users.');
+        }
+
+        return (int) $statement->fetchColumn();
     }
 
     public function pdo(): PDO

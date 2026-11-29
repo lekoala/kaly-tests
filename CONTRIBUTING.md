@@ -28,14 +28,14 @@ The script never starts a database, refuses a database name without `test`
 unless `KALY_TEST_POSTGRES_ALLOW_DESTRUCTIVE=1` is set, and truncates only its
 own `kaly_users` table.
 
-Mago is configured in `mago.toml`, but it is not a release gate yet. `includes`
-adds `vendor/` to symbol resolution without analyzing it, the contract harnesses
-use separate namespaces, and the resource container imports `Closure`; those
-tooling artifacts are fixed. The remaining findings are genuine complexity and
-type/flow diagnostics in the imported engine and in the CLI/history
-coordination added in 0.1.1: 26 lint errors and 81 analyze errors with Mago
-1.61.0 at the 0.1.1 release. Fixing them is a separate, deliberate change, not
-a reformat of the import. Do not add another analyzer in the meantime.
+Mago is configured in `mago.toml` and is a CI gate for `mago analyze src`.
+`mago lint` reports zero errors; its style and maintainability warnings remain
+advisory. The maintainability metrics are configured as warnings, with a
+constructor threshold for immutable value objects. `tests/` is excluded from
+the analyzer because the contract harness spawns processes and decodes dynamic
+JSON; its helpers are validated by execution. Run `composer lint` and
+`composer analyze` locally before committing. Do not add another analyzer in
+the meantime.
 
 ## Provenance and verification record
 

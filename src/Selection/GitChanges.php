@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kaly\Tests\Selection;
 
 use function array_merge;
+use function array_values;
 use function count;
 use function dirname;
 use function explode;
@@ -47,6 +48,7 @@ final class GitChanges
     public function read(string $root, ?string $ref = null): array
     {
         $prefix = $this->repositoryPrefix($root);
+        /** @var list<Change> $changes */
         $changes = [];
 
         if ($ref !== null) {
@@ -58,13 +60,15 @@ final class GitChanges
                 ['diff', '--name-status', '-z', '--no-renames', '--end-of-options', trim($ref) . '...HEAD'],
                 $root,
             );
-            $changes = array_merge($changes, $this->parseNameStatus($diff, $prefix));
+            $changes = array_values(array_merge($changes, $this->parseNameStatus($diff, $prefix)));
         }
 
         $status = $this->git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], $root);
-        $changes = array_merge($changes, $this->parseStatus($status, $prefix));
+        $changes = array_values(array_merge($changes, $this->parseStatus($status, $prefix)));
+        /** @var list<Change> $deduplicated */
+        $deduplicated = $this->deduplicate($changes);
 
-        return $this->deduplicate($changes);
+        return $deduplicated;
     }
 
     /**
@@ -253,6 +257,13 @@ final class GitChanges
     {
         $command = array_merge(['git', '-C', rtrim($root, '/\\')], $arguments);
         $errorFile = tempnam(sys_get_temp_dir(), 'kaly-git-');
+
+        if ($errorFile === false || $errorFile === '') {
+            throw new SelectionError('Cannot create a temporary file for Git.');
+        }
+
+        /** @var non-empty-string $errorFile */
+
         $process = proc_open(
             $command,
             [1 => ['pipe', 'w'], 2 => ['file', $errorFile, 'w']],
@@ -265,7 +276,13 @@ final class GitChanges
             throw new SelectionError('Cannot start Git. Is Git installed and on PATH?');
         }
 
-        $stdout = stream_get_contents($pipes[1]);
+        if (!isset($pipes[1]) || !is_resource($pipes[1])) {
+            unlink($errorFile);
+
+            throw new SelectionError('Cannot read the Git output stream.');
+        }
+
+        $stdout = (string) stream_get_contents($pipes[1]);
         fclose($pipes[1]);
         $exitCode = proc_close($process);
         $stderr = (string) file_get_contents($errorFile);

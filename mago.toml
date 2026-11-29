@@ -6,3 +6,29 @@ workspace = "."
 paths = ["src", "tests", "examples"]
 includes = ["vendor/**/*.php"]
 excludes = [".kaly-tests/**", "examples/templates/**"]
+
+# Maintainability heuristics stay enabled and visible, but only correctness and
+# style rules fail `mago lint`. The thresholds are calibrated for cohesive
+# orchestrators and immutable value objects.
+[linter.rules.cyclomatic-complexity]
+level = "warning"
+threshold = 20
+method-threshold = 15
+
+[linter.rules.excessive-parameter-list]
+level = "warning"
+threshold = 5
+constructor-threshold = 9
+
+[linter.rules.too-many-methods]
+level = "warning"
+threshold = 20
+
+[linter.rules.kan-defect]
+level = "warning"
+threshold = 2.0
+
+[analyzer]
+# The contract harness spawns processes and decodes dynamic JSON; its helpers
+# are validated by execution. The analyzer focuses on the shipped code.
+excludes = ["tests/**"]

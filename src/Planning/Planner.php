@@ -106,6 +106,7 @@ final class Planner
     {
         $definition = $test->definition;
         $reflection = new ReflectionFunction($definition->callback());
+        /** @var list<ReflectionParameter> $parameters */
         $parameters = $reflection->getParameters();
         $scope = $reflection->getClosureScopeClass();
 
@@ -253,17 +254,7 @@ final class Planner
         $values = [];
 
         foreach ($row as $key => $value) {
-            if (is_int($key)) {
-                if (!array_key_exists($key, $parameters)) {
-                    throw new PlanningError(sprintf(
-                        'Dataset for "%s" has a surplus positional value at index %d.',
-                        $testId,
-                        $key,
-                    ));
-                }
-
-                $name = $parameters[$key]->getName();
-            } elseif (is_string($key)) {
+            if (is_string($key)) {
                 if (!array_key_exists($key, $byName)) {
                     throw new PlanningError(sprintf(
                         'Dataset for "%s" has an unknown named argument $%s. Available parameters: %s.',
@@ -275,7 +266,15 @@ final class Planner
 
                 $name = $key;
             } else {
-                throw new PlanningError(sprintf('Dataset for "%s" has an invalid key of type %s.', $testId, get_debug_type($key)));
+                if (!array_key_exists($key, $parameters)) {
+                    throw new PlanningError(sprintf(
+                        'Dataset for "%s" has a surplus positional value at index %d.',
+                        $testId,
+                        $key,
+                    ));
+                }
+
+                $name = $parameters[$key]->getName();
             }
 
             if (array_key_exists($name, $values)) {
@@ -343,15 +342,6 @@ final class Planner
         if ($type instanceof ReflectionUnionType || $type instanceof ReflectionIntersectionType) {
             throw new PlanningError(sprintf(
                 'Parameter $%s of "%s" has an ambiguous type %s and is not provided by the dataset.',
-                $name,
-                $testId,
-                Type::describe($type),
-            ));
-        }
-
-        if (!$type instanceof ReflectionNamedType) {
-            throw new PlanningError(sprintf(
-                'Parameter $%s of "%s" has an unsupported type %s.',
                 $name,
                 $testId,
                 Type::describe($type),

@@ -59,3 +59,17 @@ jobs:
           KALY_TEST_POSTGRES_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=kaly_tests'
           KALY_TEST_POSTGRES_USER: postgres
           KALY_TEST_POSTGRES_PASSWORD: kaly_tests
+
+  quality:
+    runs-on: ubuntu-latest
+    name: Static analysis
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.6'
+          tools: composer:v2
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer lint
+      - run: composer analyze

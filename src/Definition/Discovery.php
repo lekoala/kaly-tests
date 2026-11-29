@@ -7,6 +7,7 @@ namespace Kaly\Tests\Definition;
 use FilesystemIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use SplFileInfo;
 use Throwable;
 
 use function array_unique;
@@ -79,6 +80,10 @@ final class Discovery
             );
 
             foreach ($iterator as $file) {
+                if (!$file instanceof SplFileInfo) {
+                    continue;
+                }
+
                 if (!$file->isFile() || !str_ends_with($file->getFilename(), '.test.php')) {
                     continue;
                 }

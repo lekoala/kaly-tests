@@ -42,7 +42,10 @@
     "scripts": {
         "test": "@php tests/run.php",
         "test:no-assertions": "@php -d zend.assertions=-1 tests/run.php",
-        "test:postgres": "@php tests/postgres.php"
+        "test:postgres": "@php tests/postgres.php",
+        "lint": "mago lint",
+        "analyze": "mago analyze src",
+        "analyze:all": "mago analyze"
     },
     "archive": {
         "exclude": [

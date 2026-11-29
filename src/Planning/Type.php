@@ -10,7 +10,9 @@ use ReflectionNamedType;
 use ReflectionType;
 use ReflectionUnionType;
 
+use function class_exists;
 use function get_debug_type;
+use function interface_exists;
 use function is_a;
 use function is_callable;
 use function is_iterable;
@@ -79,7 +81,14 @@ final class Type
             return false;
         }
 
-        return is_a($value, self::className($type, $scope));
+        $class = self::className($type, $scope);
+
+        if (!class_exists($class) && !interface_exists($class)) {
+            return false;
+        }
+
+        /** @var class-string $class */
+        return is_a($value, $class);
     }
 
     /** @param ReflectionClass<object>|null $scope */

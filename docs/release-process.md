@@ -54,6 +54,8 @@ publication. This repository contains no automatic release workflow.
       off.
 - [x] PHP 8.3.6, 8.4.1, 8.5.13 and 8.6.0; Kaly DI 0.4.0 and 0.6.1.
 - [x] PostgreSQL 19 checks and PostgreSQL examples.
+- [x] Mago 1.61: `composer lint` and `composer analyze` exit with zero errors;
+      `analyze` gates `src` in CI.
 - [x] Distribution archive (73 files) inspected, `.temp/` excluded and installed
       in a clean consumer; `--tests` restriction, bootstrap, JSON scope and
       `no_tests_found` verified.

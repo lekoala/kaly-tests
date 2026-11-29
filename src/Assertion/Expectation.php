@@ -45,6 +45,8 @@ final class Expectation
     {
         Assertions::increment();
 
+        // Loose comparison is the assertion contract; both sides are mixed.
+        // @mago-expect analysis:mixed-operand(2)
         if ($this->actual != $expected) {
             throw new AssertionFailure(sprintf(
                 'Expected %s (loose equality), got %s.',

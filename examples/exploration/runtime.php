@@ -14,6 +14,7 @@ $resources = require __DIR__ . '/resources.php';
 
 $runtime = new Runtime($resources);
 
+/** @var string $html */
 $html = $runtime->invoke(static function (Renderer $view): string {
     return $view->render('users/list', [
         'users' => [

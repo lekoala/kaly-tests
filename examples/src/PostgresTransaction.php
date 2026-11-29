@@ -36,12 +36,21 @@ final class PostgresTransaction
 
     public function count(): int
     {
-        return (int) $this->pdo->query('SELECT COUNT(*) FROM kaly_users')->fetchColumn();
+        $statement = $this->pdo->query('SELECT COUNT(*) FROM kaly_users');
+
+        if ($statement === false) {
+            throw new ResourceException('Cannot count PostgreSQL users.');
+        }
+
+        return (int) $statement->fetchColumn();
     }
 
     public function describe(): string
     {
-        return sprintf('PostgreSQL transaction on %s', $this->connection->pdo()->getAttribute(PDO::ATTR_DRIVER_NAME));
+        return sprintf(
+            'PostgreSQL transaction on %s',
+            (string) $this->connection->pdo()->getAttribute(PDO::ATTR_DRIVER_NAME),
+        );
     }
 
     public function release(): void
