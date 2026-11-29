@@ -47,9 +47,10 @@ its message.
 | `SelectionError` | `Kaly\Tests\Selection` | Invalid selection configuration or Git context |
 
 `DiscoveryError`, `PlanningError` and `PlanningResult` are internal. Discovery
-failures reach the CLI with exit `2`; planning failures are reported per test
-with exit `1`. Callers that use those internals directly are relying on an
-internal contract.
+failures reach the CLI with exit `2`, except an inventory without any test file,
+which is reported as `no_tests_found` with exit `1`. Planning failures are
+reported per test with exit `1`. Callers that use those internals directly are
+relying on an internal contract.
 
 ## CLI
 

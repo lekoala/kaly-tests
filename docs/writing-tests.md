@@ -128,7 +128,9 @@ local to the scenario. Do not rely on demo or global seeders.
 | Cleanup failure after a passed case | `error`, exit `1` |
 | Planning error | reported per test, exit `1` |
 | Invalid file, missing directory or invalid configuration | CLI error, exit `2` |
-| No selected tests after filters or `--changed` | `No tests selected.`, exit `0` |
+| A planned case without a terminal result | `MISSING`, exit `1` |
+| No selected tests after `--changed` or filters | `No tests selected (<reason>).`, exit `0` |
+| An inventory without any test file | `no_tests_found`, exit `1` |
 
 See [Public API and compatibility](public-api.md) for the exact signatures and
 [Resources and isolation](resources.md) for lifecycle details.
