@@ -19,5 +19,6 @@ final class TestResult
         public readonly float $cleanupMs = 0.0,
         public readonly array $resources = [],
         public readonly ?string $location = null,
+        public readonly ?int $workerId = null,
     ) {}
 }

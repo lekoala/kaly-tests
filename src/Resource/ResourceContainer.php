@@ -13,8 +13,12 @@ use function array_fill_keys;
 use function array_key_exists;
 use function array_map;
 use function array_reverse;
+use function bin2hex;
 use function get_debug_type;
+use function getmypid;
+use function hrtime;
 use function implode;
+use function random_bytes;
 use function sprintf;
 
 /**
@@ -49,6 +53,9 @@ final class ResourceContainer implements ContainerInterface
     /** @var list<string> */
     private array $invalidationErrors = [];
 
+    /** @var array<string, array{scope: string, acquisitions: int, acquisitionMs: float, cleanupMs: float}> */
+    private array $stats = [];
+
     private readonly Injector $injector;
 
     /**
@@ -59,22 +66,40 @@ final class ResourceContainer implements ContainerInterface
         private readonly array $allowed,
         private readonly ?self $worker = null,
         private readonly bool $workerScope = false,
+        private readonly ?WorkerContext $context = null,
     ) {
         $this->injector = new Injector($this);
     }
 
-    public static function worker(ResourceDefinitions $definitions): self
+    public static function worker(ResourceDefinitions $definitions, ?WorkerContext $context = null): self
     {
+        $pid = getmypid();
+        $resolvedContext = $context ?? new WorkerContext(
+            new RunContext(bin2hex(random_bytes(8)), 'default', 1),
+            1,
+            $pid === false ? 0 : $pid,
+        );
+
         return new self(
             $definitions,
             array_fill_keys($definitions->idsWithScope(Scope::Worker), true),
             null,
             true,
+            $resolvedContext,
         );
+    }
+
+    public function context(): ?WorkerContext
+    {
+        return $this->context ?? $this->worker?->context();
     }
 
     public function has(string $id): bool
     {
+        if ($id === WorkerContext::class || $id === RunContext::class) {
+            return $this->context() !== null;
+        }
+
         if (!$this->definitions->has($id)) {
             return false;
         }
@@ -88,6 +113,15 @@ final class ResourceContainer implements ContainerInterface
 
     public function get(string $id): mixed
     {
+        if ($id === WorkerContext::class || $id === RunContext::class) {
+            $context = $this->context();
+
+            if ($context === null) {
+                throw new ResourceException(sprintf('Built-in context "%s" is not available.', $id));
+            }
+
+            return $id === WorkerContext::class ? $context : $context->run;
+        }
         if (!$this->definitions->has($id)) {
             throw new ResourceException(sprintf('Unknown resource "%s".', $id));
         }
@@ -133,6 +167,7 @@ final class ResourceContainer implements ContainerInterface
 
         $this->acquiring[$id] = true;
         $this->acquiringOrder[] = $id;
+        $startedAt = hrtime(true);
 
         try {
             $instance = $this->injector->invoke($this->definitions->factoryFor($id));
@@ -156,13 +191,21 @@ final class ResourceContainer implements ContainerInterface
             throw $exception;
         }
 
+        $elapsedMs = (hrtime(true) - $startedAt) / 1_000_000;
         unset($this->acquiring[$id]);
         array_pop($this->acquiringOrder);
 
         $this->instances[$id] = $instance;
         $this->acquired[] = ['id' => $id, 'release' => $this->definitions->releaseFor($id)];
+        $this->recordAcquisition($id, $elapsedMs);
 
         return $instance;
+    }
+
+    /** @return array<string, array{scope: string, acquisitions: int, acquisitionMs: float, cleanupMs: float}> */
+    public function stats(): array
+    {
+        return $this->stats;
     }
 
     /** @return list<string> */
@@ -216,10 +259,14 @@ final class ResourceContainer implements ContainerInterface
                     continue;
                 }
 
+                $releaseStartedAt = hrtime(true);
+
                 try {
                     $release($this->instances[$entry['id']]);
                 } catch (Throwable $exception) {
                     $errors[] = sprintf('%s: %s', $entry['id'], $exception->getMessage());
+                } finally {
+                    $this->recordCleanup($entry['id'], (hrtime(true) - $releaseStartedAt) / 1_000_000);
                 }
             }
         } finally {
@@ -249,5 +296,34 @@ final class ResourceContainer implements ContainerInterface
             $this->invalidatedReason .= '; worker cleanup failed: ' . $cleanup->getMessage();
             $this->invalidationErrors[] = 'Worker cleanup failed: ' . $cleanup->getMessage();
         }
+    }
+
+    private function recordAcquisition(string $id, float $durationMs): void
+    {
+        if (!isset($this->stats[$id])) {
+            $this->stats[$id] = [
+                'scope' => $this->definitions->scopeFor($id)->value,
+                'acquisitions' => 0,
+                'acquisitionMs' => 0.0,
+                'cleanupMs' => 0.0,
+            ];
+        }
+
+        $this->stats[$id]['acquisitions']++;
+        $this->stats[$id]['acquisitionMs'] += $durationMs;
+    }
+
+    private function recordCleanup(string $id, float $durationMs): void
+    {
+        if (!isset($this->stats[$id])) {
+            $this->stats[$id] = [
+                'scope' => $this->definitions->scopeFor($id)->value,
+                'acquisitions' => 0,
+                'acquisitionMs' => 0.0,
+                'cleanupMs' => 0.0,
+            ];
+        }
+
+        $this->stats[$id]['cleanupMs'] += $durationMs;
     }
 }

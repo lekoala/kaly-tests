@@ -39,6 +39,13 @@ final class ResourceDefinitions
             throw new ResourceException('A resource id cannot be empty.');
         }
 
+        if ($id === WorkerContext::class || $id === RunContext::class) {
+            throw new ResourceException(sprintf(
+                'Resource "%s" is provided by the runtime and cannot be registered manually.',
+                $id,
+            ));
+        }
+
         if (isset($this->definitions[$id])) {
             throw new ResourceException(sprintf('Resource "%s" is already defined.', $id));
         }
