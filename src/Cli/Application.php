@@ -18,6 +18,7 @@ use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Selection\ChangedSelector;
 use Kaly\Tests\Selection\FailedHistory;
 use Kaly\Tests\Selection\GitChanges;
+use Kaly\Tests\Selection\RunOutcome;
 use Kaly\Tests\Selection\Selection;
 use Kaly\Tests\Selection\SelectionConfig;
 use Kaly\Tests\Selection\SelectionReporter;
@@ -32,6 +33,7 @@ use function array_slice;
 use function array_sum;
 use function array_unique;
 use function array_values;
+use function bin2hex;
 use function dirname;
 use function explode;
 use function fwrite;
@@ -43,10 +45,12 @@ use function json_encode;
 use function mkdir;
 use function preg_match;
 use function preg_quote;
+use function random_bytes;
 use function realpath;
 use function restore_error_handler;
 use function rtrim;
 use function set_error_handler;
+use function sort;
 use function sprintf;
 use function str_contains;
 use function str_replace;
@@ -64,7 +68,12 @@ use const STDERR;
 /** @internal CLI implementation, not part of the public engine surface. */
 final class Application
 {
-    public function __construct(private readonly string $root) {}
+    private readonly string $runId;
+
+    public function __construct(private readonly string $root)
+    {
+        $this->runId = bin2hex(random_bytes(8));
+    }
 
     /** @param list<string> $argv */
     public function run(array $argv): int
@@ -125,6 +134,7 @@ final class Application
 
         $selection = null;
         $history = $options['noFailedHistory'] ? null : new FailedHistory($this->historyPath($options['failedHistory']));
+        $history?->snapshot();
 
         // --plan is a read-only view: it may read the failure history for
         // selection, but it must not rewrite it.
@@ -145,9 +155,27 @@ final class Application
         if ($options['changed']) {
             $selectionStartedAt = hrtime(true);
             $changes = (new GitChanges())->read($this->root, $options['changedRef']);
-            $previousFailures = $history?->testIds() ?? [];
-            $selection = (new ChangedSelector($selectionConfig, $inventoryDirectories))
-                ->select($changes, $previousFailures, $this->root);
+            $selector = new ChangedSelector($selectionConfig, $inventoryDirectories);
+            $marker = $history?->marker();
+
+            if ($marker !== null) {
+                // A partial run cannot prove what it executed. Widen the
+                // selection, but keep --tests and filters: they still prevent
+                // this invocation from clearing the marker.
+                $selection = $selector->fullSelection(
+                    $changes,
+                    'previous run was incomplete: ' . implode(', ', $marker['reasons']),
+                    $this->root,
+                );
+                fwrite(STDERR, sprintf(
+                    'kaly-tests: previous run %s was incomplete; running the full selection.' . "\n",
+                    $marker['runId'],
+                ));
+            } else {
+                $previousFailures = $history?->testIds() ?? [];
+                $selection = $selector->select($changes, $previousFailures, $this->root);
+            }
+
             $selectionMs = (hrtime(true) - $selectionStartedAt) / 1_000_000;
 
             echo (new SelectionReporter())->report($selection);
@@ -256,7 +284,33 @@ final class Application
                 $plannedIds[] = $plan->id;
             }
 
-            $history->update($statuses, $options['allowRisky'], $planningErrorIds, $plannedIds);
+            $incompleteReasons = [];
+
+            if ($raw->runtimeErrors !== []) {
+                $incompleteReasons[] = 'worker_lifecycle';
+            }
+
+            if (!$result->isComplete()) {
+                $incompleteReasons[] = 'missing_results';
+            }
+
+            $declared = $selectionConfig->declaredTestDirectories();
+            $conventions = $declared !== [] ? $declared : $inventoryDirectories;
+            $filtered = $options['filter'] !== null
+                || $options['without'] !== []
+                || $options['requires'] !== [];
+            $fullSelection = !$options['changed'] || ($selection !== null && $selection->fullRun);
+
+            $outcome = new RunOutcome(
+                $this->runId,
+                $incompleteReasons,
+                $result->isSuccessful($options['allowRisky']),
+                $this->sameDirectories($inventoryDirectories, $conventions),
+                $filtered,
+                $fullSelection,
+            );
+
+            $history->update($statuses, $options['allowRisky'], $planningErrorIds, $plannedIds, $outcome);
 
             if ($history->warning !== null) {
                 fwrite(STDERR, 'kaly-tests: ' . $history->warning . "\n");
@@ -688,6 +742,25 @@ final class Application
         }
 
         return '/' . preg_quote($filter, '/') . '/';
+    }
+
+    /** @param list<string> $left @param list<string> $right */
+    private function sameDirectories(array $left, array $right): bool
+    {
+        $normalize = static function (array $directories): array {
+            $normalized = [];
+
+            foreach ($directories as $directory) {
+                $normalized[] = rtrim(str_replace('\\', '/', $directory), '/');
+            }
+
+            $normalized = array_values(array_unique($normalized));
+            sort($normalized);
+
+            return $normalized;
+        };
+
+        return $normalize($left) === $normalize($right);
     }
 
     private function sumPhase(RunResult $result, string $property): float

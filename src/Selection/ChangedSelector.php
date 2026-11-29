@@ -270,6 +270,29 @@ final class ChangedSelector
     }
 
     /**
+     * Selects the whole inventory, used when the previous run was incomplete.
+     *
+     * @param list<Change> $changes
+     */
+    public function fullSelection(array $changes, string $reason, string $root): Selection
+    {
+        $root = rtrim(str_replace('\\', '/', $root), '/');
+        $inventory = $this->inventory($this->inventoryDirectories(), $root);
+
+        if ($inventory === []) {
+            throw new SelectionError('A full run is required but no test files were found.');
+        }
+
+        $reasons = [];
+
+        foreach ($inventory as $file) {
+            $reasons[$file] = [$reason];
+        }
+
+        return new Selection($inventory, $changes, $reasons, true, [$reason], [], []);
+    }
+
+    /**
      * @param callable(string, string): void $selectFile
      * @param callable(string, string): bool $selectPrefix
      * @param list<string> $warnings

@@ -108,17 +108,29 @@ Previous failures are added to the candidate files until they pass or their file
 disappears. Planning errors are retained in the same store under a separate
 list, so a clean `--changed` run reintroduces a test whose signature or resource
 is still invalid. A planning entry is cleared as soon as the test plans
-successfully again. The default store is `.kaly-tests/failed.json`; change it
-with `--failed-history=FILE`, or disable it with `--no-failed-history`. A plan
-does not write history: `--plan` reads the store for selection but never prunes
-or updates it. Skipped and excluded cases are never treated as successes. A
-risky case is retained unless the run used `--allow-risky`.
+successfully again.
 
-The history is a local JSON file with no locking. Add `.kaly-tests/` to
-`.gitignore`: the selector already ignores it, so an untracked history file does
-not force a full run. Concurrent runs and branch switches can race or carry
-stale identities; delete the file if it becomes inconsistent. It is not a
-correctness guarantee.
+The store also keeps a global incomplete marker. A worker lifecycle error or a
+planned case without a result marks the run incomplete. The next `--changed`
+run then selects the whole inventory instead of a subset. Only a complete,
+successful, unrestricted full run clears the marker; `--tests`, `--filter`,
+`--without` and `--requires` still narrow the run and cannot clear it. `--plan`
+reads the marker but never writes it. The marker carries a generation, so a
+concurrent run cannot clear a marker written after it started.
+
+The default store is `.kaly-tests/failed.json`; change it with
+`--failed-history=FILE`, or disable it with `--no-failed-history`. The file is
+read and rewritten under a lock, then replaced atomically, so concurrent
+supervisors preserve each other's entries. A plan does not write history:
+`--plan` reads the store for selection but never prunes or updates it. Skipped
+and excluded cases are never treated as successes. A risky case is retained
+unless the run used `--allow-risky`.
+
+Add `.kaly-tests/` to `.gitignore`: the selector already ignores it, so an
+untracked history file does not force a full run. A killed supervisor cannot
+record a marker, and branch switches can carry stale identities; delete the
+file if it becomes inconsistent. The marker is a safety net, not a correctness
+guarantee.
 
 ## Outcomes
 

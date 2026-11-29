@@ -6,7 +6,9 @@ namespace Kaly\Tests\Contracts\Selection;
 
 use RuntimeException;
 use Kaly\Tests\Selection\ChangedSelector;
+use Kaly\Tests\Selection\FailedHistory;
 use Kaly\Tests\Selection\GitChanges;
+use Kaly\Tests\Selection\RunOutcome;
 use Kaly\Tests\Selection\Selection;
 use Kaly\Tests\Selection\SelectionConfig;
 use Kaly\Tests\Smoke\SmokeState;
@@ -282,6 +284,21 @@ function planningIds(string $root): array
     $document = json_decode((string) file_get_contents($root . '/.kaly-tests/failed.json'), true);
 
     return is_array($document) && is_array($document['planning'] ?? null) ? $document['planning'] : [];
+}
+
+/** @return array{runId: string, reasons: list<string>, at: string}|null */
+function historyMarker(string $root): ?array
+{
+    $path = $root . '/.kaly-tests/failed.json';
+
+    if (!is_file($path)) {
+        return null;
+    }
+
+    $document = json_decode((string) file_get_contents($path), true);
+    $marker = is_array($document) ? ($document['marker'] ?? null) : null;
+
+    return is_array($marker) ? $marker : null;
 }
 
 /** @return array{exit: int, stdout: string, stderr: string} */
@@ -1030,6 +1047,120 @@ checkSame(1, $result['exit'], 'A duplicate final case id fails the run.');
 checkContains('declared more than once', $result['stdout'], 'The duplicate id is reported.');
 $duplicateId = 'tests/Booking/Duplicate.test.php::price::vat';
 check(in_array($duplicateId, failedIds($root), true), 'A duplicate id does not erase the failure history.');
+
+$historyRoot = sys_get_temp_dir() . '/kaly-history-smoke-' . bin2hex(random_bytes(5));
+mkdir($historyRoot, 0o777, true);
+SmokeState::$fixtures[] = $historyRoot;
+$historyPath = $historyRoot . '/failed.json';
+
+$first = new FailedHistory($historyPath);
+$first->snapshot();
+$second = new FailedHistory($historyPath);
+$second->snapshot();
+
+$first->update([], false, [], [], new RunOutcome('run-a', ['worker_lifecycle'], false, true, false, true));
+$marker = (new FailedHistory($historyPath))->marker();
+checkSame('run-a', $marker['runId'] ?? null, 'A lifecycle failure records the incomplete marker.');
+
+$second->update([], false, [], [], new RunOutcome('run-b', [], true, true, false, true));
+$marker = (new FailedHistory($historyPath))->marker();
+checkSame('run-a', $marker['runId'] ?? null, 'A stale successful run cannot clear a newer marker.');
+
+$third = new FailedHistory($historyPath);
+$third->snapshot();
+$third->update([], false, [], [], new RunOutcome('run-c', [], true, true, false, true));
+checkSame(null, (new FailedHistory($historyPath))->marker(), 'A fresh successful full run clears the marker.');
+checkSame([], glob($historyRoot . '/failed.json.tmp-*') ?: [], 'No temporary history file is left behind.');
+
+foreach ([
+    ['restricted', false, false],
+    ['filtered', true, true],
+] as [$label, $unrestricted, $filtered]) {
+    $path = $historyRoot . '/' . $label . '.json';
+    $seed = new FailedHistory($path);
+    $seed->snapshot();
+    $seed->update([], false, [], [], new RunOutcome('run-' . $label, ['worker_lifecycle'], false, true, false, true));
+
+    $successful = new FailedHistory($path);
+    $successful->snapshot();
+    $successful->update(
+        [],
+        false,
+        [],
+        [],
+        new RunOutcome('run-' . $label . '-next', [], true, $unrestricted, $filtered, true),
+    );
+
+    $marker = (new FailedHistory($path))->marker();
+    checkSame('run-' . $label, $marker['runId'] ?? null, 'A ' . $label . ' successful run cannot clear the marker.');
+}
+
+[$root] = repository(true);
+put($root, 'tests/resources.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\Scope;
+
+final class FailingWorker
+{
+    public function release(): void
+    {
+        throw new RuntimeException('worker release boom');
+    }
+}
+
+return ResourceDefinitions::create()
+    ->factory(
+        FailingWorker::class,
+        static fn (): FailingWorker => new FailingWorker(),
+        static fn (FailingWorker $worker) => $worker->release(),
+        Scope::Worker,
+    );
+PHP);
+put($root, 'tests/Booking/Worker.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('worker cleanup fails', function (FailingWorker $worker): void {
+        expect($worker instanceof FailingWorker)->toBe(true);
+    }),
+];
+PHP);
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'failing worker']);
+
+$result = cli($root, ['--tests=tests']);
+checkSame(1, $result['exit'], 'A worker cleanup failure fails the run.');
+$marker = historyMarker($root);
+checkSame('worker_lifecycle', $marker['reasons'][0] ?? null, 'A worker cleanup failure marks the run incomplete.');
+checkContains('Worker cleanup failed', $result['stdout'], 'The worker cleanup failure is reported.');
+
+$historyBefore = (string) file_get_contents($root . '/.kaly-tests/failed.json');
+$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+checkSame(0, $result['exit'], 'An incomplete marker widens --changed --plan.');
+checkContains('Full run: yes', $result['stdout'], 'The marker forces a full selection.');
+checkContains('previous run was incomplete', $result['stdout'], 'The marker reason is reported.');
+checkContains('Worker.test.php', $result['stdout'], 'The full selection includes the unexecuted test.');
+checkSame($historyBefore, (string) file_get_contents($root . '/.kaly-tests/failed.json'), '--plan keeps the incomplete marker.');
+
+git($root, ['rm', 'tests/Booking/Worker.test.php']);
+git($root, ['rm', 'tests/resources.php']);
+git($root, ['commit', '-m', 'remove failing worker']);
+
+$result = cli($root, ['--tests=tests/Booking']);
+checkSame(0, $result['exit'], 'A restricted full run succeeds after removing the failure.');
+$marker = historyMarker($root);
+checkSame('worker_lifecycle', $marker['reasons'][0] ?? null, 'A restricted successful run keeps the marker.');
+
+$result = cli($root, ['--tests=tests']);
+checkSame(0, $result['exit'], 'A full run succeeds after removing the failure.');
+checkSame(null, historyMarker($root), 'A successful unrestricted full run clears the marker.');
 
 $noGit = sys_get_temp_dir() . '/kaly-selection-nogit-' . bin2hex(random_bytes(5));
 mkdir($noGit, 0o777, true);
