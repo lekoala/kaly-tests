@@ -1,4 +1,7 @@
 * text=auto eol=lf
+
+/bin/kaly-tests text eol=lf
+
 /.github export-ignore
 /.gitignore export-ignore
 /.gitattributes export-ignore
@@ -6,8 +9,6 @@
 /AGENTS.md export-ignore
 /PORTING.md export-ignore
 /CONTRIBUTING.md export-ignore
+/mago.toml export-ignore
 /tests export-ignore
-/bench export-ignore
-/tools export-ignore
 /docs/release-process.md export-ignore
-/docs/research export-ignore

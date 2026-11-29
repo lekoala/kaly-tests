@@ -1,31 +1,53 @@
 {
-    "name": "lekoala/kaly-test",
-    "description": "Dependency-driven testing for PHP: compose, isolate, select and explore.",
+    "name": "lekoala/kaly-tests",
+    "description": "Dependency-driven testing for PHP: compose real components, isolate with explicit resources, select from the workspace, explore without test debt.",
     "type": "library",
     "license": "MIT",
     "keywords": [
         "testing",
-        "php",
         "test-runner",
         "dependency-injection",
-        "test-isolation"
+        "workspace",
+        "php"
+    ],
+    "authors": [
+        {
+            "name": "Thomas",
+            "email": "thomas@lekoala.be"
+        }
     ],
     "require": {
         "php": "^8.3",
         "lekoala/kaly-di": "^0.4 || ^0.6"
     },
+    "require-dev": {
+        "carthage-software/mago": "1.60.2"
+    },
+    "bin": [
+        "bin/kaly-tests"
+    ],
     "autoload": {
         "psr-4": {
-            "Kaly\\Test\\": "src/"
+            "Kaly\\Tests\\": "src/"
+        },
+        "files": [
+            "src/functions.php"
+        ]
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Kaly\\Tests\\Examples\\": "examples/src/"
         }
     },
     "scripts": {
         "test": "@php tests/run.php",
-        "test:no-assertions": "@php -d zend.assertions=-1 tests/run.php"
+        "test:no-assertions": "@php -d zend.assertions=-1 tests/run.php",
+        "test:postgres": "@php tests/postgres.php",
+        "lint": "mago lint",
+        "analyse": "mago analyze"
     },
     "config": {
-        "sort-packages": true,
-        "allow-plugins": {}
+        "sort-packages": true
     },
     "minimum-stability": "stable",
     "prefer-stable": true
