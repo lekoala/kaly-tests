@@ -562,6 +562,7 @@ Usage: kaly-tests [options]
   --plan                Print the execution plan without running
   --json=FILE           Write a JSON report
   --allow-risky         Accept tests without assertions
+  --bootstrap=FILE      Load a project bootstrap before discovery
   --help                Show this help
 
 TEXT;
