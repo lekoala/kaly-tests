@@ -54,13 +54,14 @@ if (!$allowDestructive && stripos($database, 'test') === false) {
     exit(2);
 }
 
-$checks = 0;
+final class CheckCounter
+{
+    public static int $count = 0;
+}
 
 function check(bool $condition, string $message): void
 {
-    global $checks;
-
-    $checks++;
+    CheckCounter::$count++;
 
     if (!$condition) {
         fwrite(STDERR, 'FAIL: ' . $message . "\n");
@@ -261,4 +262,4 @@ check(
     'The worker resource was acquired before invalidation.',
 );
 
-echo 'OK: ' . $checks . " PostgreSQL checks passed.\n";
+echo 'OK: ' . CheckCounter::$count . " PostgreSQL checks passed.\n";

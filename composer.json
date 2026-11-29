@@ -42,9 +42,7 @@
     "scripts": {
         "test": "@php tests/run.php",
         "test:no-assertions": "@php -d zend.assertions=-1 tests/run.php",
-        "test:postgres": "@php tests/postgres.php",
-        "lint": "mago lint",
-        "analyse": "mago analyze"
+        "test:postgres": "@php tests/postgres.php"
     },
     "config": {
         "sort-packages": true

@@ -1,0 +1,7 @@
+version = "1.60.2"
+php-version = "8.3.0"
+
+[source]
+workspace = "."
+paths = ["src", "tests", "examples"]
+excludes = ["vendor/**", ".kaly-tests/**", "examples/templates/**"]

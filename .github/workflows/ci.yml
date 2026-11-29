@@ -27,6 +27,35 @@ jobs:
       - run: composer validate --strict
       - name: Resolve supported DI series
         run: composer update --no-interaction --prefer-dist --with "lekoala/kaly-di:${{ matrix.di }}"
-      # The real independent contract harness must be imported before CI is green.
       - run: composer test
       - run: composer test:no-assertions
+
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: kaly_tests
+          POSTGRES_DB: kaly_tests
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          tools: composer:v2
+          extensions: pdo_pgsql, pgsql
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer test:postgres
+        env:
+          KALY_TEST_POSTGRES_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=kaly_tests'
+          KALY_TEST_POSTGRES_USER: postgres
+          KALY_TEST_POSTGRES_PASSWORD: kaly_tests
