@@ -7,6 +7,7 @@ namespace Kaly\Tests\Reporting;
 use Kaly\Tests\Execution\RunResult;
 
 use function array_map;
+use function count;
 use function explode;
 use function implode;
 use function sprintf;
@@ -46,6 +47,22 @@ final class TextReporter
         }
 
         $lines[] = '';
+
+        if (($result->runContext?->workerCount ?? 1) > 1 && count($result->workers) > 0) {
+            foreach ($result->workers as $worker) {
+                $lines[] = sprintf(
+                    'Worker #%d (pid %d): %d cases, %.1f ms (busy %.1f ms, idle %.1f ms) [%s]',
+                    $worker['id'],
+                    $worker['pid'],
+                    $worker['cases'],
+                    $worker['durationMs'],
+                    $worker['busyMs'],
+                    $worker['idleMs'],
+                    $worker['status'],
+                );
+            }
+        }
+
         $lines[] = $result->summaryLine($allowRisky);
 
         return implode("\n", $lines) . "\n";

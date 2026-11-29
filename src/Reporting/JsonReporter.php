@@ -33,6 +33,9 @@ final class JsonReporter
 
         return [
             'schemaVersion' => 1,
+            'runId' => $result->runContext?->id,
+            'composition' => $result->runContext?->composition,
+            'workerCount' => $result->runContext?->workerCount ?? 1,
             'totals' => $totals,
             'phases' => $phases,
             'planningErrors' => $result->planningErrors,
@@ -41,6 +44,8 @@ final class JsonReporter
             'emptyReason' => $emptyReason,
             'scope' => $scope,
             'workerResources' => $result->workerResources,
+            'workers' => $result->workers,
+            'resourceStats' => $result->resourceStats,
             'selection' => $selection === null ? null : [
                 'fullRun' => $selection->fullRun,
                 'changed' => array_map(static fn (Change $change): array => [
@@ -65,6 +70,7 @@ final class JsonReporter
                 'testMs' => $case->testMs,
                 'cleanupMs' => $case->cleanupMs,
                 'resources' => $case->resources,
+                'workerId' => $case->workerId,
             ], $result->results),
         ];
     }
