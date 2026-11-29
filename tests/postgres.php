@@ -26,7 +26,9 @@ use Kaly\Tests\Examples\PostgresTransaction;
 use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Resource\ResourceException;
+use Kaly\Tests\Resource\RunContext;
 use Kaly\Tests\Resource\Scope;
+use Kaly\Tests\Resource\WorkerContext;
 
 use function Kaly\Tests\expect;
 use function Kaly\Tests\test;
@@ -249,5 +251,61 @@ check(
     in_array(PostgresConnection::class, $invalidation->workerResources, true),
     'The worker resource was acquired before invalidation.',
 );
+
+// WorkerContext-based per-run/per-worker PostgreSQL schema isolation
+final class IsolatedSchema
+{
+    public function __construct(
+        public readonly PDO $pdo,
+        public readonly string $schema,
+    ) {}
+
+    public function insert(string $name): void
+    {
+        $this->pdo->prepare('INSERT INTO kaly_isolated_users (name) VALUES (?)')->execute([$name]);
+    }
+
+    public function count(): int
+    {
+        return (int) $this->pdo->query('SELECT COUNT(*) FROM kaly_isolated_users')->fetchColumn();
+    }
+}
+
+$schemaResources = ResourceDefinitions::create()
+    ->factory(
+        IsolatedSchema::class,
+        static function (WorkerContext $context) use ($dsn): IsolatedSchema {
+            $schema = 'kaly_' . $context->run->id . '_w' . $context->id;
+            $pdo = secondConnection($dsn);
+            $pdo->exec('CREATE SCHEMA ' . $schema);
+            $pdo->exec('SET search_path TO ' . $schema);
+            $pdo->exec('CREATE TABLE kaly_isolated_users (id SERIAL PRIMARY KEY, name TEXT NOT NULL)');
+
+            return new IsolatedSchema($pdo, $schema);
+        },
+        static function (IsolatedSchema $isolated): void {
+            $isolated->pdo->exec('DROP SCHEMA IF EXISTS ' . $isolated->schema . ' CASCADE');
+        },
+        Scope::Worker,
+    );
+
+$schemaPlan = (new Planner($schemaResources))->planAll([
+    new DiscoveredTest(
+        'postgres/isolated schema',
+        'tests/postgres.php',
+        test('writes only inside the worker schema', function (IsolatedSchema $isolated, WorkerContext $context): void {
+            $isolated->insert('worker-' . $context->id);
+            expect($isolated->count())->toBe(1);
+        }),
+    ),
+]);
+
+$ctxA = new WorkerContext(new RunContext('runa_' . bin2hex(random_bytes(4)), 'postgres', 2), 1, 1001);
+$ctxB = new WorkerContext(new RunContext('runb_' . bin2hex(random_bytes(4)), 'postgres', 2), 2, 1002);
+$resA = (new Runner($schemaResources, $ctxA))->run($schemaPlan->plans);
+$resB = (new Runner($schemaResources, $ctxB))->run($schemaPlan->plans);
+
+check($resA->isSuccessful(), 'WorkerContext schema isolation run A succeeds.');
+check($resB->isSuccessful(), 'WorkerContext schema isolation run B succeeds.');
 
 echo 'OK: ' . CheckCounter::$count . " PostgreSQL checks passed.\n";

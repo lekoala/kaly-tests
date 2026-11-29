@@ -1,0 +1,870 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Independent contract harness for parallel execution, contexts, IPC fault
+ * tolerance, isolation, and CI reporting (JSON + JUnit XML).
+ *
+ * Uses explicit check helpers and never relies on PHP assert() or the runner
+ * itself to judge correctness.
+ */
+
+use Kaly\Tests\Definition\DiscoveredTest;
+use Kaly\Tests\Execution\Parallel\WorkerPool;
+use Kaly\Tests\Execution\TestStatus;
+use Kaly\Tests\Planning\Planner;
+use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\ResourceException;
+use Kaly\Tests\Resource\RunContext;
+use Kaly\Tests\Resource\Scope;
+use Kaly\Tests\Resource\WorkerContext;
+use Kaly\Tests\Runtime;
+use Kaly\Tests\Selection\FailedHistory;
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+require dirname(__DIR__, 2) . '/vendor/autoload.php';
+
+$expectedAssertions = getenv('KALY_TEST_EXPECT_ASSERTIONS');
+
+if ($expectedAssertions !== false && (string) ini_get('zend.assertions') !== $expectedAssertions) {
+    fwrite(STDERR, 'FAIL: zend.assertions mismatch in parallel harness.' . "\n");
+    exit(1);
+}
+
+echo 'Parallel contract harness running with zend.assertions=' . ini_get('zend.assertions') . ".\n";
+
+final class ParallelCheckCounter
+{
+    public static int $count = 0;
+}
+
+function check(bool $condition, string $message): void
+{
+    ParallelCheckCounter::$count++;
+
+    if (!$condition) {
+        fwrite(STDERR, 'FAIL: ' . $message . "\n");
+        exit(1);
+    }
+}
+
+function checkSame(mixed $expected, mixed $actual, string $message): void
+{
+    ParallelCheckCounter::$count++;
+
+    if ($expected !== $actual) {
+        fwrite(
+            STDERR,
+            'FAIL: ' . $message . "\n"
+            . '  expected: ' . var_export($expected, true) . "\n"
+            . '  actual:   ' . var_export($actual, true) . "\n",
+        );
+        exit(1);
+    }
+}
+
+function makeTempDir(string $prefix): string
+{
+    $dir = rtrim(sys_get_temp_dir(), '/\\') . '/' . $prefix . '-' . bin2hex(random_bytes(6));
+
+    if (!mkdir($dir, 0o777, true) && !is_dir($dir)) {
+        fwrite(STDERR, 'FAIL: Cannot create temp dir: ' . $dir . "\n");
+        exit(1);
+    }
+
+    return $dir;
+}
+
+function removeTree(string $dir): void
+{
+    if (!is_dir($dir)) {
+        return;
+    }
+
+    $iterator = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST,
+    );
+
+    foreach ($iterator as $item) {
+        if (!$item instanceof SplFileInfo) {
+            continue;
+        }
+
+        if ($item->isDir()) {
+            rmdir($item->getPathname());
+        } else {
+            unlink($item->getPathname());
+        }
+    }
+
+    rmdir($dir);
+}
+
+function putFile(string $root, string $relative, string $contents): string
+{
+    $path = $root . '/' . ltrim($relative, '/');
+    $dir = dirname($path);
+
+    if (!is_dir($dir) && !mkdir($dir, 0o777, true) && !is_dir($dir)) {
+        fwrite(STDERR, 'FAIL: Cannot create directory: ' . $dir . "\n");
+        exit(1);
+    }
+
+    file_put_contents($path, $contents);
+
+    return $path;
+}
+
+/**
+ * @param list<string> $args
+ * @return array{exit: int, stdout: string, stderr: string}
+ */
+function runCli(string $cwd, array $args): array
+{
+    $bin = dirname(__DIR__, 2) . '/bin/kaly-tests';
+    $command = array_merge([PHP_BINARY, $bin], $args);
+    $pipes = [];
+    $process = proc_open(
+        $command,
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        $cwd,
+    );
+
+    if (!is_resource($process)) {
+        fwrite(STDERR, 'FAIL: Cannot launch CLI process.' . "\n");
+        exit(1);
+    }
+
+    fclose($pipes[0]);
+    $stdout = (string) stream_get_contents($pipes[1]);
+    $stderr = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $exit = proc_close($process);
+
+    return ['exit' => $exit, 'stdout' => $stdout, 'stderr' => $stderr];
+}
+
+// ---------------------------------------------------------------------------
+// 1. RunContext & WorkerContext contracts (ResourceDefinitions + Runtime)
+// ---------------------------------------------------------------------------
+$rejectedRunContext = false;
+
+try {
+    ResourceDefinitions::create()->factory(RunContext::class, static fn (): RunContext => new RunContext('x', 'y', 1));
+} catch (ResourceException) {
+    $rejectedRunContext = true;
+}
+
+check($rejectedRunContext, 'RunContext cannot be registered manually in ResourceDefinitions.');
+
+$rejectedWorkerContext = false;
+
+try {
+    ResourceDefinitions::create()->factory(
+        WorkerContext::class,
+        static fn (): WorkerContext => new WorkerContext(new RunContext('x', 'y', 1), 1, 1),
+    );
+} catch (ResourceException) {
+    $rejectedWorkerContext = true;
+}
+
+check($rejectedWorkerContext, 'WorkerContext cannot be registered manually in ResourceDefinitions.');
+
+final class ContextConsumer
+{
+    public function __construct(
+        public readonly RunContext $run,
+        public readonly WorkerContext $worker,
+    ) {}
+}
+
+$runtimeResources = ResourceDefinitions::create()
+    ->factory(
+        ContextConsumer::class,
+        static fn (RunContext $run, WorkerContext $worker): ContextConsumer => new ContextConsumer($run, $worker),
+    );
+
+$runtime = new Runtime($runtimeResources);
+$runtimeSummary = $runtime->invoke(static function (ContextConsumer $consumer, WorkerContext $direct): array {
+    return [
+        'sameRun' => $consumer->run->id === $direct->run->id,
+        'composition' => $consumer->run->composition,
+        'workerCount' => $consumer->run->workerCount,
+        'workerId' => $consumer->worker->id,
+        'pidPositive' => $consumer->worker->pid > 0,
+    ];
+});
+
+checkSame(true, $runtimeSummary['sameRun'], 'Runtime::invoke shares the same RunContext across factory and callback.');
+checkSame('runtime', $runtimeSummary['composition'], 'Runtime::invoke sets composition to runtime.');
+checkSame(1, $runtimeSummary['workerCount'], 'Runtime::invoke sets workerCount to 1.');
+checkSame(1, $runtimeSummary['workerId'], 'Runtime::invoke sets worker id to 1.');
+checkSame(true, $runtimeSummary['pidPositive'], 'Runtime::invoke sets a positive PID.');
+
+// ---------------------------------------------------------------------------
+// 2. CLI validation for --workers and --worker-timeout
+// ---------------------------------------------------------------------------
+$tempDirs = [];
+
+try {
+    $cliValidationDir = makeTempDir('kaly-parallel-cli');
+    $tempDirs[] = $cliValidationDir;
+
+    $badWorkersZero = runCli($cliValidationDir, ['--workers=0']);
+    checkSame(2, $badWorkersZero['exit'], '--workers=0 exits with code 2.');
+
+    $badWorkersAlpha = runCli($cliValidationDir, ['--workers=abc']);
+    checkSame(2, $badWorkersAlpha['exit'], '--workers=abc exits with code 2.');
+
+    $badTimeout = runCli($cliValidationDir, ['--worker-timeout=-5']);
+    checkSame(2, $badTimeout['exit'], '--worker-timeout=-5 exits with code 2.');
+
+    // -----------------------------------------------------------------------
+    // 3. Sequential vs parallel equivalence, worker reuse, stdout noise,
+    //    JSON + JUnit XML reporting
+    // -----------------------------------------------------------------------
+    $equivDir = makeTempDir('kaly-parallel-equiv');
+    $tempDirs[] = $equivDir;
+
+    putFile($equivDir, 'tests/resources.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\RunContext;
+use Kaly\Tests\Resource\Scope;
+use Kaly\Tests\Resource\WorkerContext;
+
+final class WorkerCounter
+{
+    public static int $created = 0;
+
+    public function __construct(
+        public readonly int $instanceNumber,
+        public readonly string $runId,
+        public readonly int $workerId,
+        public readonly int $workerCount,
+    ) {}
+}
+
+return ResourceDefinitions::create()
+    ->factory(
+        WorkerCounter::class,
+        static function (RunContext $run, WorkerContext $worker): WorkerCounter {
+            WorkerCounter::$created++;
+
+            return new WorkerCounter(WorkerCounter::$created, $run->id, $worker->id, $run->workerCount);
+        },
+        scope: Scope::Worker,
+    )
+    ->tag(WorkerCounter::class, 'counter');
+PHP);
+
+    putFile($equivDir, 'tests/alpha.test.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('alpha passes with noisy stdout', function (WorkerCounter $counter): void {
+        echo "NOISY STDOUT THAT MUST NOT BREAK PROTOCOL\n";
+        fwrite(STDERR, "NOISY STDERR\n");
+        expect($counter->instanceNumber)->toBe(1);
+        expect($counter->runId !== '')->toBeTrue();
+    }),
+    test('alpha dataset', function (int $a, int $b): void {
+        expect($a + $b)->toBeGreaterThan(0);
+    })
+        ->withNamed('one', ['a' => 1, 'b' => 2])
+        ->withNamed('two', ['a' => 3, 'b' => 4]),
+];
+PHP);
+
+    putFile($equivDir, 'tests/beta.test.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('beta fails intentionally', function (WorkerCounter $counter): void {
+        expect($counter->instanceNumber)->toBe(1);
+        expect(1)->toBe(2);
+    }),
+    test('beta skipped', function (): void {
+        expect(true)->toBeTrue();
+    })->skip('not ready yet'),
+];
+PHP);
+
+    putFile($equivDir, 'tests/gamma.test.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('gamma reuses worker resource', function (WorkerCounter $counter): void {
+        expect($counter->instanceNumber)->toBe(1);
+    }),
+];
+PHP);
+
+    putFile($equivDir, 'tests/delta.test.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('delta also reuses worker resource', function (WorkerCounter $counter): void {
+        expect($counter->instanceNumber)->toBe(1);
+    }),
+];
+PHP);
+
+    $seqJson = $equivDir . '/seq.json';
+    $parJson = $equivDir . '/par.json';
+    $seqJunit = $equivDir . '/seq.xml';
+    $parJunit = $equivDir . '/par.xml';
+
+    $seq = runCli($equivDir, ['--workers=1', '--no-failed-history', '--json=' . $seqJson, '--junit=' . $seqJunit]);
+    $par = runCli($equivDir, ['--workers=2', '--no-failed-history', '--json=' . $parJson, '--junit=' . $parJunit]);
+
+    checkSame(1, $seq['exit'], 'Sequential run exits 1 due to intentional failure.');
+    checkSame(1, $par['exit'], 'Parallel run exits 1 due to intentional failure.');
+
+    $seqDoc = json_decode((string) file_get_contents($seqJson), true, 512, JSON_THROW_ON_ERROR);
+    $parDoc = json_decode((string) file_get_contents($parJson), true, 512, JSON_THROW_ON_ERROR);
+
+    checkSame(1, $seqDoc['workerCount'], 'Sequential JSON reports workerCount=1.');
+    checkSame(2, $parDoc['workerCount'], 'Parallel JSON reports workerCount=2.');
+    check($seqDoc['runId'] !== $parDoc['runId'], 'Distinct runs have distinct runIds.');
+    checkSame('default', $parDoc['composition'], 'Default resources file reports composition=default.');
+    checkSame(2, count($parDoc['workers']), 'Parallel JSON includes 2 worker summaries.');
+    check(isset($parDoc['resourceStats']['WorkerCounter']), 'Parallel JSON includes resourceStats for WorkerCounter.');
+    checkSame('worker', $parDoc['resourceStats']['WorkerCounter']['scope'], 'WorkerCounter scope is worker.');
+    check(
+        $parDoc['resourceStats']['WorkerCounter']['acquisitions'] <= 2,
+        'WorkerCounter is acquired at most once per worker across 4 test files.',
+    );
+
+    $seqCases = array_map(static fn (array $c): array => ['id' => $c['id'], 'status' => $c['status']], $seqDoc['tests']);
+    $parCases = array_map(static fn (array $c): array => ['id' => $c['id'], 'status' => $c['status']], $parDoc['tests']);
+    checkSame($seqCases, $parCases, 'Parallel run produces exact same ordered case IDs and statuses as sequential run.');
+
+    $workerIdsSeen = array_unique(array_map(static fn (array $c): int => $c['workerId'], $parDoc['tests']));
+    check(count($workerIdsSeen) >= 1, 'Each parallel case records its workerId.');
+    check(str_contains($par['stdout'], 'Worker #1'), 'Parallel text report displays per-worker summary.');
+    check(!str_contains($seq['stdout'], 'Worker #1'), 'Sequential text report omits per-worker summary.');
+
+    // Verify JUnit XML validity and logical stability between --workers=1 and --workers=2
+    $seqXml = simplexml_load_file($seqJunit);
+    $parXml = simplexml_load_file($parJunit);
+    check($seqXml instanceof SimpleXMLElement, 'Sequential JUnit XML is valid XML.');
+    check($parXml instanceof SimpleXMLElement, 'Parallel JUnit XML is valid XML.');
+    checkSame((string) $seqXml['name'], (string) $parXml['name'], 'JUnit root testsuites name matches.');
+    checkSame((string) $seqXml['tests'], (string) $parXml['tests'], 'JUnit total test count matches.');
+    checkSame((string) $seqXml['failures'], (string) $parXml['failures'], 'JUnit failure count matches.');
+    checkSame((string) $seqXml['skipped'], (string) $parXml['skipped'], 'JUnit skipped count matches.');
+
+    $extractSuites = static function (SimpleXMLElement $root): array {
+        $suites = [];
+
+        foreach ($root->testsuite as $suite) {
+            $cases = [];
+
+            foreach ($suite->testcase as $case) {
+                $cases[] = [
+                    'name' => (string) $case['name'],
+                    'classname' => (string) $case['classname'],
+                    'hasFailure' => isset($case->failure),
+                    'hasError' => isset($case->error),
+                    'skippedMessage' => isset($case->skipped) ? (string) $case->skipped['message'] : null,
+                ];
+            }
+
+            $suites[(string) $suite['name']] = $cases;
+        }
+
+        return $suites;
+    };
+
+    checkSame(
+        $extractSuites($seqXml),
+        $extractSuites($parXml),
+        'JUnit XML structure and case identities are identical between --workers=1 and --workers=2.',
+    );
+
+    // -----------------------------------------------------------------------
+    // 4. Protocol fault injection with fake workers (M0 + M2)
+    // -----------------------------------------------------------------------
+    $faultDir = makeTempDir('kaly-parallel-faults');
+    $tempDirs[] = $faultDir;
+
+    $fileA = putFile($faultDir, 'tests/a.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+return [
+    test('case a1', fn () => expect(true)->toBeTrue()),
+    test('case a2', fn () => expect(true)->toBeTrue()),
+];
+PHP);
+
+    $fileB = putFile($faultDir, 'tests/b.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+return [
+    test('case b1', fn () => expect(true)->toBeTrue()),
+];
+PHP);
+
+    $discovered = [
+        new DiscoveredTest('tests/a.test.php::case a1', $fileA, test('case a1', static fn () => expect(true)->toBeTrue())),
+        new DiscoveredTest('tests/a.test.php::case a2', $fileA, test('case a2', static fn () => expect(true)->toBeTrue())),
+        new DiscoveredTest('tests/b.test.php::case b1', $fileB, test('case b1', static fn () => expect(true)->toBeTrue())),
+    ];
+    $plans = (new Planner(ResourceDefinitions::create()))->planAll($discovered)->plans;
+
+    // 4a. Crash before hello
+    $crashBeforeHello = putFile($faultDir, 'fake-crash-hello.php', <<<'PHP'
+<?php
+fwrite(STDERR, "fatal startup error\n");
+exit(17);
+PHP);
+
+    $poolCrashHello = new WorkerPool(
+        $faultDir,
+        dirname(__DIR__, 2) . '/bin/kaly-tests',
+        null,
+        null,
+        new RunContext('run-crash-hello', 'default', 2),
+        10,
+        static fn (int $workerId, string $workerDir): array => [PHP_BINARY, $crashBeforeHello, $workerDir],
+    );
+    $resCrashHello = $poolCrashHello->run($plans);
+    checkSame(1, $resCrashHello->exitCode(), 'Crash before hello fails the run.');
+    check($resCrashHello->runtimeErrors !== [], 'Crash before hello records runtime errors.');
+    checkSame(3, count($resCrashHello->missingIds()), 'All expected cases are reported as missing when workers crash before hello.');
+
+    // 4b. Crash mid-unit on worker 1 while worker 2 finishes normally (no fail-fast + partial preservation)
+    $crashMidUnit = putFile($faultDir, 'fake-crash-mid.php', <<<'PHP'
+<?php
+$workerDir = $argv[1];
+$job = json_decode((string) file_get_contents($workerDir . '/job.json'), true);
+$events = $workerDir . '/events.ndjson';
+$inbox = $workerDir . '/inbox.ndjson';
+$emit = static function (array $msg) use ($events): void {
+    file_put_contents($events, json_encode($msg) . "\n", FILE_APPEND | LOCK_EX);
+};
+$emit(['v' => 1, 'type' => 'hello', 'workerId' => $job['workerId'], 'pid' => getmypid()]);
+$offset = 0;
+while (true) {
+    clearstatcache(true, $inbox);
+    if (is_file($inbox)) {
+        $handle = fopen($inbox, 'rb');
+        fseek($handle, $offset);
+        while (($line = fgets($handle)) !== false) {
+            if (!str_ends_with($line, "\n")) {
+                break;
+            }
+            $offset = (int) ftell($handle);
+            $cmd = json_decode(trim($line), true);
+            if ($cmd['type'] === 'shutdown') {
+                $emit(['v' => 1, 'type' => 'worker:done', 'workerResources' => [], 'resourceStats' => []]);
+                fclose($handle);
+                exit(0);
+            }
+            if ($cmd['type'] === 'unit') {
+                if (count($cmd['expectedIds']) === 2) {
+                    $firstId = $cmd['expectedIds'][0];
+                    $emit([
+                        'v' => 1,
+                        'type' => 'case:result',
+                        'id' => $firstId,
+                        'status' => 'passed',
+                        'message' => '',
+                        'assertions' => 1,
+                        'durationMs' => 1.0,
+                        'acquisitionMs' => 0.1,
+                        'testMs' => 0.8,
+                        'cleanupMs' => 0.1,
+                        'resources' => [],
+                        'location' => null,
+                    ]);
+                    fwrite(STDERR, "segmentation fault simulation\n");
+                    exit(139);
+                }
+                foreach ($cmd['expectedIds'] as $id) {
+                    $emit([
+                        'v' => 1,
+                        'type' => 'case:result',
+                        'id' => $id,
+                        'status' => 'passed',
+                        'message' => '',
+                        'assertions' => 1,
+                        'durationMs' => 1.0,
+                        'acquisitionMs' => 0.1,
+                        'testMs' => 0.8,
+                        'cleanupMs' => 0.1,
+                        'resources' => [],
+                        'location' => null,
+                    ]);
+                }
+                $emit(['v' => 1, 'type' => 'unit:done', 'unitId' => $cmd['unitId'], 'busyMs' => 1.0]);
+            }
+        }
+        fclose($handle);
+    }
+    usleep(2000);
+}
+PHP);
+
+    $poolCrashMid = new WorkerPool(
+        $faultDir,
+        dirname(__DIR__, 2) . '/bin/kaly-tests',
+        null,
+        null,
+        new RunContext('run-crash-mid', 'default', 2),
+        10,
+        static fn (int $workerId, string $workerDir): array => [PHP_BINARY, $crashMidUnit, $workerDir],
+    );
+    $resCrashMid = $poolCrashMid->run($plans);
+    checkSame(1, $resCrashMid->exitCode(), 'Mid-unit crash fails the run.');
+    checkSame(TestStatus::Passed, $resCrashMid->results[0]->status, 'Valid result before crash (case a1) is preserved.');
+    checkSame(TestStatus::Error, $resCrashMid->results[1]->status, 'Remaining case in crashed unit (case a2) is synthesized as Error.');
+    check(
+        str_contains($resCrashMid->results[1]->message, 'segmentation fault simulation'),
+        'Synthesized crash error includes worker stderr tail.',
+    );
+    checkSame(TestStatus::Passed, $resCrashMid->results[2]->status, 'No fail-fast: worker 2 completes unit B (case b1) normally.');
+
+    // 4c. Malformed JSON, unknown case ID, and duplicate case ID
+    $protocolBad = putFile($faultDir, 'fake-bad-protocol.php', <<<'PHP'
+<?php
+$workerDir = $argv[1];
+$job = json_decode((string) file_get_contents($workerDir . '/job.json'), true);
+$events = $workerDir . '/events.ndjson';
+$inbox = $workerDir . '/inbox.ndjson';
+$emit = static function (array $msg) use ($events): void {
+    file_put_contents($events, json_encode($msg) . "\n", FILE_APPEND | LOCK_EX);
+};
+$emit(['v' => 1, 'type' => 'hello', 'workerId' => $job['workerId'], 'pid' => getmypid()]);
+$offset = 0;
+while (true) {
+    clearstatcache(true, $inbox);
+    if (is_file($inbox)) {
+        $handle = fopen($inbox, 'rb');
+        fseek($handle, $offset);
+        while (($line = fgets($handle)) !== false) {
+            if (!str_ends_with($line, "\n")) {
+                break;
+            }
+            $offset = (int) ftell($handle);
+            $cmd = json_decode(trim($line), true);
+            if ($cmd['type'] === 'shutdown') {
+                $emit(['v' => 1, 'type' => 'worker:done', 'workerResources' => [], 'resourceStats' => []]);
+                fclose($handle);
+                exit(0);
+            }
+            if ($cmd['type'] === 'unit') {
+                file_put_contents($events, "{not valid json\n", FILE_APPEND | LOCK_EX);
+                $emit(['v' => 1, 'type' => 'case:result', 'id' => 'unknown::case', 'status' => 'passed']);
+                foreach ($cmd['expectedIds'] as $id) {
+                    $emit(['v' => 1, 'type' => 'case:result', 'id' => $id, 'status' => 'passed', 'assertions' => 1]);
+                }
+                // Emit duplicate of first id
+                $emit(['v' => 1, 'type' => 'case:result', 'id' => $cmd['expectedIds'][0], 'status' => 'passed', 'assertions' => 1]);
+                $emit(['v' => 1, 'type' => 'unit:done', 'unitId' => $cmd['unitId'], 'busyMs' => 1.0]);
+            }
+        }
+        fclose($handle);
+    }
+    usleep(2000);
+}
+PHP);
+
+    $poolBadProtocol = new WorkerPool(
+        $faultDir,
+        dirname(__DIR__, 2) . '/bin/kaly-tests',
+        null,
+        null,
+        new RunContext('run-bad-proto', 'default', 1),
+        10,
+        static fn (int $workerId, string $workerDir): array => [PHP_BINARY, $protocolBad, $workerDir],
+    );
+    $resBadProto = $poolBadProtocol->run($plans);
+    checkSame(1, $resBadProto->exitCode(), 'Protocol violations fail the run even if all cases passed.');
+    $errorMessages = implode("\n", array_map(static fn (array $e): string => $e['message'], $resBadProto->runtimeErrors));
+    check(str_contains($errorMessages, 'Malformed protocol line'), 'Malformed JSON line is reported.');
+    check(str_contains($errorMessages, 'Unexpected case id'), 'Unknown case ID is reported.');
+    check(str_contains($errorMessages, 'Duplicate case id'), 'Duplicate case ID is reported.');
+
+    // 4d. Worker inactivity timeout
+    $hungWorker = putFile($faultDir, 'fake-hang.php', <<<'PHP'
+<?php
+$workerDir = $argv[1];
+$job = json_decode((string) file_get_contents($workerDir . '/job.json'), true);
+$events = $workerDir . '/events.ndjson';
+file_put_contents($events, json_encode(['v' => 1, 'type' => 'hello', 'workerId' => $job['workerId'], 'pid' => getmypid()]) . "\n", FILE_APPEND | LOCK_EX);
+sleep(30);
+PHP);
+
+    $poolTimeout = new WorkerPool(
+        $faultDir,
+        dirname(__DIR__, 2) . '/bin/kaly-tests',
+        null,
+        null,
+        new RunContext('run-timeout', 'default', 1),
+        1,
+        static fn (int $workerId, string $workerDir): array => [PHP_BINARY, $hungWorker, $workerDir],
+    );
+    $resTimeout = $poolTimeout->run([$plans[0]]);
+    checkSame(1, $resTimeout->exitCode(), 'Timed-out worker fails the run.');
+    checkSame('timed_out', $resTimeout->workers[0]['status'], 'Worker summary records timed_out status.');
+    checkSame(TestStatus::Error, $resTimeout->results[0]->status, 'Timed-out case is synthesized as Error.');
+    check(str_contains($resTimeout->results[0]->message, 'timed out'), 'Timeout error explains the watchdog timeout.');
+
+    // -----------------------------------------------------------------------
+    // 5. Worker cleanup error after green cases marks failure history incomplete
+    // -----------------------------------------------------------------------
+    $cleanupDir = makeTempDir('kaly-parallel-cleanup');
+    $tempDirs[] = $cleanupDir;
+
+    putFile($cleanupDir, 'tests/resources.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\Scope;
+
+final class ExplodingWorkerResource {}
+
+return ResourceDefinitions::create()->factory(
+    ExplodingWorkerResource::class,
+    static fn (): ExplodingWorkerResource => new ExplodingWorkerResource(),
+    static function (): void {
+        throw new RuntimeException('worker teardown boom');
+    },
+    Scope::Worker,
+);
+PHP);
+
+    putFile($cleanupDir, 'tests/one.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('passes before worker teardown fails', function (ExplodingWorkerResource $res): void {
+        expect($res)->toBeInstanceOf(ExplodingWorkerResource::class);
+    }),
+];
+PHP);
+
+    putFile($cleanupDir, 'tests/two.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('pure test passes', fn () => expect(true)->toBeTrue()),
+];
+PHP);
+
+    $historyFile = $cleanupDir . '/.kaly-tests/failed.json';
+    $cleanupRun = runCli($cleanupDir, ['--workers=2', '--failed-history=' . $historyFile]);
+    checkSame(1, $cleanupRun['exit'], 'Worker cleanup failure after green cases exits 1.');
+    check(str_contains($cleanupRun['stdout'], 'worker teardown boom'), 'Worker cleanup error is reported.');
+    check(is_file($historyFile), 'Failure history is written on parallel worker cleanup error.');
+    $history = new FailedHistory($historyFile);
+    check(
+        $history->marker() !== null,
+        'Failure history marks run incomplete after parallel worker cleanup error.',
+    );
+
+    // -----------------------------------------------------------------------
+    // 6. Concurrent runs isolation proof using RunContext + WorkerContext
+    // -----------------------------------------------------------------------
+    $isoDir = makeTempDir('kaly-parallel-isolation');
+    $tempDirs[] = $isoDir;
+    $dbDir = $isoDir . '/dbs';
+    mkdir($dbDir, 0o777, true);
+
+    putFile($isoDir, 'tests/resources.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\Scope;
+use Kaly\Tests\Resource\WorkerContext;
+
+final class IsolatedStore
+{
+    public function __construct(public readonly string $file) {}
+}
+
+return ResourceDefinitions::create()->factory(
+    IsolatedStore::class,
+    static function (WorkerContext $context): IsolatedStore {
+        $file = __DIR__ . '/../dbs/' . $context->run->id . '_w' . $context->id . '.dat';
+        file_put_contents($file, '');
+
+        return new IsolatedStore($file);
+    },
+    static function (IsolatedStore $store): void {
+        if (is_file($store->file)) {
+            unlink($store->file);
+        }
+    },
+    Scope::Worker,
+);
+PHP);
+
+    for ($i = 1; $i <= 4; $i++) {
+        putFile($isoDir, 'tests/unit' . $i . '.test.php', sprintf(<<<'PHP'
+<?php
+declare(strict_types=1);
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('unit %d isolates writes', function (IsolatedStore $store): void {
+        $token = 'unit-%d-' . getmypid();
+        file_put_contents($store->file, $token);
+        usleep(10000);
+        expect(file_get_contents($store->file))->toBe($token);
+    }),
+];
+PHP, $i, $i));
+    }
+
+    $bin = dirname(__DIR__, 2) . '/bin/kaly-tests';
+    $json1 = $isoDir . '/run1.json';
+    $json2 = $isoDir . '/run2.json';
+    $pipes1 = [];
+    $pipes2 = [];
+    $proc1 = proc_open(
+        [PHP_BINARY, $bin, '--workers=2', '--no-failed-history', '--json=' . $json1],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes1,
+        $isoDir,
+    );
+    $proc2 = proc_open(
+        [PHP_BINARY, $bin, '--workers=2', '--no-failed-history', '--json=' . $json2],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes2,
+        $isoDir,
+    );
+
+    check(is_resource($proc1) && is_resource($proc2), 'Two concurrent parallel runs started.');
+    fclose($pipes1[0]);
+    fclose($pipes2[0]);
+    stream_get_contents($pipes1[1]);
+    stream_get_contents($pipes1[2]);
+    stream_get_contents($pipes2[1]);
+    stream_get_contents($pipes2[2]);
+    fclose($pipes1[1]);
+    fclose($pipes1[2]);
+    fclose($pipes2[1]);
+    fclose($pipes2[2]);
+    $exit1 = proc_close($proc1);
+    $exit2 = proc_close($proc2);
+
+    checkSame(0, $exit1, 'First concurrent --workers=2 run succeeds.');
+    checkSame(0, $exit2, 'Second concurrent --workers=2 run succeeds.');
+
+    $isoDoc1 = json_decode((string) file_get_contents($json1), true, 512, JSON_THROW_ON_ERROR);
+    $isoDoc2 = json_decode((string) file_get_contents($json2), true, 512, JSON_THROW_ON_ERROR);
+    check($isoDoc1['runId'] !== $isoDoc2['runId'], 'Concurrent runs have distinct RunContext IDs.');
+    checkSame([], glob($dbDir . '/*.dat') ?: [], 'Cooperative worker cleanup removed all isolated store files.');
+
+    // Verify no kaly-tests-run-* IPC temp directories leaked from our runs
+    $leaked = glob(rtrim(sys_get_temp_dir(), '/\\') . '/kaly-tests-run-run-*') ?: [];
+    checkSame([], $leaked, 'Supervisor cleaned up all IPC temp directories.');
+
+    // -----------------------------------------------------------------------
+    // 7. --workers=2 works together with --changed in a real Git repo
+    // -----------------------------------------------------------------------
+    $gitDir = makeTempDir('kaly-parallel-changed');
+    $tempDirs[] = $gitDir;
+
+    putFile($gitDir, 'src/Alpha/Service.php', "<?php\nfinal class AlphaService {}\n");
+    putFile($gitDir, 'src/Beta/Service.php', "<?php\nfinal class BetaService {}\n");
+    putFile($gitDir, 'tests/Alpha/Service.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+return [
+    test('alpha ok', fn () => expect(1)->toBe(1)),
+];
+PHP);
+    putFile($gitDir, 'tests/Beta/Service.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+return [
+    test('beta ok', fn () => expect(2)->toBe(2)),
+];
+PHP);
+
+    $gitCommands = [
+        ['git', 'init'],
+        ['git', 'config', 'user.email', 'test@example.com'],
+        ['git', 'config', 'user.name', 'Test'],
+        ['git', 'add', '.'],
+        ['git', 'commit', '-m', 'init'],
+    ];
+
+    foreach ($gitCommands as $cmd) {
+        $gp = [];
+        $gproc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $gp, $gitDir);
+        check(is_resource($gproc), 'Git command started.');
+        fclose($gp[0]);
+        stream_get_contents($gp[1]);
+        stream_get_contents($gp[2]);
+        fclose($gp[1]);
+        fclose($gp[2]);
+        checkSame(0, proc_close($gproc), 'Git setup command succeeded: ' . implode(' ', $cmd));
+    }
+
+    putFile($gitDir, 'src/Alpha/Service.php', "<?php\nfinal class AlphaService { public int \$v = 2; }\n");
+    $changedJson = $gitDir . '/changed.json';
+    $changedRun = runCli($gitDir, ['--changed', '--workers=2', '--no-failed-history', '--json=' . $changedJson]);
+    checkSame(0, $changedRun['exit'], '--changed --workers=2 exits 0.');
+    $changedDoc = json_decode((string) file_get_contents($changedJson), true, 512, JSON_THROW_ON_ERROR);
+    checkSame(2, $changedDoc['workerCount'], '--changed --workers=2 records workerCount=2.');
+    checkSame(
+        ['tests/Alpha/Service.test.php::alpha ok'],
+        array_map(static fn (array $c): string => $c['id'], $changedDoc['tests']),
+        '--changed --workers=2 runs only the affected test file.',
+    );
+
+    echo 'OK: ' . ParallelCheckCounter::$count . " parallel checks passed.\n";
+} finally {
+    foreach ($tempDirs as $dir) {
+        removeTree($dir);
+    }
+}

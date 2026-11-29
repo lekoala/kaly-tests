@@ -30,6 +30,19 @@ jobs:
       - run: composer test
       - run: composer test:no-assertions
 
+  windows:
+    runs-on: windows-latest
+    name: Windows / PHP 8.4
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer test
+
   postgres:
     runs-on: ubuntu-latest
     services:
