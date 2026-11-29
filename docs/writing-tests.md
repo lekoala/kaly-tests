@@ -30,6 +30,14 @@ produces output. This purity rule is a contract, not an enforceable security
 boundary: `exit()`, fatal compile errors and out-of-memory conditions are not
 catchable.
 
+Declarations are not side effects. A namespaced fixture class, an anonymous
+class inside a closure and a shared helper loaded with `require_once` are all
+allowed; what matters is that nothing runs the application early. Prefer data
+and closures, and keep shared fixtures in a namespaced file required once. One
+constraint is real: discovery loads every test file into one process, so two
+files declaring the same global class name kill the run with an uncatchable
+fatal error. A namespace, or a single required file, avoids it.
+
 Test identity is the relative file path plus the declared name:
 `tests/Order/Total.test.php::an order totals its lines`. Dataset cases append
 `::<case name>` or `::#<index>`. Renaming a file, a test or a named case changes
@@ -62,6 +70,20 @@ test('totals by VAT rate', function (int $rate, int $expected): void {
     ->withNamed('reduced rate', ['rate' => 5, 'expected' => 105]);
 ```
 
+`withDataset(iterable $cases)` accepts any iterable, including a generator. A
+string key names the case, an integer key leaves it anonymous. The iterable is
+consumed while definitions are loaded, before planning, so it must be data and
+not a fixture: no database, no network, no files created at that point.
+
+```php
+test('formats a number', function (int $id, string $code): void {
+    expect(XlsxReader::getBuiltInFormatCode($id))->toBe($code);
+})->withDataset(numberFormats()); // yields 'general' => [0, 'General'], ...
+```
+
+An anonymous case is numbered by its position in the plan, so adding a case in
+front of it changes its id.
+
 Rules enforced before any resource is acquired:
 
 - A parameter comes from the dataset in every case or in none.
@@ -84,11 +106,27 @@ failure history.
 | `toEqual($expected)` | Loose equality (`==`) |
 | `toBeTrue()`, `toBeFalse()`, `toBeNull()` | Strict scalar checks |
 | `toBeInstanceOf($class)` | Object and inheritance check |
+| `toBeEmpty()` | Empty string, array or `Countable` |
 | `toHaveCount($n)` | Array or `Countable` count |
 | `toContain($needle)` | Substring or strict array membership |
 | `toHaveKey($key)` | Array key existence |
 | `toMatch($pattern)` | `preg_match()` on a string |
-| `toThrow($class)` | Invoke a callable and expect an exception of that class |
+| `toStartWith($prefix)`, `toEndWith($suffix)` | String boundaries |
+| `toBeGreaterThan($n)`, `toBeGreaterThanOrEqual($n)`, `toBeLessThan($n)`, `toBeLessThanOrEqual($n)` | Numeric comparison |
+| `toBeString()`, `toBeInt()`, `toBeFloat()`, `toBeArray()`, `toBeBool()` | Type checks |
+| `toBeFile()`, `toBeDirectory()` | Existing filesystem entry |
+| `toThrow($class, messageContains: $text)` | Invoke a callable and expect an exception |
+
+Every check has a negation: `notToBe`, `notToEqual`, `notToBeNull`,
+`notToContain`, `notToHaveKey`, `notToBeEmpty`. A negation shares the positive
+type check, so `notToContain()` on an integer is an assertion error, never a
+passing check.
+
+`expect($value, 'the imported worksheet')` adds a context to every failure of
+the chain. A failure also carries the calling file and line.
+
+`toThrow()` never captures the runner's own control signals: an assertion
+failure inside the callable stays a failure, and a dynamic skip stays a skip.
 
 There is no `__call()` and no dynamically generated assertion. Assert the
 smallest set of meaningful invariants and do not couple assertions to private
@@ -99,6 +137,25 @@ method names.
 `->skip('reason')` marks a test as skipped. A skipped test acquires no resource
 and does not run its callback. A skip is not a success signal: a skipped test
 that previously failed remains in the failure history.
+
+A decision that depends on an acquired resource uses the `skip()` function
+inside the test body:
+
+```php
+test('supports concurrent reservations', function (Store $store): void {
+    if (!$store->supportsRowLocks()) {
+        skip('requires row-level locking');
+    }
+
+    // ...
+});
+```
+
+`skip()` returns `never` and runs the normal cleanup. It is only interpreted in
+the test body: a resource factory that calls it produces an error, so an
+unavailable environment cannot be hidden behind a skip. A cleanup failure always
+wins over a skip, because it can compromise the following cases. A test that
+catches `Throwable` around its own body can swallow the skip; do not do that.
 
 A test that executes no assertion is reported as **risky**. A risky test fails
 the run unless `--allow-risky` is passed. Do not use native PHP `assert()` as a

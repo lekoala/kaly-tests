@@ -58,6 +58,7 @@ final class JsonReporter
                 'id' => $case->id,
                 'status' => $case->status->value,
                 'message' => $case->message,
+                'location' => $case->location,
                 'assertions' => $case->assertions,
                 'durationMs' => $case->durationMs,
                 'acquisitionMs' => $case->acquisitionMs,

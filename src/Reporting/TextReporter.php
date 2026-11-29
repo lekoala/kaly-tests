@@ -39,6 +39,10 @@ final class TextReporter
                     $lines[] = '        ' . $messageLine;
                 }
             }
+
+            if ($case->location !== null) {
+                $lines[] = '        at ' . $case->location;
+            }
         }
 
         $lines[] = '';

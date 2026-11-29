@@ -7,6 +7,7 @@ namespace Kaly\Tests\Smoke;
 use RuntimeException;
 
 use function array_pop;
+use function Kaly\Tests\skip;
 
 final class Tracked
 {
@@ -210,6 +211,14 @@ final class BrokenWorkerOnCleanup
     public function __construct(public readonly WorkerCleanupFailing $worker)
     {
         throw new RuntimeException('broken worker factory failed');
+    }
+}
+
+final class SkippingResource
+{
+    public function __construct()
+    {
+        skip('the environment does not support this resource');
     }
 }
 

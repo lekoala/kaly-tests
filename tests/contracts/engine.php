@@ -30,6 +30,7 @@ use Kaly\Tests\Smoke\Defaulted;
 use Kaly\Tests\Smoke\Dependent;
 use Kaly\Tests\Smoke\FailingResource;
 use Kaly\Tests\Smoke\PerCaseResource;
+use Kaly\Tests\Smoke\SkippingResource;
 use Kaly\Tests\Smoke\SmokeState;
 use Kaly\Tests\Smoke\Tracked;
 use Kaly\Tests\Smoke\WorkerCleanupFailing;
@@ -392,6 +393,25 @@ checkSame(0, count($namedPlanning->errors), 'Named datasets plan without error.'
 checkSame('test.test.php::named::low', $namedPlanning->plans[0]->cases[0]->id, 'Named dataset keeps a stable case id.');
 checkSame('test.test.php::named::high', $namedPlanning->plans[0]->cases[1]->id, 'Named dataset keeps the second case id.');
 
+$iterableDirectory = fixture(<<<'PHP'
+function rates(): iterable
+{
+    yield 'low' => [1, 1];
+    yield [2, 2];
+}
+
+return [
+    \Kaly\Tests\test('iterable dataset', function (int $rate, int $expected): void {
+        \Kaly\Tests\expect($rate)->toBe($expected);
+    })->withDataset(rates()),
+];
+PHP);
+$iterableTests = (new Discovery())->discover([$iterableDirectory], $iterableDirectory);
+$iterablePlanning = (new Planner($resourceSet))->planAll($iterableTests);
+checkSame(0, count($iterablePlanning->errors), 'An iterable dataset plans without error.');
+checkSame('test.test.php::iterable dataset::low', $iterablePlanning->plans[0]->cases[0]->id, 'A string key names an iterable case.');
+checkSame('test.test.php::iterable dataset::#2', $iterablePlanning->plans[0]->cases[1]->id, 'An anonymous iterable case is numbered by its position.');
+
 $duplicateDirectory = fixture(<<<'PHP'
 return [
     \Kaly\Tests\test('price', function (int $value): void {
@@ -462,6 +482,149 @@ check(!$result->isSuccessful(false), 'A suite with failures is not successful.')
 checkSame(TestStatus::Risky, $riskyResult->results[0]->status, 'A lone risky test is risky.');
 check(!$riskyResult->isSuccessful(false), 'Risky is a failure by default.');
 check($riskyResult->isSuccessful(true), 'Risky can be accepted explicitly.');
+
+// ---------------------------------------------------------------------------
+// Assertion surface
+// ---------------------------------------------------------------------------
+
+$surfaceCode = <<<'PHP'
+return [
+    \Kaly\Tests\test('extended surface', function (): void {
+        \Kaly\Tests\expect('abcd')->notToContain('z');
+        \Kaly\Tests\expect(['a' => 1])->notToHaveKey('b');
+        \Kaly\Tests\expect(2)->notToBe(1);
+        \Kaly\Tests\expect(2)->notToEqual('3');
+        \Kaly\Tests\expect('x')->notToBeNull();
+        \Kaly\Tests\expect(2)->toBeGreaterThan(1);
+        \Kaly\Tests\expect(2)->toBeGreaterThanOrEqual(2);
+        \Kaly\Tests\expect(2)->toBeLessThan(3);
+        \Kaly\Tests\expect(2)->toBeLessThanOrEqual(2);
+        \Kaly\Tests\expect('x')->toBeString();
+        \Kaly\Tests\expect(1)->toBeInt();
+        \Kaly\Tests\expect(1.5)->toBeFloat();
+        \Kaly\Tests\expect([])->toBeArray();
+        \Kaly\Tests\expect(true)->toBeBool();
+        \Kaly\Tests\expect([])->toBeEmpty();
+        \Kaly\Tests\expect([1])->notToBeEmpty();
+        \Kaly\Tests\expect('abcd')->toStartWith('ab');
+        \Kaly\Tests\expect('abcd')->toEndWith('cd');
+        \Kaly\Tests\expect(__FILE__)->toBeFile();
+        \Kaly\Tests\expect(__DIR__)->toBeDirectory();
+    }),
+    \Kaly\Tests\test('negation on an unsupported type', function (): void {
+        \Kaly\Tests\expect(123)->notToContain('x');
+    }),
+    \Kaly\Tests\test('file check on a non-string', function (): void {
+        \Kaly\Tests\expect(123)->toBeFile();
+    }),
+    \Kaly\Tests\test('context', function (): void {
+        \Kaly\Tests\expect(['a'], 'the imported worksheet')->toHaveCount(2);
+    }),
+    \Kaly\Tests\test('location', function (): void {
+        \Kaly\Tests\expect(1)->toBe(2);
+    }),
+    \Kaly\Tests\test('message match', function (): void {
+        \Kaly\Tests\expect(static function (): void {
+            throw new RuntimeException('Cannot write a non-finite numeric value');
+        })->toThrow(RuntimeException::class, messageContains: 'non-finite');
+    }),
+    \Kaly\Tests\test('message mismatch', function (): void {
+        \Kaly\Tests\expect(static function (): void {
+            throw new RuntimeException('something else');
+        })->toThrow(RuntimeException::class, messageContains: 'non-finite');
+    }),
+    \Kaly\Tests\test('skip inside toThrow', function (): void {
+        \Kaly\Tests\expect(static function (): void {
+            \Kaly\Tests\skip('not supported');
+        })->toThrow(Throwable::class);
+    }),
+    \Kaly\Tests\test('assertion inside toThrow', function (): void {
+        \Kaly\Tests\expect(static function (): void {
+            \Kaly\Tests\expect(1)->toBe(2);
+        })->toThrow(Throwable::class);
+    }),
+];
+PHP;
+
+[, $surfaceResult] = runCode($surfaceCode, ResourceDefinitions::create());
+$surface = [];
+foreach ($surfaceResult->results as $case) {
+    $surface[$case->id] = $case;
+}
+
+checkSame(TestStatus::Passed, $surface['test.test.php::extended surface']->status, 'Every extended assertion passes.');
+checkSame(20, $surface['test.test.php::extended surface']->assertions, 'Every extended assertion is counted.');
+checkSame(TestStatus::Failed, $surface['test.test.php::negation on an unsupported type']->status, 'A negated assertion on an unsupported type fails.');
+checkContains(
+    'toContain() expects a string or an array',
+    $surface['test.test.php::negation on an unsupported type']->message,
+    'The negation keeps the positive type contract.',
+);
+checkSame(TestStatus::Failed, $surface['test.test.php::file check on a non-string']->status, 'A file check on a non-string fails.');
+checkSame(TestStatus::Failed, $surface['test.test.php::context']->status, 'A failing assertion with a context fails.');
+checkContains(
+    'the imported worksheet: ',
+    $surface['test.test.php::context']->message,
+    'The context prefixes the message.',
+);
+check(($surface['test.test.php::location']->location ?? '') !== '', 'A failure carries a location.');
+check(
+    preg_match('#test\.test\.php:\d+$#', (string) $surface['test.test.php::location']->location) === 1,
+    'The location is file and line.',
+);
+checkSame(TestStatus::Passed, $surface['test.test.php::message match']->status, 'toThrow matches the message.');
+checkSame(TestStatus::Failed, $surface['test.test.php::message mismatch']->status, 'toThrow rejects a different message.');
+checkContains(
+    'message to contain',
+    $surface['test.test.php::message mismatch']->message,
+    'The message mismatch is explicit.',
+);
+checkSame(TestStatus::Skipped, $surface['test.test.php::skip inside toThrow']->status, 'A skip traverses toThrow.');
+checkSame(TestStatus::Failed, $surface['test.test.php::assertion inside toThrow']->status, 'An assertion failure traverses toThrow.');
+checkContains('Expected 2', $surface['test.test.php::assertion inside toThrow']->message, 'The inner assertion keeps its message.');
+
+$surfaceText = (new TextReporter())->report($surfaceResult, true);
+checkContains('        at ', $surfaceText, 'The text report prints the location.');
+
+// ---------------------------------------------------------------------------
+// Dynamic skip
+// ---------------------------------------------------------------------------
+
+$dynamicSkipCode = <<<'PHP'
+return [
+    \Kaly\Tests\test('body skip', function (): void {
+        \Kaly\Tests\skip('requires row-level locking');
+    }),
+    \Kaly\Tests\test('acquisition skip', function (\Kaly\Tests\Smoke\SkippingResource $resource): void {
+        \Kaly\Tests\expect(true)->toBeTrue();
+    }),
+    \Kaly\Tests\test('skip then cleanup failure', function (\Kaly\Tests\Smoke\CleanupFailing $resource): void {
+        \Kaly\Tests\skip('done here');
+    }),
+    \Kaly\Tests\test('skip without reason', function (): void {
+        \Kaly\Tests\skip('   ');
+    }),
+];
+PHP;
+
+$skipResources = resources()
+    ->factory(SkippingResource::class, static fn (): SkippingResource => new SkippingResource());
+[, $skipResult] = runCode($dynamicSkipCode, $skipResources);
+$skipCases = [];
+foreach ($skipResult->results as $case) {
+    $skipCases[$case->id] = $case;
+}
+
+checkSame(TestStatus::Skipped, $skipCases['test.test.php::body skip']->status, 'A dynamic skip is skipped.');
+checkSame('requires row-level locking', $skipCases['test.test.php::body skip']->message, 'A dynamic skip keeps its reason.');
+checkSame(TestStatus::Error, $skipCases['test.test.php::acquisition skip']->status, 'A skip during acquisition is an error.');
+checkContains(
+    'not allowed during resource acquisition',
+    $skipCases['test.test.php::acquisition skip']->message,
+    'The acquisition skip exclusion is explicit.',
+);
+checkSame(TestStatus::Error, $skipCases['test.test.php::skip then cleanup failure']->status, 'A cleanup failure wins over a skip.');
+checkSame(TestStatus::Error, $skipCases['test.test.php::skip without reason']->status, 'A skip without a reason is an error.');
 
 // ---------------------------------------------------------------------------
 // Resource lifecycle

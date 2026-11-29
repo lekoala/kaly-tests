@@ -91,6 +91,7 @@ final class Runner
         $invocation = new Invocation($this->resources, $case, $worker, $this->injector);
         $status = TestStatus::Passed;
         $message = '';
+        $location = null;
         $assertions = 0;
         $resources = [];
         $acquisitionMs = 0.0;
@@ -119,18 +120,28 @@ final class Runner
 
             try {
                 $invocation->invoke($plan->definition->callback(), $arguments);
+            } catch (SkipSignal $signal) {
+                // A dynamic skip is only meaningful from the scenario body;
+                // an unavailable resource stays an error, see the outer catch.
+                $status = TestStatus::Skipped;
+                $message = $signal->getMessage();
             } finally {
                 $testMs = (hrtime(true) - $testStartedAt) / 1_000_000;
                 $assertions = Assertions::count();
             }
 
-            if ($assertions === 0) {
+            if ($status === TestStatus::Passed && $assertions === 0) {
                 $status = TestStatus::Risky;
                 $message = 'No assertion was executed.';
             }
         } catch (AssertionFailure $exception) {
             $status = TestStatus::Failed;
             $message = $exception->getMessage();
+            $location = $exception->location();
+        } catch (SkipSignal $signal) {
+            // Reached only from acquisition: a factory must not skip a suite.
+            $status = TestStatus::Error;
+            $message = 'skip() is not allowed during resource acquisition: ' . $signal->getMessage();
         } catch (Throwable $exception) {
             $status = TestStatus::Error;
             $message = sprintf('%s: %s', $exception::class, $exception->getMessage());
@@ -142,7 +153,9 @@ final class Runner
             $cleanupMs = (hrtime(true) - $cleanupStartedAt) / 1_000_000;
 
             foreach ($cleanupErrors as $error) {
-                if ($status === TestStatus::Passed || $status === TestStatus::Risky) {
+                // A cleanup failure always wins, including over a skip: it can
+                // mean the isolation of the following cases is compromised.
+                if ($status !== TestStatus::Failed && $status !== TestStatus::Error) {
                     $status = TestStatus::Error;
                 }
 
@@ -160,6 +173,7 @@ final class Runner
             $testMs,
             $cleanupMs,
             $resources,
+            $location,
         );
     }
 }

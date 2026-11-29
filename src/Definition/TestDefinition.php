@@ -7,6 +7,10 @@ namespace Kaly\Tests\Definition;
 use Closure;
 use InvalidArgumentException;
 
+use function get_debug_type;
+use function is_array;
+use function is_string;
+use function sprintf;
 use function trim;
 
 /**
@@ -53,6 +57,26 @@ final class TestDefinition
         }
 
         $this->cases[] = ['name' => $name, 'arguments' => $arguments];
+
+        return $this;
+    }
+
+    /**
+     * Add dataset cases from any iterable. A string key names the case, an
+     * integer key leaves it anonymous. The iterable is consumed at definition
+     * time, before planning, so it must be data and not a fixture.
+     *
+     * @param iterable<array<int|string, mixed>> $cases
+     */
+    public function withDataset(iterable $cases): self
+    {
+        foreach ($cases as $key => $arguments) {
+            if (is_string($key)) {
+                $this->withNamed($key, $arguments);
+            } else {
+                $this->cases[] = ['name' => null, 'arguments' => $arguments];
+            }
+        }
 
         return $this;
     }

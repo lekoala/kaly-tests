@@ -64,6 +64,9 @@ callback receives the released instance as its only argument. It cannot declare
 additional dependencies; resolve any auxiliary cleanup through the resource
 itself. `tag()` enables the `--without=TAG` and `--requires=TAG` CLI filters.
 
+A factory must not skip. `skip()` is only interpreted in the test body, so an
+environment that is unavailable is an error rather than a skipped suite.
+
 Tags propagate through the resource dependency graph. A test that requires a
 resource which itself depends on a tagged resource inherits that tag.
 

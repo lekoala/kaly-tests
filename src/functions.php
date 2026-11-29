@@ -7,13 +7,32 @@ namespace Kaly\Tests;
 use Closure;
 use Kaly\Tests\Assertion\Expectation;
 use Kaly\Tests\Definition\TestDefinition;
+use Kaly\Tests\Execution\SkipSignal;
 
 function test(string $name, Closure $callback): TestDefinition
 {
     return new TestDefinition($name, $callback);
 }
 
-function expect(mixed $actual): Expectation
+/**
+ * Start an assertion chain.
+ *
+ * The optional context is prefixed to every failure message of the chain, so a
+ * value can be named once instead of repeated in each assertion.
+ */
+function expect(mixed $actual, string $context = ''): Expectation
 {
-    return new Expectation($actual);
+    return new Expectation($actual, $context);
+}
+
+/**
+ * Skip the current case at execution time and run its cleanup as usual.
+ *
+ * Use it when the decision depends on an acquired resource, such as a store
+ * that does not support row-level locking. A skip that is known before
+ * acquisition belongs to `TestDefinition::skip()`.
+ */
+function skip(string $reason): never
+{
+    throw new SkipSignal($reason);
 }
