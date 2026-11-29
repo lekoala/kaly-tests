@@ -13,7 +13,6 @@ use Kaly\Tests\Resource\ResourceContainer;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Throwable;
 
-use function array_fill_keys;
 use function hrtime;
 use function max;
 use function sprintf;
@@ -55,6 +54,10 @@ final class Runner
         } finally {
             $workerResources = $worker->acquiredIds();
 
+            foreach ($worker->takeInvalidationErrors() as $message) {
+                $runtimeErrors[] = ['id' => '<worker>', 'message' => $message];
+            }
+
             try {
                 $worker->release();
             } catch (Throwable $exception) {
@@ -85,42 +88,42 @@ final class Runner
         }
 
         $startedAt = hrtime(true);
-        Assertions::reset();
-
-        $container = new ResourceContainer(
-            $this->resources,
-            array_fill_keys($case->resourceIds, true),
-            $worker,
-        );
+        $invocation = new Invocation($this->resources, $case, $worker, $this->injector);
         $status = TestStatus::Passed;
         $message = '';
+        $assertions = 0;
         $acquisitionMs = 0.0;
         $testMs = 0.0;
         $cleanupMs = 0.0;
 
+        Assertions::reset();
+
         try {
-            $arguments = [];
             $acquisitionStartedAt = hrtime(true);
 
             try {
-                foreach ($case->arguments as $argument) {
-                    $arguments[] = $argument->isResource
-                        ? $container->get((string) $argument->value)
-                        : $argument->value;
-                }
+                $arguments = $invocation->arguments();
+            } catch (Throwable $exception) {
+                Assertions::reset();
+                throw $exception;
             } finally {
                 $acquisitionMs = (hrtime(true) - $acquisitionStartedAt) / 1_000_000;
             }
 
+            // Resource factories may assert for their own checks; only
+            // assertions made by the test body define a risky test.
+            Assertions::reset();
+
             $testStartedAt = hrtime(true);
 
             try {
-                $this->injector->invoke($plan->definition->callback(), ...$arguments);
+                $invocation->invoke($plan->definition->callback(), $arguments);
             } finally {
                 $testMs = (hrtime(true) - $testStartedAt) / 1_000_000;
+                $assertions = Assertions::count();
             }
 
-            if (Assertions::count() === 0) {
+            if ($assertions === 0) {
                 $status = TestStatus::Risky;
                 $message = 'No assertion was executed.';
             }
@@ -132,31 +135,28 @@ final class Runner
             $message = sprintf('%s: %s', $exception::class, $exception->getMessage());
         } finally {
             $cleanupStartedAt = hrtime(true);
+            $cleanupErrors = $invocation->cleanup();
+            $cleanupMs = (hrtime(true) - $cleanupStartedAt) / 1_000_000;
 
-            try {
-                $container->release();
-            } catch (Throwable $exception) {
+            foreach ($cleanupErrors as $error) {
                 if ($status === TestStatus::Passed || $status === TestStatus::Risky) {
                     $status = TestStatus::Error;
                 }
 
-                $message = trim($message . "\nCleanup failed: " . $exception->getMessage());
-                $worker->invalidateAfterCleanupFailure($exception);
+                $message = trim($message . "\n" . $error);
             }
-
-            $cleanupMs = (hrtime(true) - $cleanupStartedAt) / 1_000_000;
         }
 
         return new TestResult(
             $case->id,
             $status,
             $message,
-            Assertions::count(),
+            $assertions,
             max(0.0, (hrtime(true) - $startedAt) / 1_000_000),
             $acquisitionMs,
             $testMs,
             $cleanupMs,
-            $container->acquiredIds(),
+            $invocation->acquiredIds(),
         );
     }
 }

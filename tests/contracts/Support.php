@@ -193,6 +193,22 @@ final class Defaulted
     public function release(): void {}
 }
 
+final class AssertingResource
+{
+    public function __construct()
+    {
+        \Kaly\Tests\expect(1)->toBe(1);
+    }
+}
+
+final class BrokenWorkerOnCleanup
+{
+    public function __construct(public readonly WorkerCleanupFailing $worker)
+    {
+        throw new RuntimeException('broken worker factory failed');
+    }
+}
+
 final class SmokeState
 {
     public static int $checks = 0;

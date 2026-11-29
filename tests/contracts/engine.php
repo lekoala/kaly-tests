@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+namespace Kaly\Tests\Contracts\Engine;
+
+use RuntimeException;
 use Kaly\Tests\Definition\Discovery;
 use Kaly\Tests\Definition\DiscoveryError;
 use Kaly\Tests\Execution\RunResult;
@@ -11,9 +14,12 @@ use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Planning\PlanningResult;
 use Kaly\Tests\Reporting\JsonReporter;
 use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\ResourceException;
 use Kaly\Tests\Resource\Scope;
 use Kaly\Tests\Runtime;
+use Kaly\Tests\Smoke\AssertingResource;
 use Kaly\Tests\Smoke\BrokenWorker;
+use Kaly\Tests\Smoke\BrokenWorkerOnCleanup;
 use Kaly\Tests\Smoke\CleanupFailing;
 use Kaly\Tests\Smoke\CycleA;
 use Kaly\Tests\Smoke\CycleB;
@@ -182,6 +188,12 @@ function workerResources(): ResourceDefinitions
             WorkerCleanupFailing::class,
             static fn (): WorkerCleanupFailing => new WorkerCleanupFailing(),
             static fn (WorkerCleanupFailing $resource) => $resource->release(),
+            Scope::Worker,
+        )
+        ->factory(
+            BrokenWorkerOnCleanup::class,
+            static fn (WorkerCleanupFailing $worker): BrokenWorkerOnCleanup => new BrokenWorkerOnCleanup($worker),
+            null,
             Scope::Worker,
         )
         ->factory(
@@ -467,6 +479,15 @@ checkSame(1, Tracked::$released, 'Resources already acquired are released after 
 checkSame(TestStatus::Error, $cleanupResult->results[0]->status, 'A cleanup failure turns a passing test into an error.');
 check(str_contains($cleanupResult->results[0]->message, 'cleanup failed'), 'The cleanup failure is reported.');
 
+$assertingResources = ResourceDefinitions::create()
+    ->factory(AssertingResource::class, static fn (): AssertingResource => new AssertingResource());
+[, $factoryAssertion] = runCode(
+    'return [\Kaly\Tests\test("empty", function (\Kaly\Tests\Smoke\AssertingResource $resource): void {})];',
+    $assertingResources,
+);
+checkSame(TestStatus::Risky, $factoryAssertion->results[0]->status, 'A factory assertion does not make an empty test pass.');
+checkSame(0, $factoryAssertion->results[0]->assertions, 'Only assertions from the test body are counted.');
+
 Tracked::reset();
 [, $isolationResult] = runCode(<<<'PHP'
 return [
@@ -567,6 +588,14 @@ checkSame(TestStatus::Error, $brokenWorker->results[1]->status, 'A later case re
 check(str_contains($brokenWorker->results[1]->message, 'invalidated'), 'The later case reports the invalidation.');
 checkSame(0, PerCaseResource::$constructed, 'The later case never builds a test resource on an invalidated scope.');
 
+[, $brokenWorkerCleanup] = runCode(
+    'return [\Kaly\Tests\test("broken cleanup", function (\Kaly\Tests\Smoke\BrokenWorkerOnCleanup $worker): void {})];',
+    workerResources(),
+);
+checkSame(TestStatus::Error, $brokenWorkerCleanup->results[0]->status, 'A failed worker acquisition with failing cleanup is an error.');
+check(str_contains($brokenWorkerCleanup->results[0]->message, 'broken worker factory failed'), 'The acquisition error stays primary.');
+check(str_contains($brokenWorkerCleanup->results[0]->message, 'worker cleanup failed'), 'The partial worker cleanup failure is not omitted.');
+
 WorkerResource::reset();
 [, $workerSkipped] = runCode(
     'return [\Kaly\Tests\test("skipped", function (\Kaly\Tests\Smoke\WorkerResource $worker): void {})->skip("later")];',
@@ -645,6 +674,20 @@ try {
 checkSame(3, WorkerResource::$released, 'Runtime releases the worker scope when the callable throws.');
 checkSame(3, PerCaseResource::$released, 'Runtime releases the test resource when the callable throws.');
 
+$cleanupRuntime = new Runtime(workerResources());
+
+try {
+    $cleanupRuntime->invoke(static function (WorkerCleanupFailing $worker, CleanupFailing $cleanup): void {
+        throw new RuntimeException('runtime primary boom');
+    });
+    check(false, 'Runtime should report a failed invocation with cleanup errors.');
+} catch (ResourceException $exception) {
+    check(str_contains($exception->getMessage(), 'runtime primary boom'), 'The primary error leads the aggregated message.');
+    check(str_contains($exception->getMessage(), 'Test cleanup failed'), 'The test cleanup failure is reported.');
+    check(str_contains($exception->getMessage(), 'Worker cleanup failed'), 'The worker cleanup failure is reported.');
+    checkSame('runtime primary boom', $exception->getPrevious()?->getMessage(), 'The primary error remains the previous exception.');
+}
+
 // ---------------------------------------------------------------------------
 // CLI integration
 // ---------------------------------------------------------------------------
@@ -689,6 +732,14 @@ $missingBootstrap = cli([
 ]);
 checkSame(2, $missingBootstrap['exit'], 'CLI refuses a missing bootstrap file.');
 check(str_contains($missingBootstrap['stderr'], 'bootstrap file not found'), 'The missing bootstrap is reported.');
+
+$failingBootstrap = sys_get_temp_dir() . '/kaly-bootstrap-throws-' . bin2hex(random_bytes(6)) . '.php';
+file_put_contents($failingBootstrap, '<?php throw new RuntimeException("bootstrap boom");');
+$failedBootstrap = cli(['--bootstrap=' . $failingBootstrap, '--help']);
+checkSame(2, $failedBootstrap['exit'], 'CLI maps a bootstrap failure to exit 2.');
+check(str_contains($failedBootstrap['stderr'], 'bootstrap failed'), 'The bootstrap failure is reported.');
+check(str_contains($failedBootstrap['stderr'], 'bootstrap boom'), 'The bootstrap failure message is preserved.');
+unlink($failingBootstrap);
 
 $jsonPath = sys_get_temp_dir() . '/kaly-tests-smoke-report-' . bin2hex(random_bytes(6)) . '.json';
 $jsonRun = cli(['--tests=examples/resources', '--json=' . $jsonPath]);

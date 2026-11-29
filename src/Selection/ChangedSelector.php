@@ -89,6 +89,13 @@ final class ChangedSelector
             $isTestFile = str_ends_with($path, '.test.php');
             $oldIsTestFile = $oldPath !== null && str_ends_with($oldPath, '.test.php');
 
+            // The failure history and other local state live in .kaly-tests/.
+            // An untracked cache file must not turn the next --changed run into
+            // a full run.
+            if ($this->isLocalState($path) && ($oldPath === null || $this->isLocalState($oldPath))) {
+                continue;
+            }
+
             if ($this->isDocumentation($path) && ($oldPath === null || $this->isDocumentation($oldPath))) {
                 continue;
             }
@@ -105,8 +112,12 @@ final class ChangedSelector
                 continue;
             }
 
-            if ($this->isUnderTestDirectory($path, $testDirectories)) {
-                $markFull('test support file changed: ' . $path);
+            // A support file moved out of the test directory is a deletion of
+            // that support file: check the old path too.
+            if ($this->isUnderTestDirectory($path, $testDirectories)
+                || ($oldPath !== null && $this->isUnderTestDirectory($oldPath, $testDirectories))
+            ) {
+                $markFull('test support file changed: ' . $change->describe());
                 continue;
             }
 
@@ -350,6 +361,11 @@ final class ChangedSelector
     private function isDocumentation(string $path): bool
     {
         return str_ends_with($path, '.md') || str_starts_with($path, 'docs/');
+    }
+
+    private function isLocalState(string $path): bool
+    {
+        return $path === '.kaly-tests' || str_starts_with($path, '.kaly-tests/');
     }
 
     /** @param list<array{source: string, target: string}> $maps */

@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+namespace Kaly\Tests\Contracts\Selection;
+
+use RuntimeException;
 use Kaly\Tests\Selection\ChangedSelector;
 use Kaly\Tests\Selection\GitChanges;
 use Kaly\Tests\Selection\Selection;
@@ -371,6 +374,22 @@ check($selection->fullRun, 'A test support file forces a full run.');
 checkContains('test support file changed', implode(' ', $selection->fullReasons), 'The support-file reason is explicit.');
 
 [$root, $config] = repository();
+mkdir($root . '/docs');
+git($root, ['mv', 'tests/support.php', 'docs/support.php']);
+$selection = select($root, $config);
+check($selection->fullRun, 'A support file renamed out of the test directory forces a full run.');
+checkContains('test support file changed', implode(' ', $selection->fullReasons), 'The moved support file is reported.');
+
+[$root, $config] = repository(true);
+unlink($root . '/.gitignore');
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'drop gitignore']);
+put($root, '.kaly-tests/failed.json', "{\"version\":1,\"failed\":[]}\n");
+$selection = select($root, $config);
+check($selection->isEmpty(), 'An untracked history file selects no tests.');
+check(!$selection->fullRun, 'Local engine state is ignored by selection.');
+
+[$root, $config] = repository();
 put($root, 'composer.lock', "{}\n// changed\n");
 $selection = select($root, $config);
 check($selection->fullRun, 'A lock file forces a full run.');
@@ -501,17 +520,26 @@ checkSame($historyBefore, (string) file_get_contents($root . '/.kaly-tests/faile
 
 unlink($root . '/tests/Booking/Failing.test.php');
 $result = cli($root, ['--tests=tests', '--changed', '--plan']);
-checkSame(0, $result['exit'], 'A deleted test file does not break --changed.');
-check(!in_array($failedId, failedIds($root), true), 'A deleted failure is pruned from the history.');
+checkSame(0, $result['exit'], 'A deleted test file does not break --changed --plan.');
+check(in_array($failedId, failedIds($root), true), '--plan keeps a deleted failure in the history.');
+checkContains('no longer exists', $result['stdout'], 'The plan reports the missing previous failure.');
+
+$result = cli($root, ['--tests=tests', '--changed']);
+checkSame(0, $result['exit'], 'A real changed run survives a deleted test file.');
+check(!in_array($failedId, failedIds($root), true), 'A real run prunes a deleted failure.');
 checkContains('removed missing previous failure', $result['stderr'], 'The pruned failure is reported.');
 
 $root = failingRepository();
 $failedId = 'tests/Booking/Failing.test.php::booking fails';
 git($root, ['mv', 'tests/Booking/Failing.test.php', 'tests/Booking/Renamed.test.php']);
 $result = cli($root, ['--tests=tests', '--changed', '--plan']);
-checkSame(0, $result['exit'], 'A renamed test file does not break --changed.');
-check(!in_array($failedId, failedIds($root), true), 'The old id is pruned after a rename.');
+checkSame(0, $result['exit'], 'A renamed test file does not break --changed --plan.');
+check(in_array($failedId, failedIds($root), true), '--plan keeps the old id after a rename.');
 checkContains('tests/Booking/Renamed.test.php', $result['stdout'], 'The renamed test is selected.');
+
+$result = cli($root, ['--tests=tests', '--changed']);
+checkSame(1, $result['exit'], 'A real changed run executes the renamed failing test.');
+check(!in_array($failedId, failedIds($root), true), 'The old id is pruned after a real run.');
 
 $root = failingRepository();
 $failedId = 'tests/Booking/Failing.test.php::booking fails';

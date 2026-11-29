@@ -55,7 +55,13 @@ if ($bootstrap !== null) {
         exit(2);
     }
 
-    require $absolute;
+    try {
+        require $absolute;
+    } catch (Throwable $exception) {
+        fwrite(STDERR, 'kaly-tests: bootstrap failed: ' . $exception->getMessage() . "\n");
+
+        exit(2);
+    }
 }
 
 exit((new Application($root))->run($arguments));

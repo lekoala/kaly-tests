@@ -9,11 +9,14 @@ use Kaly\Di\Injector;
 use Kaly\Tests\Definition\DiscoveredTest;
 use Kaly\Tests\Definition\TestDefinition;
 use Kaly\Tests\Execution\ForbiddenContainer;
+use Kaly\Tests\Execution\Invocation;
 use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Resource\ResourceContainer;
 use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\ResourceException;
+use Throwable;
 
-use function array_fill_keys;
+use function implode;
 
 /**
  * Composes resources for a one-off callable, outside the test runner.
@@ -34,28 +37,52 @@ final class Runtime
         $case = $plan->cases[0];
 
         $worker = ResourceContainer::worker($this->resources);
-        $container = new ResourceContainer(
+        $invocation = new Invocation(
             $this->resources,
-            array_fill_keys($case->resourceIds, true),
+            $case,
             $worker,
+            new Injector(new ForbiddenContainer()),
         );
 
+        $value = null;
+        $primary = null;
+
         try {
-            $arguments = [];
-
-            foreach ($case->arguments as $argument) {
-                $arguments[] = $argument->isResource
-                    ? $container->get((string) $argument->value)
-                    : $argument->value;
-            }
-
-            return (new Injector(new ForbiddenContainer()))->invoke($callback, ...$arguments);
-        } finally {
-            try {
-                $container->release();
-            } finally {
-                $worker->release();
-            }
+            $arguments = $invocation->arguments();
+            $value = $invocation->invoke($callback, $arguments);
+        } catch (Throwable $exception) {
+            $primary = $exception;
         }
+
+        $cleanupErrors = $invocation->cleanup();
+
+        try {
+            $worker->release();
+        } catch (Throwable $exception) {
+            $cleanupErrors[] = 'Worker cleanup failed: ' . $exception->getMessage();
+        }
+
+        foreach ($worker->takeInvalidationErrors() as $error) {
+            $cleanupErrors[] = $error;
+        }
+
+        if ($primary !== null) {
+            if ($cleanupErrors === []) {
+                throw $primary;
+            }
+
+            throw new ResourceException(
+                'Invocation failed: ' . $primary::class . ': ' . $primary->getMessage()
+                . '; cleanup also failed: ' . implode('; ', $cleanupErrors),
+                0,
+                $primary,
+            );
+        }
+
+        if ($cleanupErrors !== []) {
+            throw new ResourceException('Resource cleanup failed: ' . implode('; ', $cleanupErrors));
+        }
+
+        return $value;
     }
 }

@@ -95,7 +95,9 @@ final class Application
         $selection = null;
         $history = $options['noFailedHistory'] ? null : new FailedHistory($this->historyPath($options['failedHistory']));
 
-        if ($history !== null) {
+        // --plan is a read-only view: it may read the failure history for
+        // selection, but it must not rewrite it.
+        if ($history !== null && !$options['plan']) {
             foreach ($history->pruneMissingFiles($this->root) as $id) {
                 fwrite(STDERR, 'kaly-tests: removed missing previous failure: ' . $id . "\n");
             }
@@ -135,7 +137,7 @@ final class Application
         $tests = (new Discovery())->discover($discoveryPaths, $this->root);
         $discoveryMs = (hrtime(true) - $discoveryStartedAt) / 1_000_000;
 
-        if ($history !== null) {
+        if ($history !== null && !$options['plan']) {
             $discoveredFiles = [];
             $baseIds = [];
 

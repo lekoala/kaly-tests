@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Resource;
 
+use Closure;
 use Kaly\Di\Injector;
 use Psr\Container\ContainerInterface;
 use Throwable;
@@ -43,6 +44,9 @@ final class ResourceContainer implements ContainerInterface
     private bool $invalidated = false;
 
     private string $invalidatedReason = '';
+
+    /** @var list<string> */
+    private array $invalidationErrors = [];
 
     private readonly Injector $injector;
 
@@ -174,6 +178,22 @@ final class ResourceContainer implements ContainerInterface
             . $cause->getMessage();
     }
 
+    /**
+     * Cleanup failures that happened while invalidating a worker scope.
+     *
+     * The worker is already poisoned; these messages let the runner report the
+     * secondary error instead of losing it inside the invalidation reason.
+     *
+     * @return list<string>
+     */
+    public function takeInvalidationErrors(): array
+    {
+        $errors = $this->invalidationErrors;
+        $this->invalidationErrors = [];
+
+        return $errors;
+    }
+
     public function release(): void
     {
         $errors = [];
@@ -217,6 +237,7 @@ final class ResourceContainer implements ContainerInterface
             $this->release();
         } catch (Throwable $cleanup) {
             $this->invalidatedReason .= '; worker cleanup failed: ' . $cleanup->getMessage();
+            $this->invalidationErrors[] = 'Worker cleanup failed: ' . $cleanup->getMessage();
         }
     }
 }
