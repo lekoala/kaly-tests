@@ -1,0 +1,49 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Tests\Cli\Application;
+
+$autoload = $GLOBALS['_composer_autoload_path'] ?? dirname(__DIR__, 2) . '/vendor/autoload.php';
+
+if (!is_file($autoload)) {
+    fwrite(STDERR, 'kaly-tests: Composer autoload not found at ' . $autoload . "\n");
+
+    exit(2);
+}
+
+require $autoload;
+
+$root = getcwd();
+$root = $root === false ? __DIR__ : $root;
+
+// A consuming project loads its own autoloader after the engine's one, so its
+// dependencies win (Composer prepends autoloaders). The option is stripped
+// before the CLI parses arguments.
+$bootstrap = null;
+$arguments = [];
+
+foreach ($argv as $index => $argument) {
+    if ($index > 0 && str_starts_with($argument, '--bootstrap=')) {
+        $bootstrap = substr($argument, 12);
+
+        continue;
+    }
+
+    $arguments[] = $argument;
+}
+
+if ($bootstrap !== null) {
+    $absolute = is_file($bootstrap) ? $bootstrap : $root . '/' . $bootstrap;
+
+    if (!is_file($absolute)) {
+        fwrite(STDERR, 'kaly-tests: bootstrap file not found: ' . $absolute . "\n");
+
+        exit(2);
+    }
+
+    require $absolute;
+}
+
+exit((new Application($root))->run($arguments));

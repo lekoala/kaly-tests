@@ -1,0 +1,56 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kaly\Tests\Reporting;
+
+use Kaly\Tests\Execution\RunResult;
+use Kaly\Tests\Selection\Change;
+use Kaly\Tests\Selection\Selection;
+
+use function array_map;
+
+/** @internal */
+final class JsonReporter
+{
+    /** @param array<string, float> $phases */
+    public function document(RunResult $result, array $phases, ?Selection $selection = null): array
+    {
+        $totals = $result->counts();
+        $totals['assertions'] = $result->assertions();
+        $totals['timeMs'] = $result->durationMs;
+
+        return [
+            'schemaVersion' => 1,
+            'totals' => $totals,
+            'phases' => $phases,
+            'planningErrors' => $result->planningErrors,
+            'runtimeErrors' => $result->runtimeErrors,
+            'workerResources' => $result->workerResources,
+            'selection' => $selection === null ? null : [
+                'fullRun' => $selection->fullRun,
+                'changed' => array_map(static fn (Change $change): array => [
+                    'status' => $change->status,
+                    'path' => $change->path,
+                    'oldPath' => $change->oldPath,
+                ], $selection->changes),
+                'files' => $selection->files,
+                'reasons' => $selection->reasons,
+                'fullReasons' => $selection->fullReasons,
+                'warnings' => $selection->warnings,
+                'unclassified' => $selection->unclassified,
+            ],
+            'tests' => array_map(static fn ($case): array => [
+                'id' => $case->id,
+                'status' => $case->status->value,
+                'message' => $case->message,
+                'assertions' => $case->assertions,
+                'durationMs' => $case->durationMs,
+                'acquisitionMs' => $case->acquisitionMs,
+                'testMs' => $case->testMs,
+                'cleanupMs' => $case->cleanupMs,
+                'resources' => $case->resources,
+            ], $result->results),
+        ];
+    }
+}

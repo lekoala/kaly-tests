@@ -1,0 +1,260 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kaly\Tests\Selection;
+
+use function array_merge;
+use function count;
+use function dirname;
+use function explode;
+use function fclose;
+use function file_get_contents;
+use function implode;
+use function is_dir;
+use function is_file;
+use function is_resource;
+use function proc_close;
+use function proc_open;
+use function realpath;
+use function rtrim;
+use function sprintf;
+use function str_contains;
+use function str_replace;
+use function str_starts_with;
+use function stream_get_contents;
+use function strlen;
+use function substr;
+use function sys_get_temp_dir;
+use function tempnam;
+use function trim;
+use function unlink;
+use function usort;
+
+/**
+ * Reads workspace changes from Git.
+ *
+ * `--changed` uses the porcelain status, which covers staged, unstaged and
+ * untracked files. `--changed=REF` adds committed changes since the merge base
+ * of REF and HEAD. Renames and copies are parsed from the NUL-separated
+ * porcelain output; paths outside the project prefix are ignored.
+ *
+ * @internal
+ */
+final class GitChanges
+{
+    /** @return list<Change> */
+    public function read(string $root, ?string $ref = null): array
+    {
+        $prefix = $this->repositoryPrefix($root);
+        $changes = [];
+
+        if ($ref !== null) {
+            if (trim($ref) === '') {
+                throw new SelectionError('--changed requires a non-empty Git reference.');
+            }
+
+            $diff = $this->git(
+                ['diff', '--name-status', '-z', '--no-renames', trim($ref) . '...HEAD'],
+                $root,
+            );
+            $changes = array_merge($changes, $this->parseNameStatus($diff, $prefix));
+        }
+
+        $status = $this->git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], $root);
+        $changes = array_merge($changes, $this->parseStatus($status, $prefix));
+
+        return $this->deduplicate($changes);
+    }
+
+    /**
+     * Finds the repository root without spawning Git.
+     *
+     * The project root may be a subdirectory of the repository. Git returns
+     * porcelain paths relative to the repository root, so the prefix is
+     * stripped before selection.
+     */
+    private function repositoryPrefix(string $root): string
+    {
+        $root = rtrim(str_replace('\\', '/', realpath($root) ?: $root), '/');
+        $current = $root;
+
+        while (true) {
+            if (is_dir($current . '/.git') || is_file($current . '/.git')) {
+                break;
+            }
+
+            $parent = dirname($current);
+
+            if ($parent === $current) {
+                throw new SelectionError('Not a Git repository: ' . $root);
+            }
+
+            $current = $parent;
+        }
+
+        if ($current === $root) {
+            return '';
+        }
+
+        return substr($root, strlen($current) + 1) . '/';
+    }
+
+    /** @return list<Change> */
+    private function parseNameStatus(string $output, string $prefix): array
+    {
+        $tokens = explode("\0", $output);
+        $changes = [];
+        $count = count($tokens);
+
+        for ($index = 0; $index < $count; $index++) {
+            $status = $tokens[$index];
+
+            if ($status === '') {
+                continue;
+            }
+
+            $path = $tokens[++$index] ?? '';
+
+            if ($path === '') {
+                continue;
+            }
+
+            $path = $this->stripPrefix($path, $prefix);
+
+            if ($path === null) {
+                continue;
+            }
+
+            $kind = match (true) {
+                str_starts_with($status, 'D') => Change::DELETED,
+                str_starts_with($status, 'A') => Change::ADDED,
+                default => Change::MODIFIED,
+            };
+
+            $changes[] = new Change($path, $kind);
+        }
+
+        return $changes;
+    }
+
+    /** @return list<Change> */
+    private function parseStatus(string $output, string $prefix): array
+    {
+        $records = explode("\0", $output);
+        $changes = [];
+        $count = count($records);
+
+        for ($index = 0; $index < $count; $index++) {
+            $record = $records[$index];
+
+            if ($record === '') {
+                continue;
+            }
+
+            $xy = substr($record, 0, 2);
+            $path = substr($record, 3);
+            $oldPath = null;
+
+            if (str_contains($xy, 'R')) {
+                $oldPath = $this->stripPrefix($records[++$index] ?? '', $prefix);
+                $status = Change::RENAMED;
+            } elseif (str_contains($xy, 'C')) {
+                $index++;
+                $status = Change::ADDED;
+            } elseif ($xy === '??') {
+                $status = Change::ADDED;
+            } elseif (str_contains($xy, 'D')) {
+                $status = Change::DELETED;
+            } elseif (str_contains($xy, 'A')) {
+                $status = Change::ADDED;
+            } else {
+                $status = Change::MODIFIED;
+            }
+
+            $path = $this->stripPrefix($path, $prefix);
+
+            if ($path === null) {
+                continue;
+            }
+
+            $changes[] = new Change($path, $status, $oldPath);
+        }
+
+        return $changes;
+    }
+
+    private function stripPrefix(string $path, string $prefix): ?string
+    {
+        $path = str_replace('\\', '/', $path);
+
+        if ($prefix === '') {
+            return $path;
+        }
+
+        if (!str_starts_with($path, $prefix)) {
+            return null;
+        }
+
+        return substr($path, strlen($prefix));
+    }
+
+    /** @param list<Change> $changes @return list<Change> */
+    private function deduplicate(array $changes): array
+    {
+        $seen = [];
+        $unique = [];
+
+        foreach ($changes as $change) {
+            $key = $change->status . '|' . $change->path . '|' . ($change->oldPath ?? '');
+
+            if (isset($seen[$key])) {
+                continue;
+            }
+
+            $seen[$key] = true;
+            $unique[] = $change;
+        }
+
+        usort($unique, static function (Change $a, Change $b): int {
+            return [$a->path, $a->status] <=> [$b->path, $b->status];
+        });
+
+        return $unique;
+    }
+
+    /** @param list<string> $arguments */
+    private function git(array $arguments, string $root): string
+    {
+        $command = array_merge(['git', '-C', rtrim($root, '/\\')], $arguments);
+        $errorFile = tempnam(sys_get_temp_dir(), 'kaly-git-');
+        $process = proc_open(
+            $command,
+            [1 => ['pipe', 'w'], 2 => ['file', $errorFile, 'w']],
+            $pipes,
+        );
+
+        if (!is_resource($process)) {
+            unlink($errorFile);
+
+            throw new SelectionError('Cannot start Git. Is Git installed and on PATH?');
+        }
+
+        $stdout = stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        $exitCode = proc_close($process);
+        $stderr = (string) file_get_contents($errorFile);
+        unlink($errorFile);
+
+        if ($exitCode !== 0) {
+            throw new SelectionError(sprintf(
+                'Git command failed (exit %d): %s%s',
+                $exitCode,
+                implode(' ', $command),
+                trim($stderr) === '' ? '' : "\n" . trim($stderr),
+            ));
+        }
+
+        return (string) $stdout;
+    }
+}

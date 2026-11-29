@@ -1,0 +1,61 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kaly\Tests\Reporting;
+
+use Kaly\Tests\Execution\RunResult;
+
+use function array_map;
+use function explode;
+use function implode;
+use function sprintf;
+use function strtoupper;
+
+/** @internal */
+final class TextReporter
+{
+    public function report(RunResult $result, bool $allowRisky): string
+    {
+        $lines = [];
+
+        foreach ($result->planningErrors as $error) {
+            $lines[] = sprintf('PLAN    %s: %s', $error['id'], $error['message']);
+        }
+
+        foreach ($result->runtimeErrors as $error) {
+            $lines[] = sprintf('RUNTIME %s: %s', $error['id'], $error['message']);
+        }
+
+        foreach ($result->results as $case) {
+            $lines[] = sprintf('%-7s %s', strtoupper($case->status->value), $case->id);
+
+            if ($case->message !== '') {
+                foreach (explode("\n", $case->message) as $messageLine) {
+                    $lines[] = '        ' . $messageLine;
+                }
+            }
+        }
+
+        $lines[] = '';
+        $lines[] = $result->summaryLine($allowRisky);
+
+        return implode("\n", $lines) . "\n";
+    }
+
+    /** @param array<string, float> $phases */
+    public function phasesLine(array $phases): string
+    {
+        return sprintf(
+            'Phases: selection %.1f ms, discovery %.1f ms, planning %.1f ms, execution %.1f ms '
+            . '(acquisition %.1f ms, test %.1f ms, cleanup %.1f ms)',
+            $phases['selectionMs'] ?? 0.0,
+            $phases['discoveryMs'] ?? 0.0,
+            $phases['planningMs'] ?? 0.0,
+            $phases['executionMs'] ?? 0.0,
+            $phases['acquisitionMs'] ?? 0.0,
+            $phases['testMs'] ?? 0.0,
+            $phases['cleanupMs'] ?? 0.0,
+        );
+    }
+}

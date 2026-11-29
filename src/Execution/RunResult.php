@@ -1,0 +1,96 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kaly\Tests\Execution;
+
+use function count;
+use function sprintf;
+
+/** @internal */
+final class RunResult
+{
+    /**
+     * @param list<TestResult> $results
+     * @param list<array{id: string, message: string}> $planningErrors
+     * @param list<string> $workerResources
+     * @param list<array{id: string, message: string}> $runtimeErrors
+     */
+    public function __construct(
+        public readonly array $results,
+        public readonly array $planningErrors,
+        public readonly float $durationMs,
+        public readonly array $workerResources = [],
+        public readonly array $runtimeErrors = [],
+    ) {}
+
+    /** @return array<string, int> */
+    public function counts(): array
+    {
+        $counts = [
+            TestStatus::Passed->value => 0,
+            TestStatus::Failed->value => 0,
+            TestStatus::Error->value => 0,
+            TestStatus::Skipped->value => 0,
+            TestStatus::Risky->value => 0,
+        ];
+
+        foreach ($this->results as $result) {
+            $counts[$result->status->value]++;
+        }
+
+        return $counts;
+    }
+
+    public function assertions(): int
+    {
+        $total = 0;
+
+        foreach ($this->results as $result) {
+            $total += $result->assertions;
+        }
+
+        return $total;
+    }
+
+    public function isSuccessful(bool $allowRisky = false): bool
+    {
+        if ($this->planningErrors !== [] || $this->runtimeErrors !== []) {
+            return false;
+        }
+
+        foreach ($this->results as $result) {
+            if ($result->status === TestStatus::Failed || $result->status === TestStatus::Error) {
+                return false;
+            }
+
+            if ($result->status === TestStatus::Risky && !$allowRisky) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public function exitCode(bool $allowRisky = false): int
+    {
+        return $this->isSuccessful($allowRisky) ? 0 : 1;
+    }
+
+    public function summaryLine(bool $allowRisky = false): string
+    {
+        $counts = $this->counts();
+
+        return sprintf(
+            'Tests: %d, passed: %d, failed: %d, errors: %d, skipped: %d, risky: %d, assertions: %d, time: %.1f ms',
+            count($this->results),
+            $counts[TestStatus::Passed->value],
+            $counts[TestStatus::Failed->value],
+            $counts[TestStatus::Error->value],
+            $counts[TestStatus::Skipped->value],
+            $counts[TestStatus::Risky->value],
+            $this->assertions(),
+            $this->durationMs,
+        );
+    }
+}

@@ -1,0 +1,212 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kaly\Tests\Definition;
+
+use FilesystemIterator;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use Throwable;
+
+use function array_unique;
+use function array_values;
+use function get_debug_type;
+use function implode;
+use function is_array;
+use function is_dir;
+use function ob_end_clean;
+use function ob_get_clean;
+use function ob_start;
+use function preg_match;
+use function rtrim;
+use function sprintf;
+use function str_ends_with;
+use function str_replace;
+use function str_starts_with;
+use function strlen;
+use function substr;
+use function trim;
+use function usort;
+
+/**
+ * Loads test files and freezes their definitions.
+ *
+ * Each file is required once, in a protected scope. It must return a
+ * TestDefinition or a list of TestDefinition. Nothing is registered globally.
+ *
+ * The id is derived from the relative file path and the declaration names:
+ * renaming either changes the id. Test files must be deterministic and must
+ * not produce output. Catchable ParseError/Error become DiscoveryError; fatal
+ * compile errors, exit() and OOM are not catchable.
+ *
+ * @internal
+ */
+final class Discovery
+{
+    /**
+     * @param list<string> $paths Files or directories
+     * @return list<DiscoveredTest>
+     */
+    public function discover(array $paths, string $root): array
+    {
+        $root = rtrim(str_replace('\\', '/', $root), '/');
+        $files = [];
+
+        foreach ($paths as $path) {
+            $absolute = $this->absolute($path, $root);
+
+            if (is_file($absolute)) {
+                if (!str_ends_with($absolute, '.test.php')) {
+                    throw new DiscoveryError('Not a test file: ' . $absolute);
+                }
+
+                $files[] = str_replace('\\', '/', $absolute);
+
+                continue;
+            }
+
+            if (!is_dir($absolute)) {
+                throw new DiscoveryError('Test path not found: ' . $absolute);
+            }
+
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($absolute, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::LEAVES_ONLY,
+            );
+
+            foreach ($iterator as $file) {
+                if (!$file->isFile() || !str_ends_with($file->getFilename(), '.test.php')) {
+                    continue;
+                }
+
+                $files[] = str_replace('\\', '/', $file->getPathname());
+            }
+        }
+
+        $files = array_values(array_unique($files));
+        usort($files, static fn (string $a, string $b): int => $a <=> $b);
+
+        if ($files === []) {
+            throw new DiscoveryError(sprintf(
+                'No test files ending in ".test.php" were found in: %s.',
+                implode(', ', $paths),
+            ));
+        }
+
+        $tests = [];
+        $ids = [];
+
+        foreach ($files as $file) {
+            $relative = $this->relative($file, $root);
+            $definitions = $this->load($file, $relative);
+
+            foreach ($definitions as $definition) {
+                $id = $relative . '::' . $definition->name();
+
+                if (isset($ids[$id])) {
+                    throw new DiscoveryError(sprintf(
+                        'Duplicate test id "%s" in "%s" and "%s".',
+                        $id,
+                        $ids[$id],
+                        $relative,
+                    ));
+                }
+
+                $ids[$id] = $relative;
+                $tests[] = new DiscoveredTest($id, $relative, $definition);
+            }
+        }
+
+        if ($tests === []) {
+            throw new DiscoveryError('No test definitions were discovered.');
+        }
+
+        return $tests;
+    }
+
+    /** @return list<TestDefinition> */
+    private function load(string $file, string $relative): array
+    {
+        $bufferLevel = ob_get_level();
+        ob_start();
+
+        try {
+            $result = require $file;
+        } catch (Throwable $exception) {
+            while (ob_get_level() > $bufferLevel) {
+                ob_end_clean();
+            }
+
+            throw new DiscoveryError(sprintf(
+                'Could not load "%s": %s: %s',
+                $relative,
+                $exception::class,
+                $exception->getMessage(),
+            ), 0, $exception);
+        }
+
+        $output = (string) ob_get_clean();
+
+        if (trim($output) !== '') {
+            throw new DiscoveryError(sprintf(
+                'Test file "%s" produced output during discovery. Test files must only return definitions.',
+                $relative,
+            ));
+        }
+
+        if ($result instanceof TestDefinition) {
+            return [$result];
+        }
+
+        if (!is_array($result)) {
+            throw new DiscoveryError(sprintf(
+                'Test file "%s" must return a TestDefinition or an array of TestDefinition, got %s.',
+                $relative,
+                get_debug_type($result),
+            ));
+        }
+
+        $definitions = array_values($result);
+
+        if ($definitions === []) {
+            throw new DiscoveryError(sprintf('Test file "%s" returned no definitions.', $relative));
+        }
+
+        foreach ($definitions as $index => $definition) {
+            if (!$definition instanceof TestDefinition) {
+                throw new DiscoveryError(sprintf(
+                    'Test file "%s" returned an invalid value at index %d: expected TestDefinition, got %s.',
+                    $relative,
+                    $index,
+                    get_debug_type($definition),
+                ));
+            }
+        }
+
+        /** @var list<TestDefinition> $definitions */
+        return $definitions;
+    }
+
+    private function absolute(string $directory, string $root): string
+    {
+        $directory = str_replace('\\', '/', $directory);
+
+        if (str_starts_with($directory, '/') || preg_match('/^[A-Za-z]:\//', $directory) === 1) {
+            return rtrim($directory, '/');
+        }
+
+        return rtrim($root . '/' . $directory, '/');
+    }
+
+    private function relative(string $file, string $root): string
+    {
+        $file = str_replace('\\', '/', $file);
+
+        if (str_starts_with($file, $root . '/')) {
+            return substr($file, strlen($root) + 1);
+        }
+
+        return $file;
+    }
+}

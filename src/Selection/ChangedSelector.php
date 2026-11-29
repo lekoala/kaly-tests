@@ -1,0 +1,480 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kaly\Tests\Selection;
+
+use FilesystemIterator;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+
+use function array_keys;
+use function array_merge;
+use function array_shift;
+use function array_unique;
+use function array_values;
+use function explode;
+use function implode;
+use function in_array;
+use function is_dir;
+use function is_file;
+use function preg_match;
+use function rtrim;
+use function sort;
+use function str_ends_with;
+use function str_replace;
+use function str_starts_with;
+use function strlen;
+use function substr;
+
+/**
+ * Selects candidate test files from workspace changes before discovery.
+ *
+ * The selector only scans file paths. It never requires a test file. Unknown
+ * paths widen to a full run rather than being silently dropped.
+ *
+ * @internal
+ */
+final class ChangedSelector
+{
+    public function __construct(private readonly SelectionConfig $config) {}
+
+    /**
+     * @param list<Change> $changes
+     * @param list<string> $previousFailures
+     */
+    public function select(array $changes, array $previousFailures, string $root): Selection
+    {
+        $root = rtrim(str_replace('\\', '/', $root), '/');
+        $testDirectories = $this->config->testDirectories();
+        $inventory = $this->inventory($testDirectories, $root);
+
+        if ($inventory === [] && !$this->hasTestDirectory($testDirectories, $root)) {
+            throw new SelectionError('No test directory found for selection: ' . implode(', ', $testDirectories));
+        }
+
+        $invalidation = $this->invalidationPaths($testDirectories);
+        $maps = $this->config->maps();
+        $dependencies = $this->config->moduleDependencies();
+
+        $selected = [];
+        $fullReasons = [];
+        $warnings = [];
+        $unclassified = [];
+
+        $selectFile = static function (string $file, string $reason) use (&$selected): void {
+            $selected[$file][] = $reason;
+        };
+
+        $selectPrefix = static function (string $prefix, string $reason) use ($inventory, &$selected): bool {
+            $found = false;
+
+            foreach ($inventory as $file) {
+                if (str_starts_with($file, $prefix)) {
+                    $selected[$file][] = $reason;
+                    $found = true;
+                }
+            }
+
+            return $found;
+        };
+
+        $markFull = static function (string $reason) use (&$fullReasons): void {
+            $fullReasons[] = $reason;
+        };
+
+        foreach ($changes as $change) {
+            $path = $change->path;
+            $oldPath = $change->oldPath;
+            $isTestFile = str_ends_with($path, '.test.php');
+            $oldIsTestFile = $oldPath !== null && str_ends_with($oldPath, '.test.php');
+
+            if ($this->isDocumentation($path) && ($oldPath === null || $this->isDocumentation($oldPath))) {
+                continue;
+            }
+
+            if ($isTestFile || $oldIsTestFile) {
+                $this->selectTestFileChange($change, $selectFile, $selectPrefix, $warnings, $root);
+                continue;
+            }
+
+            if (($change->status === Change::DELETED || $change->status === Change::RENAMED)
+                && ($this->isSourcePath($path, $maps) || ($oldPath !== null && $this->isSourcePath($oldPath, $maps)))
+            ) {
+                $markFull('source deletion or rename requires a full run: ' . $change->describe());
+                continue;
+            }
+
+            if ($this->isUnderTestDirectory($path, $testDirectories)) {
+                $markFull('test support file changed: ' . $path);
+                continue;
+            }
+
+            if ($this->matchesInvalidation($path, $invalidation)) {
+                $markFull('invalidated by ' . $path);
+                continue;
+            }
+
+            if ($this->selectMappedPath($path, $maps, $selectPrefix)) {
+                if (preg_match('#^src/([^/]+)/#', $path, $matches) === 1) {
+                    $this->selectConsumers($matches[1], $dependencies, $maps, $selectPrefix);
+                }
+
+                continue;
+            }
+
+            if (preg_match('#^src/([^/]+)/#', $path, $matches) === 1) {
+                $module = $matches[1];
+                $selectedModule = $selectPrefix(
+                    $this->testPrefixForModule($module, $maps),
+                    'module ' . $module . ' (' . $path . ')',
+                );
+
+                $selectedConsumers = $this->selectConsumers($module, $dependencies, $maps, $selectPrefix);
+
+                if (!$selectedModule && !$selectedConsumers) {
+                    $markFull('source module has no tests or consumers: ' . $module);
+                    $unclassified[] = $path;
+                }
+
+                continue;
+            }
+
+            if (str_starts_with($path, 'src/')) {
+                $markFull('source path outside a module: ' . $path);
+                $unclassified[] = $path;
+                continue;
+            }
+
+            if ($this->isDocumentation($path)) {
+                continue;
+            }
+
+            $markFull('unclassified change: ' . $path);
+            $unclassified[] = $path;
+        }
+
+        foreach ($previousFailures as $testId) {
+            $file = explode('::', $testId, 2)[0];
+
+            if (!is_file($root . '/' . $file)) {
+                $warnings[] = 'Previous failure no longer exists: ' . $testId;
+
+                continue;
+            }
+
+            $selectFile($file, 'previous failure');
+        }
+
+        if ($fullReasons !== []) {
+            if ($inventory === []) {
+                throw new SelectionError('A full run is required but no test files were found.');
+            }
+
+            $reasons = [];
+
+            foreach ($inventory as $file) {
+                $reasons[$file] = array_values(array_unique(array_merge(
+                    $fullReasons,
+                    $selected[$file] ?? [],
+                )));
+            }
+
+            return new Selection(
+                $inventory,
+                $changes,
+                $reasons,
+                true,
+                array_values(array_unique($fullReasons)),
+                $warnings,
+                array_values(array_unique($unclassified)),
+            );
+        }
+
+        $files = array_keys($selected);
+        sort($files);
+        $reasons = [];
+
+        foreach ($files as $file) {
+            if (!is_file($root . '/' . $file)) {
+                $warnings[] = 'Selected test file does not exist: ' . $file;
+                unset($selected[$file]);
+
+                continue;
+            }
+
+            $reasons[$file] = array_values(array_unique($selected[$file]));
+        }
+
+        return new Selection(
+            array_keys($reasons),
+            $changes,
+            $reasons,
+            false,
+            [],
+            $warnings,
+            [],
+        );
+    }
+
+    /**
+     * @param callable(string, string): void $selectFile
+     * @param callable(string, string): bool $selectPrefix
+     * @param list<string> $warnings
+     */
+    private function selectTestFileChange(
+        Change $change,
+        callable $selectFile,
+        callable $selectPrefix,
+        array &$warnings,
+        string $root,
+    ): void {
+        $oldPath = $change->oldPath;
+
+        if ($change->status === Change::DELETED) {
+            $module = $this->moduleOfPath($change->path);
+
+            if ($module !== null) {
+                $selectPrefix('tests/' . $module . '/', 'test file deleted: ' . $change->path);
+            }
+
+            return;
+        }
+
+        if ($change->status === Change::RENAMED) {
+            if (!str_ends_with($change->path, '.test.php')) {
+                $warnings[] = 'Test file renamed to a non-test file: ' . ($oldPath ?? '?') . ' -> ' . $change->path;
+                $this->selectTestFileChange(
+                    new Change($change->path, Change::DELETED, $oldPath),
+                    $selectFile,
+                    $selectPrefix,
+                    $warnings,
+                    $root,
+                );
+
+                return;
+            }
+
+            if (is_file($root . '/' . $change->path)) {
+                $selectFile($change->path, 'test file renamed: ' . ($oldPath ?? '?') . ' -> ' . $change->path);
+            } else {
+                $warnings[] = 'Renamed test file not found: ' . $change->path;
+            }
+
+            return;
+        }
+
+        if (is_file($root . '/' . $change->path)) {
+            $selectFile($change->path, 'test file changed: ' . $change->path);
+        } else {
+            $warnings[] = 'Changed test file not found: ' . $change->path;
+        }
+    }
+
+    /** @param list<array{source: string, target: string}> $maps */
+    private function selectMappedPath(string $path, array $maps, callable $selectPrefix): bool
+    {
+        foreach ($maps as $map) {
+            if (str_starts_with($path, $map['source'])) {
+                return $selectPrefix($map['target'], 'mapped from ' . $map['source'] . ' (' . $path . ')');
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The test directory for a module is either the configured map for
+     * src/<module>, or the default tests/<module>. This keeps module
+     * dependency propagation working when tests live outside tests/.
+     *
+     * @param list<array{source: string, target: string}> $maps
+     */
+    private function testPrefixForModule(string $module, array $maps): string
+    {
+        $source = 'src/' . $module . '/';
+
+        foreach ($maps as $map) {
+            if ($map['source'] === $source) {
+                return $map['target'];
+            }
+        }
+
+        return 'tests/' . $module . '/';
+    }
+
+    /**
+     * @param array<string, list<string>> $dependencies
+     * @param list<array{source: string, target: string}> $maps
+     */
+    private function selectConsumers(string $module, array $dependencies, array $maps, callable $selectPrefix): bool
+    {
+        $selected = false;
+
+        foreach ($this->modulesDependingOn($module, $dependencies) as $consumer) {
+            $selected = $selectPrefix(
+                $this->testPrefixForModule($consumer, $maps),
+                'module dependency ' . $consumer . ' -> ' . $module,
+            ) || $selected;
+        }
+
+        return $selected;
+    }
+
+    /** @param list<string> $testDirectories */
+    private function isUnderTestDirectory(string $path, array $testDirectories): bool
+    {
+        foreach ($testDirectories as $directory) {
+            if ($path === $directory || str_starts_with($path, $directory . '/')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param list<string> $invalidation */
+    private function matchesInvalidation(string $path, array $invalidation): bool
+    {
+        foreach ($invalidation as $prefix) {
+            $prefix = rtrim($prefix, '/');
+
+            if ($path === $prefix || str_starts_with($path, $prefix . '/')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function isDocumentation(string $path): bool
+    {
+        return str_ends_with($path, '.md') || str_starts_with($path, 'docs/');
+    }
+
+    /** @param list<array{source: string, target: string}> $maps */
+    private function isSourcePath(string $path, array $maps): bool
+    {
+        if (str_starts_with($path, 'src/') || str_starts_with($path, 'templates/')) {
+            return true;
+        }
+
+        foreach ($maps as $map) {
+            if (str_starts_with($path, $map['source'])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function moduleOfPath(string $path): ?string
+    {
+        if (preg_match('#^src/([^/]+)/#', $path, $matches) === 1) {
+            return $matches[1];
+        }
+
+        if (preg_match('#^tests/([^/]+)/#', $path, $matches) === 1) {
+            return $matches[1];
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<string, list<string>> $dependencies
+     * @return list<string>
+     */
+    private function modulesDependingOn(string $module, array $dependencies): array
+    {
+        $result = [];
+        $queue = [$module];
+        $seen = [$module => true];
+
+        while ($queue !== []) {
+            $current = array_shift($queue);
+
+            foreach ($dependencies as $consumer => $declared) {
+                if (in_array($current, $declared, true) && !isset($seen[$consumer])) {
+                    $seen[$consumer] = true;
+                    $result[] = $consumer;
+                    $queue[] = $consumer;
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    /** @param list<string> $testDirectories @return list<string> */
+    private function inventory(array $testDirectories, string $root): array
+    {
+        $files = [];
+
+        foreach ($testDirectories as $directory) {
+            $absolute = $root . '/' . $directory;
+
+            if (!is_dir($absolute)) {
+                continue;
+            }
+
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($absolute, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::LEAVES_ONLY,
+            );
+
+            foreach ($iterator as $file) {
+                if (!$file->isFile() || !str_ends_with($file->getFilename(), '.test.php')) {
+                    continue;
+                }
+
+                $path = str_replace('\\', '/', $file->getPathname());
+
+                if (str_starts_with($path, $root . '/')) {
+                    $path = substr($path, strlen($root) + 1);
+                }
+
+                $files[$path] = true;
+            }
+        }
+
+        $files = array_keys($files);
+        sort($files);
+
+        return $files;
+    }
+
+    /** @param list<string> $testDirectories */
+    private function hasTestDirectory(array $testDirectories, string $root): bool
+    {
+        foreach ($testDirectories as $directory) {
+            if (is_dir($root . '/' . $directory)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param list<string> $testDirectories @return list<string> */
+    private function invalidationPaths(array $testDirectories): array
+    {
+        $paths = [
+            'composer.json',
+            'composer.lock',
+            'phpunit.xml',
+            'phpunit.xml.dist',
+            'mago.toml',
+            'phpstan.neon',
+            '.github/',
+            '.onedev/',
+        ];
+
+        foreach ($testDirectories as $directory) {
+            $paths[] = $directory . '/resources.php';
+            $paths[] = $directory . '/selection.php';
+        }
+
+        return array_values(array_unique(array_merge($paths, $this->config->invalidationPaths())));
+    }
+}
