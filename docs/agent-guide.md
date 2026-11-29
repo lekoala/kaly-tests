@@ -1,26 +1,56 @@
 # Using Kaly Tests as a coding agent
 
-The goal is economical, trustworthy validation, not maximal test or assertion counts.
+The goal is economical, trustworthy validation, not maximal test or assertion
+counts.
 
 ## Compose
 
-Use the real components that implement the behavior. Replace only boundaries that are irrelevant, unsafe or unavailable. Choose a null implementation for an irrelevant effect; use a recording implementation when that effect is part of the guarantee. Do not couple assertions to private method names.
+Use the real components that implement the behavior. Replace only boundaries
+that are irrelevant, unsafe or unavailable. Choose a null implementation for an
+irrelevant effect; use a recording implementation when that effect is part of
+the guarantee. Do not couple assertions to private method names.
 
 ## Isolate
 
-Ask for the smallest resource composition that verifies the behavior. Reuse existing resource factories and prefer explicit scenario data to application-wide seeders. Use the appropriate isolation strategy; never share mutable Test state merely to make the suite faster.
+Ask for the smallest resource composition that verifies the behavior. Reuse the
+project's resource factories and prefer explicit scenario data to
+application-wide seeders. Use `Scope::Worker` for expensive preparation that is
+safe to share, and `Scope::Test` for mutable scenario state. Never share mutable
+Test state merely to make the suite faster.
 
 ## Select
 
-Use `--changed --plan` to understand the candidate selection and resource requirements. Use `--changed` during the edit loop. If a relevant test is absent, inspect the conventions, fix a missing mapping/dependency or run a wider selection. Do not infer safety from zero selected tests. Run the complete suite before integration and report what actually ran.
+Use `--changed --plan` to understand the candidate selection and resource
+requirements. Use `--changed` during the edit loop. If a relevant test is
+absent, inspect the conventions, fix a missing map/module dependency or run a
+wider selection. Do not infer safety from zero selected tests. Run the complete
+suite before integration and report what actually ran.
 
 ## Explore
 
-Use `Runtime::invoke()` for temporary probes and inspection. Keep verification ephemeral when it has no lasting regression value. If the probe reveals an important recurring invariant, add or extend the smallest regression test that protects it.
+Use `Runtime::invoke()` for temporary probes and inspection. Keep verification
+ephemeral when it has no lasting regression value. If the probe reveals an
+important recurring invariant, add or extend the smallest regression test that
+protects it.
+
+## Commands in this repository
+
+```sh
+composer test                 # independent engine and selection contracts
+composer test:no-assertions   # same contracts with zend.assertions=-1
+composer test:postgres        # opt-in, requires KALY_TEST_POSTGRES_DSN
+php bin/kaly-tests --tests=examples/resources
+php examples/exploration/runtime.php
+```
+
+The examples' support classes are loaded through `autoload-dev`. They run from a
+development checkout, not from an installed dependency. A consuming project owns
+its own resources, mappings and integration safety.
 
 ## Suggested application AGENTS.md fragment
 
-Copy and adapt the following policy to the consuming repository (not the library's own development instructions):
+Copy and adapt the following policy to the consuming repository (not the
+library's own development instructions):
 
 ```markdown
 ## Testing policy
@@ -39,4 +69,6 @@ Copy and adapt the following policy to the consuming repository (not the library
 - Do not treat test count or assertion count as a quality target.
 ```
 
-Adapt the commands to the application's actual Composer setup and test policies. The consuming repository owns module mappings, integration safety, and any stricter requirements for critical behavior.
+Adapt the commands to the application's actual Composer setup and test policies.
+The consuming repository owns module mappings, integration safety, and any
+stricter requirements for critical behavior.

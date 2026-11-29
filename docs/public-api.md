@@ -1,23 +1,99 @@
 # Public API and compatibility
 
-The initial release is experimental. Keep the public surface deliberately small. This inventory is based on the final spike report and must be reconciled with the actual imported namespace and signatures.
+Kaly Tests is experimental (`0.x`). Keep the public surface deliberately small.
+Everything not listed here is an implementation detail, even when PHP
+visibility must be `public`; implementation classes carry an `@internal` marker.
 
-| Public contract | Purpose |
-| --- | --- |
-| `test()` / `TestDefinition` | Declare a named test and its supported options |
-| `expect()` / `Expectation` | Explicit assertions |
-| `ResourceDefinitions` / `Scope` | Resource composition and lifetime |
-| `Runtime` | Compose and invoke a callback outside the runner |
-| `SelectionConfig` | Workspace selection policy |
-| Documented exceptions | Only failures callers can meaningfully handle |
-| Documented CLI and config format | Stable entry points for users and scripts |
+## Functions
 
-The planner, discovery, argument resolution details, resource container, execution internals, selectors, Git changes, failure history storage, reporters, export internals and CLI implementation are internal. Mark implementation classes `@internal` even when PHP visibility must be public. Do not expose them solely for tests.
+```php
+namespace Kaly\Tests;
+
+function test(string $name, Closure $callback): TestDefinition;
+function expect(mixed $actual): Expectation;
+```
+
+`src/functions.php` is loaded through Composer `autoload.files`.
+
+## Types
+
+| Contract | Namespace | Signature |
+| --- | --- | --- |
+| `TestDefinition` | `Kaly\Tests\Definition` | `with(array ...$rows): self`, `withNamed(string $name, array $arguments = []): self`, `skip(string $reason): self` |
+| `Expectation` | `Kaly\Tests\Assertion` | `toBe`, `toEqual`, `toBeTrue`, `toBeFalse`, `toBeNull`, `toBeInstanceOf(string $class)`, `toHaveCount(int $expected)`, `toContain(mixed $needle)`, `toHaveKey(int\|string $key)`, `toMatch(string $pattern)`, `toThrow(string $expectedClass)` |
+| `ResourceDefinitions` | `Kaly\Tests\Resource` | `create(): self`, `factory(string $id, Closure $factory, ?Closure $release = null, Scope $scope = Scope::Test): self`, `tag(string $id, string ...$tags): self` |
+| `Scope` | `Kaly\Tests\Resource` | Enum cases `Test` (`test`) and `Worker` (`worker`) |
+| `Runtime` | `Kaly\Tests` | `__construct(ResourceDefinitions $resources)`, `invoke(Closure $callback): mixed` |
+| `SelectionConfig` | `Kaly\Tests\Selection` | `create(): self`, `tests(string ...$directories): self`, `map(string $source, string $target): self`, `invalidateOn(string ...$paths): self`, `module(string $module, string ...$dependsOn): self` |
+
+`TestDefinition` is returned by a test file. `Expectation` accepts the exact
+method list above; there is no `__call()` and no generated assertion.
+
+## Documented exceptions
+
+| Exception | Namespace | Meaning |
+| --- | --- | --- |
+| `AssertionFailure` | `Kaly\Tests\Assertion` | An assertion failed; extends `RuntimeException` |
+| `DiscoveryError` | `Kaly\Tests\Definition` | A test file cannot be loaded or returns an invalid value |
+| `ResourceException` | `Kaly\Tests\Resource` | Resource definition, acquisition or cleanup failure |
+| `SelectionError` | `Kaly\Tests\Selection` | Invalid selection configuration or Git context |
+
+`PlanningError` and `PlanningResult` are internal. Planning failures reach the
+CLI as reported errors; callers that use the planner directly are relying on an
+internal contract.
+
+## CLI
+
+Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--tests=DIR` | `tests` | Test directory |
+| `--resources=FILE` | `<tests>/resources.php` | Resource definitions |
+| `--selection=FILE` | `<tests>/selection.php` | Selection configuration |
+| `--changed[=REF]` | off | Select from working-tree changes, optionally since a Git reference |
+| `--failed-history=FILE` | `.kaly-tests/failed.json` | Failure history store |
+| `--no-failed-history` | off | Do not read or write failure history |
+| `--filter=REGEX` | none | Keep cases whose id matches; a bare value is a literal substring |
+| `--without=TAG[,TAG]` | none | Skip plans using any listed resource tag |
+| `--requires=TAG[,TAG]` | none | Keep only plans using all listed tags |
+| `--plan` | off | Print the plan without executing |
+| `--json=FILE` | none | Write a JSON report |
+| `--allow-risky` | off | Accept cases that executed no assertion |
+| `--bootstrap=FILE` | none | Load a project bootstrap after the package autoloader and before discovery |
+| `--help`, `-h` | | Print usage |
+
+Exit codes: `0` success/help/empty selection, `1` test failures, risky tests
+without `--allow-risky`, or planning errors, `2` invalid invocation,
+configuration, discovery or Git context.
+
+`--bootstrap` is optional. Its path is resolved relative to the current working
+directory unless absolute. It runs after the engine autoloader and before test
+discovery, and does not replace the Composer autoloader. A normal Composer
+installation does not need it.
+
+## JSON report
+
+`--json=FILE` writes a document with `schemaVersion: 1`, `totals`, `phases`,
+`planningErrors`, `runtimeErrors`, `workerResources`, `selection` (or `null`
+without `--changed`) and `tests`. Each test exposes `id`, `status`, `message`,
+`assertions`, `durationMs`, `acquisitionMs`, `testMs`, `cleanupMs` and
+`resources`. This schema is an experimental output for tooling, not a frozen
+format; changes are recorded in the changelog.
 
 ## Compatibility
 
-PHP 8.3 is the proposed minimum. The initial Kaly DI constraint preserves 0.4 and 0.6 because the existing Kaly application still needs 0.4. Verify behavior in both series, not merely callable signatures. No broad claim of support for other series is made.
+- Minimum PHP: 8.3.
+- Kaly DI: `^0.4 || ^0.6` is declared because a supported Kaly application still
+  uses 0.4. Both series are verified by the contract suite, not merely by
+  callable signatures. The engine uses only `Kaly\Di\Injector`.
+- The runner is sequential and single-worker. Parallelism, success caching,
+  coverage, native mocking, PHPUnit compatibility and a plugin system are not
+  part of 0.1.
+- Internals are not public contracts: discovery, planner, container, runner,
+  selectors, Git changes, failure history, reporters, `Assertions`, `Export`
+  and the CLI application are all `@internal`.
 
-Use only documented contracts. During 0.x, breaking changes are possible; record them explicitly in the changelog and keep migration guidance proportional. Do not freeze unproven implementation details. Do not claim 1.0-style stability before it is agreed.
-
-**Port verification:** list exact FQCNs, signatures, supported named arguments, exception types, CLI options/exit codes and JSON compatibility status. Review every externally reachable class and helper. Remove this marker when the inventory matches source and examples.
+During `0.x`, breaking changes are possible. Record them explicitly in the
+changelog and keep migration guidance proportional. Do not claim 1.0-style
+stability before it is agreed.

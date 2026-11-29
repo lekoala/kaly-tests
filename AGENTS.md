@@ -4,14 +4,14 @@
 
 Build a small dependency-driven test runner and resource runtime for PHP. Preserve the four principles: Compose / Isolate / Select / Explore. Optimize the total cost of validation, not the number of tests or the benchmark score.
 
-This repository is a clean product repository. During the initial import, follow [PORTING.md](PORTING.md). The historical spike is the source of validated behavior; it is not the target architecture for documentation or repository layout. Do not modify, push, merge or tag the historical repository. Do not publish this repository without explicit approval.
+This repository is a clean product repository. The historical spike is the source of validated behavior; it is not the target architecture for documentation or repository layout. Its exact commit is recorded in [docs/design.md](docs/design.md). Do not modify, push, merge or tag the historical repository. Do not publish this repository without explicit approval.
 
 ## 2. PHP and dependencies
 
 - PHP 8.3 is the minimum unless the maintainer explicitly changes it. Use `declare(strict_types=1);` in PHP source and tests; use typed parameters, properties and returns. Prefer small concrete types, immutable definitions where appropriate and straightforward control flow.
-- Keep Composer dependencies minimal. Kaly DI is the existing invocation dependency; use only its documented public API. Preserve the validated `^0.4 || ^0.6` range during the port, verify both ends in CI, and do not silently introduce a new compatibility promise.
+- Keep Composer dependencies minimal. Kaly DI is the existing invocation dependency; use only its documented public API. The declared `^0.4 || ^0.6` range is validated in CI; do not change it or silently introduce a new compatibility promise.
 - No generic container/service-locator injection into tests. No new dependency, interface, abstraction or framework integration without a demonstrated use case.
-- Use Mago for lint/analysis once the validated configuration has been ported. Do not add a second formatter or analyzer simply to satisfy a checklist. Do not suppress real diagnostics or split classes only to satisfy complexity thresholds.
+- Use Mago for lint/analysis with the configuration in `mago.toml`. Do not add a second formatter or analyzer simply to satisfy a checklist. Do not suppress real diagnostics or split classes only to satisfy complexity thresholds.
 - English for code, CLI messages, public docs, comments, commit messages and test names. Preserve source license notices.
 
 ## 3. Architectural rules
@@ -27,7 +27,16 @@ This repository is a clean product repository. During the initial import, follow
 
 Before adding a test, identify the regression it prevents, check whether an existing case already protects it and choose the smallest reliable composition. Protect externally observable contracts rather than private method names. Extend existing cases or datasets when appropriate. Keep scenarios deterministic, and use real temporary Git repositories for Git behavior. Prefer typed fakes and null objects for external boundaries; no dynamic mocking infrastructure.
 
-Do not force the new runner to test itself before there is a trustworthy independent contract harness. Preserve the spike's independent checks during the port; use explicit failure mechanisms, including when `zend.assertions=-1`. A temporary probe is appropriate for investigations that do not warrant permanent regression coverage.
+The independent contract harness in `tests/contracts/` must not use the runner to judge the runner's own behavior. Use explicit failure mechanisms, including when `zend.assertions=-1`; `tests/run.php` forwards that setting to both child harnesses. A temporary probe is appropriate for investigations that do not warrant permanent regression coverage.
+
+Commands:
+
+```sh
+composer test
+composer test:no-assertions
+composer test:postgres   # opt-in, needs KALY_TEST_POSTGRES_DSN
+php bin/kaly-tests --tests=examples/resources
+```
 
 Run the contract suite and relevant checks before committing; run the full suite before integration. Benchmark changes only when they address an actual performance hypothesis. Never claim that fewer selected tests, more assertions, or a green partial run proves correctness.
 

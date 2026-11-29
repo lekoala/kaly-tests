@@ -1,21 +1,117 @@
 # Getting started
 
-Kaly Tests is a PHP library with a Composer binary, not a framework bootstrap. A test file returns definitions; dependencies are declared explicitly rather than prepared globally.
+Kaly Tests is a PHP library with a Composer binary, not a framework bootstrap.
+A test file returns definitions; dependencies are declared explicitly rather
+than prepared globally.
 
 ## Installation
 
-After publication, the intended installation is `composer require --dev lekoala/kaly-test`. During the import, use a local Composer path repository and follow [the porting brief](../PORTING.md) instead. No global binary or duplicate Composer autoloader should be required.
+The package is not published on Packagist yet. Until the first release, install
+it from a checkout with a Composer path repository:
 
-Use PHP 8.3 or later. Git is required for changed-file selection, not for running the full suite. Resource-specific requirements belong to the consuming application.
+```json
+{
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../kaly-tests"
+        }
+    ],
+    "require-dev": {
+        "lekoala/kaly-tests": "@dev"
+    }
+}
+```
+
+Then run `composer update lekoala/kaly-tests`. After publication, the intended
+command is `composer require --dev lekoala/kaly-tests`.
+
+Use PHP 8.3 or later. Git is required for changed-file selection, not for
+running the full suite. Resource-specific requirements belong to the consuming
+application.
 
 ## First project
 
-1. Create a `tests/` directory and a definition file (the intended naming convention is `*.test.php`).
-2. Return a test definition using `test()` and assert a meaningful result using `expect()`.
-3. Execute the suite through `vendor/bin/kaly-tests`.
-4. Introduce resource definitions only when a test needs a dependency beyond its local data.
-5. Define selection conventions once a project has source-to-test relationships that need explicit mapping.
+1. Create a `tests/` directory and a file ending in `.test.php`.
+2. Return test definitions using `test()` and assert a result using `expect()`.
 
-**Port verification:** fill in exact imports, file naming and discovery defaults, resource/config file names, invocation examples and exit codes from the actual engine. Add a complete runnable first-test example to `examples/basic/`. Verify it from a clean Composer consumer; do not invent undocumented flags.
+```php
+<?php
 
-Continue with [writing tests](writing-tests.md), [resources](resources.md) and [workspace selection](selection.md).
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('VAT is included in the total', function (): void {
+        expect(100 + 21)->toBe(121);
+    }),
+];
+```
+
+3. Run the binary from the project root:
+
+```sh
+vendor/bin/kaly-tests
+```
+
+The default test directory is `tests`. The runner discovers files ending in
+`.test.php`, recursively, in sorted order. A file may return one
+`TestDefinition` or a list of them.
+
+## Resource definitions
+
+A test that declares a typed parameter receives a resource. Resources are
+declared once in `tests/resources.php` (or another file passed with
+`--resources=FILE`):
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use App\Tests\Resources\FrozenClock;
+use Kaly\Tests\Resource\ResourceDefinitions;
+
+return ResourceDefinitions::create()
+    ->factory(FrozenClock::class, static fn (): FrozenClock => new FrozenClock());
+```
+
+```php
+test('Invoice uses the frozen clock', function (FrozenClock $clock): void {
+    expect($clock->now())->toBe('2026-01-01 12:00:00');
+});
+```
+
+The default file is optional; a suite without resources needs no
+`tests/resources.php`. See [Resources and isolation](resources.md).
+
+## Selection configuration
+
+`--changed` reads `tests/selection.php` (or `--selection=FILE`). See
+[Workspace selection](selection.md).
+
+## Commands and exit codes
+
+```sh
+vendor/bin/kaly-tests                  # full suite
+vendor/bin/kaly-tests --plan           # plan without executing
+vendor/bin/kaly-tests --changed        # selection from the workspace
+vendor/bin/kaly-tests --changed=main   # changes since the merge base with main
+vendor/bin/kaly-tests --help
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Success, help, a plan without planning errors, or a deliberately empty selection |
+| `1` | Test failures/errors, a risky test without `--allow-risky`, or planning errors in `--plan` |
+| `2` | Invalid invocation, invalid configuration, discovery failure, missing Git repository for `--changed` |
+
+`--bootstrap=FILE` is an optional escape hatch for loading a project bootstrap
+before discovery. Its path is resolved relative to the current working
+directory unless it is absolute. It runs after the package autoloader and before
+test discovery. A normal Composer installation does not need it.
+
+The complete option and report reference is in
+[Public API and compatibility](public-api.md).

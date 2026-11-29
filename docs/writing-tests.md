@@ -1,21 +1,128 @@
 # Writing tests
 
-A regression test protects a behavior that matters. Prefer testing an observable result through a real component rather than asserting private implementation details or arbitrary call sequences.
+A regression test protects a behavior that matters. Prefer testing an
+observable result through a real component rather than asserting private
+implementation details or arbitrary call sequences.
 
 ## Definitions, not registration side effects
 
-A definition file returns a deterministic collection of test definitions. Top-level code should only declare definitions and their data. It must not create a database, contact a service, run fixtures, emit output, or execute a scenario. The runner loads files as PHP; this is a contract, not an enforceable security boundary. Test identity depends on the file path and declared names (and dataset identity where relevant); rename carefully.
+A test file returns one `TestDefinition` or a list of them:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('an order totals its lines', function (): void {
+        expect(10 + 5)->toBe(15);
+    }),
+];
+```
+
+A file must only declare definitions and their data. It must not create a
+database, contact a service, run fixtures, emit output or execute a scenario.
+Discovery wraps the `require` in an output buffer and fails when the file
+produces output. This purity rule is a contract, not an enforceable security
+boundary: `exit()`, fatal compile errors and out-of-memory conditions are not
+catchable.
+
+Test identity is the relative file path plus the declared name:
+`tests/Order/Total.test.php::an order totals its lines`. Dataset cases append
+`::<case name>` or `::#<index>`. Renaming a file, a test or a named case changes
+the identity used by failure history and selection.
+
+Files must end in `.test.php`. Discovery walks the test directory recursively
+and sorts the files.
 
 ## Arguments and datasets
 
-Test closure parameters declare resource dependencies. Explicit dataset values are validated before resource acquisition. Use named dataset arguments when mixing data and resources; keep the shape consistent across cases. Do not depend on arbitrary implicit autowiring, a container passed into the test, or an order-sensitive setup hook.
+Test closure parameters are either scenario data or resources. A resource
+parameter must have a required, non-nullable class type registered in
+`ResourceDefinitions`; it cannot be builtin, a union/intersection type, a
+nullable type, a parameter with a default value, or the DI container itself.
+There is no implicit autowiring fallback.
 
-## Behavior and boundaries
+Use `with()` for positional cases and `withNamed()` for named cases:
 
-Use real application services where practical. Prefer a null implementation for an irrelevant external effect and a recording implementation if the effect itself is under test. Use small typed fakes for external HTTP or LLM calls; do not replace the domain logic you intend to verify. Keep test data explicit and local to the scenario. Do not rely on demo or global seeders.
+```php
+test('totals by VAT rate', function (int $rate, int $expected): void {
+    expect(100 + intdiv(100 * $rate, 100))->toBe($expected);
+})
+    ->with([21, 121], [0, 100])
+    ->withNamed('reduced rate', ['rate' => 5, 'expected' => 105]);
+```
+
+Rules enforced before any resource is acquired:
+
+- A parameter comes from the dataset in every case or in none.
+- Dataset values are type-checked against the parameter type; `int` is accepted
+  for `float`, `null` only for nullable types.
+- A dataset value cannot target a parameter whose class is a registered
+  resource. A parameter is data or a resource, never both.
+- Duplicate or surplus dataset values are planning errors.
+
+Use named dataset cases when the case name should remain stable in reports and
+failure history.
 
 ## Assertions
 
-Assert the smallest set of meaningful invariants. A test without meaningful verification should not silently be reported as a normal success; document the actual risky-test behavior. Do not use native PHP `assert()` as a runner invariant or as a substitute for a test assertion that must work with assertions disabled.
+`expect($actual)` returns a typed `Expectation`. The available methods are:
 
-**Port verification:** document the actual assertion methods, dataset syntax, skip behavior, risky tests, filtering and errors after importing the implementation. Include only tested examples. See [public API](public-api.md).
+| Method | Meaning |
+| --- | --- |
+| `toBe($expected)` | Strict identity (`===`) |
+| `toEqual($expected)` | Loose equality (`==`) |
+| `toBeTrue()`, `toBeFalse()`, `toBeNull()` | Strict scalar checks |
+| `toBeInstanceOf($class)` | Object and inheritance check |
+| `toHaveCount($n)` | Array or `Countable` count |
+| `toContain($needle)` | Substring or strict array membership |
+| `toHaveKey($key)` | Array key existence |
+| `toMatch($pattern)` | `preg_match()` on a string |
+| `toThrow($class)` | Invoke a callable and expect an exception of that class |
+
+There is no `__call()` and no dynamically generated assertion. Assert the
+smallest set of meaningful invariants and do not couple assertions to private
+method names.
+
+## Skips, risky tests and filters
+
+`->skip('reason')` marks a test as skipped. A skipped test acquires no resource
+and does not run its callback. A skip is not a success signal: a skipped test
+that previously failed remains in the failure history.
+
+A test that executes no assertion is reported as **risky**. A risky test fails
+the run unless `--allow-risky` is passed. Do not use native PHP `assert()` as a
+runner invariant or as a substitute for an assertion; the engine's checks must
+work with `zend.assertions=-1`.
+
+`--filter=REGEX` keeps cases whose id matches. A value that does not start with
+a common regex delimiter (`/`, `#`, `~`, `%`, `@`, `!` or `;`) is treated as a
+literal substring, so `--filter=Price` selects every case whose id contains
+`Price`. `--without=TAG` excludes plans that use any listed resource tag;
+`--requires=TAG` keeps only plans that use all listed tags.
+
+## Behavior and boundaries
+
+Use real application services where practical. Prefer a null implementation for
+an irrelevant external effect and a recording implementation if the effect
+itself is under test. Use small typed fakes for external HTTP or LLM calls; do
+not replace the domain logic you intend to verify. Keep test data explicit and
+local to the scenario. Do not rely on demo or global seeders.
+
+## Error reporting
+
+| Situation | Result |
+| --- | --- |
+| Assertion failure | `failed` case, run exit `1` |
+| Any other exception from the test | `error` case with the exception class, exit `1` |
+| Cleanup failure after a passed case | `error`, exit `1` |
+| Planning error | reported per test, exit `1` (or `2` in `--plan` mode) |
+| Invalid file, missing directory or invalid configuration | CLI error, exit `2` |
+| No selected tests after filters or `--changed` | `No tests selected.`, exit `0` |
+
+See [Public API and compatibility](public-api.md) for the exact signatures and
+[Resources and isolation](resources.md) for lifecycle details.

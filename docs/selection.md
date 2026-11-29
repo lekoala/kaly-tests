@@ -1,8 +1,11 @@
 # Workspace selection
 
-The default safety net is the full suite. For local iteration, `--changed` uses Git and project conventions to select candidate test files before loading definitions or acquiring resources. The unit of selection is the test file, not individual closure calls.
+The default safety net is the full suite. For local iteration, `--changed` uses
+Git and project conventions to select candidate test files before loading
+definitions or acquiring resources. The unit of selection is the test file, not
+individual closure calls.
 
-The intended workflow is:
+The workflow is:
 
 ```sh
 vendor/bin/kaly-tests --changed --plan
@@ -10,20 +13,96 @@ vendor/bin/kaly-tests --changed
 vendor/bin/kaly-tests --changed=origin/main --plan
 ```
 
-`--plan` explains the selection and resource plan without executing tests or acquiring resources. It still loads selected definitions, so their purity contract matters. Verify the precise comparison semantics of the optional ref against the ported Git implementation.
+`--changed` combines the working tree status (including untracked files) with,
+when a reference is given, `git diff --name-status REF...HEAD`. The three-dot
+form compares the merge base, so commits already on the reference branch are not
+treated as new. A blank reference (`--changed=`) is a configuration error.
 
-## Conventions
+## Configuration
 
-Use source-to-test directory mappings, module dependencies and explicit invalidation rules. A change to a dependency module must select its consumers transitively even if a directory mapping matches first. Shared resources, bindings, unknown relevant inputs, deleted/renamed files and unmatched mappings must not silently produce an empty selection. Rules that deliberately ignore documentation must be narrow and documented.
+Selection reads `tests/selection.php` by default, or `--selection=FILE`:
 
-Record the reasoning behind selections. Do not infer independence from an unresolved call graph. External tools such as CallGraph may help audit module configuration, but are not runtime dependencies.
+```php
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Tests\Selection\SelectionConfig;
+
+return SelectionConfig::create()
+    ->tests('tests')
+    ->map('templates/', 'tests/View/')
+    ->invalidateOn('config/')
+    ->module('Booking', 'Shared')
+    ->module('Billing', 'Shared')
+    ->module('Reporting', 'Booking', 'Billing');
+```
+
+| Method | Effect |
+| --- | --- |
+| `tests(...$directories)` | Test directories scanned for the inventory; defaults to `tests` |
+| `map($source, $target)` | A change under `$source` selects tests under `$target` |
+| `invalidateOn(...$paths)` | A change under any path forces a full run |
+| `module($module, ...$dependsOn)` | Declares that `$module` consumes the listed modules |
+
+Module names are matched against `src/<module>/`. By default, a change to
+`src/Booking/...` selects `tests/Booking/...`. A dependency declaration selects
+the consumer's test prefix transitively, even when a directory map matched
+first. This is why the mapped-module test exists: a binding or shared-module
+change must not disappear behind an earlier mapping.
+
+## Built-in rules
+
+- A changed or added `.test.php` file selects that file.
+- A deleted test file selects the remaining tests in the same module
+  (`tests/<module>/`).
+- A renamed test file selects its new path and prunes the old failure identity.
+- A changed file under the test directory that is not a test file forces a full
+  run (support fixtures are not analyzed).
+- A deletion or rename under `src/`, `templates/` or a mapped source forces a
+  full run.
+- A change to a source module with no selected tests and no consumers forces a
+  full run and is listed as unclassified.
+- Unclassified changes outside known conventions force a full run.
+- Markdown files and `docs/` are ignored, unless the same change also touches a
+  non-documentation path.
+- The following paths force a full run by default: `composer.json`,
+  `composer.lock`, `phpunit.xml`, `phpunit.xml.dist`, `mago.toml`,
+  `phpstan.neon`, `.github/`, `.onedev/`, `<tests>/resources.php` and
+  `<tests>/selection.php`.
+
+A full run selects the complete inventory; it is not an error. An unknown
+change widens selection rather than silently dropping tests.
 
 ## Failure history
 
-Previously failed tests should remain candidates until they succeed or their identity is confirmed gone. A skipped, excluded or interrupted test is not evidence of success. A plan must not mutate failure history. Document branch and concurrent invocation limitations rather than claiming support the implementation does not provide.
+Previous failures are added to the candidate files until they pass or their file
+disappears. The default store is `.kaly-tests/failed.json`; change it with
+`--failed-history=FILE`, or disable it with `--no-failed-history`. A plan does
+not write history. Skipped and excluded cases are never treated as successes. A
+risky case is retained unless the run used `--allow-risky`.
+
+The history is a local JSON file with no locking. Concurrent runs and branch
+switches can race or carry stale identities; delete the file if it becomes
+inconsistent. It is not a correctness guarantee.
+
+## Outcomes
+
+| Situation | Behavior |
+| --- | --- |
+| No changes | Empty selection, `No tests selected.`, exit `0` |
+| Only documentation changes | Empty selection, exit `0` |
+| Configuration invalid or missing test directory | `SelectionError`, CLI exit `2` |
+| Changes but zero discovered tests | Discovery error, exit `2` |
+| No changes but previous failures exist | Failed files are selected |
+| Selected file disappeared before discovery | Warning; the file is dropped |
+
+`--filter`, `--without` and `--requires` apply after planning and can reduce a
+selection to zero; that is reported as `No tests selected.` with exit `0`.
 
 ## Limits
 
-Selection is only as good as the declared conventions and fallback rules. Dynamic calls, DI bindings, templates, events and shared fixtures are not generally captured by a PHP call graph. Always run the full suite before integration; do not gate release correctness solely on a selected green run.
-
-**Port verification:** document actual `SelectionConfig` construction, default paths, mapping/module examples, `invalidateOn`, failure-history location, no-Git behavior, exact `--changed=REF` semantics and interaction with filters. Verify them in temporary repositories. Explain the difference between no changes, ignored changes, invalid configuration and zero discovered tests.
+Selection is only as good as the declared conventions and fallback rules.
+Dynamic calls, DI bindings, templates, events and shared fixtures are not
+generally captured by a PHP call graph. Always run the full suite before
+integration; do not gate release correctness solely on a selected green run.
