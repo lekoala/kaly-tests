@@ -58,8 +58,10 @@ final class FailedHistory
     public function testIds(): array
     {
         $this->load();
+        $ids = $this->ids ?? [];
+        $planning = $this->planningIds ?? [];
 
-        return array_values(array_unique(array_merge($this->ids, $this->planningIds)));
+        return array_values(array_unique(array_merge($ids, $planning)));
     }
 
     /**
@@ -74,7 +76,7 @@ final class FailedHistory
         array $plannedIds = [],
     ): void {
         $this->load();
-        $failed = array_fill_keys($this->ids, true);
+        $failed = array_fill_keys($this->ids ?? [], true);
 
         foreach ($statuses as $id => $status) {
             if ($status === TestStatus::Passed) {
@@ -98,7 +100,7 @@ final class FailedHistory
             }
         }
 
-        $planning = array_fill_keys($this->planningIds, true);
+        $planning = array_fill_keys($this->planningIds ?? [], true);
 
         foreach ($plannedIds as $id) {
             unset($planning[$id]);
@@ -206,7 +208,10 @@ final class FailedHistory
         return array_values(array_unique($ids));
     }
 
-    /** @param callable(string): bool $keep @return list<string> */
+    /**
+     * @param callable(string): bool $keep
+     * @return list<string>
+     */
     private function prune(callable $keep): array
     {
         $this->load();
@@ -214,7 +219,7 @@ final class FailedHistory
         $planning = [];
         $removed = [];
 
-        foreach ($this->ids as $id) {
+        foreach ($this->ids ?? [] as $id) {
             if ($keep($id)) {
                 $failed[] = $id;
             } else {
@@ -222,7 +227,7 @@ final class FailedHistory
             }
         }
 
-        foreach ($this->planningIds as $id) {
+        foreach ($this->planningIds ?? [] as $id) {
             if ($keep($id)) {
                 $planning[] = $id;
             } else {
