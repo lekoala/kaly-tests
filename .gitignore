@@ -1,0 +1,14 @@
+/vendor/
+/composer.lock
+/.kaly-test/
+/.kaly-tests/
+/.mago/
+/.cache/
+/coverage/
+/.env
+/.env.local
+/.idea/
+/.vscode/
+*.log
+.DS_Store
+Thumbs.db

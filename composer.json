@@ -1,0 +1,32 @@
+{
+    "name": "lekoala/kaly-test",
+    "description": "Dependency-driven testing for PHP: compose, isolate, select and explore.",
+    "type": "library",
+    "license": "MIT",
+    "keywords": [
+        "testing",
+        "php",
+        "test-runner",
+        "dependency-injection",
+        "test-isolation"
+    ],
+    "require": {
+        "php": "^8.3",
+        "lekoala/kaly-di": "^0.4 || ^0.6"
+    },
+    "autoload": {
+        "psr-4": {
+            "Kaly\\Test\\": "src/"
+        }
+    },
+    "scripts": {
+        "test": "@php tests/run.php",
+        "test:no-assertions": "@php -d zend.assertions=-1 tests/run.php"
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {}
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.4', '8.5']
+        di: ['^0.4', '^0.6']
+    name: PHP ${{ matrix.php }} / Kaly DI ${{ matrix.di }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          tools: composer:v2
+          coverage: none
+      - run: composer validate --strict
+      - name: Resolve supported DI series
+        run: composer update --no-interaction --prefer-dist --with "lekoala/kaly-di:${{ matrix.di }}"
+      # The real independent contract harness must be imported before CI is green.
+      - run: composer test
+      - run: composer test:no-assertions
