@@ -72,19 +72,33 @@ resource which itself depends on a tagged resource inherits that tag.
 
 ## Two lifetimes
 
-In 0.1, a worker is one CLI run, or one `Runtime::invoke()` call.
+A worker is either the single in-process runner (`--workers=1`), one persistent
+child worker process (`--workers=N`), or one `Runtime::invoke()` call.
 
 | Scope | Lifetime | Typical use |
 | --- | --- | --- |
 | Test (default) | One test case, including one dataset case | Transaction, test clock, recorder, mutable application container |
-| Worker | One execution worker | Prepared database schema, expensive immutable preparation |
+| Worker | One execution worker (reused across units assigned to that worker) | Prepared database schema, expensive immutable preparation |
 
 A Test resource may depend on a Worker resource; a Worker resource may not
 depend on a Test resource. The planner refuses that composition before any
 acquisition, and the runtime container enforces the same rule. Worker-scoped
 does not mean immutable or automatically safe: the resource author owns state
-isolation. The current runner is sequential; worker scope does not imply
-parallel execution.
+isolation.
+
+### Run and worker contexts
+
+The runtime automatically provides two readonly context types to resource
+factories and tests (in sequential mode, parallel mode and `Runtime::invoke()`):
+
+- `Kaly\Tests\Resource\RunContext`: `string $id`, `string $composition`, `int $workerCount`
+- `Kaly\Tests\Resource\WorkerContext`: `RunContext $run`, `int $id`, `int $pid`
+
+Neither type can be registered manually in `ResourceDefinitions`. Use
+`$context->run->id` together with `$context->id` to namespace worker-owned
+SQLite files, PostgreSQL schemas or temporary directories so parallel workers
+and concurrent invocations never collide (for example
+`kaly_{$context->run->id}_w{$context->id}`).
 
 A resource is acquired lazily, at the first case that requests it. An ignored or
 skipped test acquires nothing. Worker resources are released once after the last
