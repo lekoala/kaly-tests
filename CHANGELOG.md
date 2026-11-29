@@ -37,5 +37,6 @@ First experimental release, ported from the validated `kaly-test` spike commit
 
 - 131 engine checks and 76 selection checks with assertions on and off.
 - 10 PostgreSQL checks against a disposable PostgreSQL 16 database.
-- Verified locally on PHP 8.3.6 with Kaly DI 0.6.1; the CI matrix covers PHP
-  8.3/8.4/8.5 and Kaly DI 0.4/0.6.
+- Verified locally on PHP 8.3.6 with Kaly DI 0.6.1, and with Kaly DI 0.4.0 for
+  the contract suite. The CI workflow declares PHP 8.3/8.4/8.5 and Kaly DI
+  0.4/0.6.

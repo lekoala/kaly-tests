@@ -81,11 +81,11 @@ Local verification on 2026-11-29 used PHP 8.3.6 and Kaly DI 0.6.1:
   checks covering a constraint error, rollback, commit visibility from a second
   connection, reset, the sequence caveat and worker invalidation after a cleanup
   failure.
-- The examples and a clean Composer consumer are verified against the packaged
-  binary before release.
+- The examples and a clean Composer consumer were verified against the packaged
+  binary. The distribution archive was installed in a second consumer.
 
 The historical experiments support the resource model and selection-before-discovery.
 They do not establish a universal speed advantage, sound impact analysis,
 long-term maintenance savings, Doctrine-specific support or concurrency
-support. CI covers PHP 8.3, 8.4 and 8.5 with Kaly DI 0.4 and 0.6; local runs do
-not substitute for that matrix.
+support. The CI workflow declares PHP 8.3, 8.4 and 8.5 with Kaly DI 0.4 and 0.6;
+local runs do not substitute for that matrix.
