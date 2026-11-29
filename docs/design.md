@@ -21,9 +21,11 @@ validation and resolves the graph before acquisition. There is no implicit
 resolution at invocation and no hidden autowiring of undeclared resources.
 
 The invocation dependency must not silently resolve additional test arguments.
-Runtime uses the same composition independently of the test runner. The engine
-does not need to understand the semantic nature of a database, mailer, HTTP
-client or other resource.
+Runtime uses the same composition independently of the test runner. Runner and
+Runtime share an internal one-case `Invocation` lifecycle for argument
+composition, callback invocation and Test cleanup; the runner owns reporting
+and the worker lifetime. The engine does not need to understand the semantic
+nature of a database, mailer, HTTP client or other resource.
 
 ## Design decisions
 
@@ -66,16 +68,17 @@ The validated engine was imported unchanged from the historical spike:
 | Imported paths | `spike/src/` to `src/`, `spike/bin/kaly-tests` to `bin/kaly-tests` |
 
 The pre-port baseline was reproduced on the historical checkout: 131 engine
-checks and 76 selection checks passed. The port keeps those counts, then adapts
-paths, namespace, binary resolution and packaging without changing engine
-behavior.
+checks and 76 selection checks passed. The import reproduced those counts, then
+adapted paths, namespace, binary resolution and packaging. Later regression
+fixes added 12 engine checks and 9 selection checks; the imported engine
+behavior is otherwise unchanged.
 
 ## Evidence and limits
 
 Local verification on 2026-11-29 used PHP 8.3.6, 8.4.1, 8.5.13 and 8.6.0 with
 Kaly DI 0.4.0 and 0.6.1:
 
-- `composer test`: 131 engine checks and 76 selection checks.
+- `composer test`: 143 engine checks and 85 selection checks.
 - `composer test:no-assertions`: the same checks with `zend.assertions=-1`
   forwarded to both child harnesses.
 - `composer test:postgres` against a disposable PostgreSQL 19 container: 10

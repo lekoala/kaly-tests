@@ -29,6 +29,11 @@ function expect(mixed $actual): Expectation;
 `TestDefinition` is returned by a test file. `Expectation` accepts the exact
 method list above; there is no `__call()` and no generated assertion.
 
+`Runtime::invoke()` rethrows the callable or acquisition exception unchanged
+when cleanup succeeds. When cleanup also fails, it throws a `ResourceException`
+whose message starts with the primary error and lists every cleanup failure;
+the primary error is available as `getPrevious()`.
+
 ## Documented exceptions
 
 | Exception | Namespace | Meaning |
@@ -57,7 +62,7 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--filter=REGEX` | none | Keep cases whose id matches; a bare value is a literal substring |
 | `--without=TAG[,TAG]` | none | Skip plans using any listed resource tag |
 | `--requires=TAG[,TAG]` | none | Keep only plans using all listed tags |
-| `--plan` | off | Print the plan without executing |
+| `--plan` | off | Print the plan without executing or writing failure history |
 | `--json=FILE` | none | Write a JSON report |
 | `--allow-risky` | off | Accept cases that executed no assertion |
 | `--bootstrap=FILE` | none | Load a project bootstrap after the package autoloader and before discovery |
@@ -70,7 +75,8 @@ configuration, discovery or Git context.
 `--bootstrap` is optional. Its path is resolved relative to the current working
 directory unless absolute. It runs after the engine autoloader and before test
 discovery, and does not replace the Composer autoloader. A normal Composer
-installation does not need it.
+installation does not need it. A bootstrap that throws is reported as a
+configuration error and exits with `2`.
 
 ## JSON report
 

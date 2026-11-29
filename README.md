@@ -49,28 +49,61 @@ return [
 ```
 
 Resource types express isolation requirements. They are application-owned PHP
-composition, not built-in adapters:
+composition, not built-in adapters. A complete example starts with an
+application component, `src/FrozenClock.php`:
 
 ```php
 <?php
 
 declare(strict_types=1);
 
-use App\Tests\Resources\TransactionalDatabase;
+namespace App;
+
+final class FrozenClock
+{
+    public function now(): string
+    {
+        return '2026-01-01 12:00:00';
+    }
+}
+```
+
+Declare its factory in `tests/resources.php`:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use App\FrozenClock;
+use Kaly\Tests\Resource\ResourceDefinitions;
+
+return ResourceDefinitions::create()
+    ->factory(FrozenClock::class, static fn (): FrozenClock => new FrozenClock());
+```
+
+Then request it by type and assert the observable result in
+`tests/Invoice.test.php`:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use App\FrozenClock;
 
 use function Kaly\Tests\expect;
 use function Kaly\Tests\test;
 
 return [
-    test('A repository saves an order', function (TransactionalDatabase $db): void {
-        // Exercise the real repository inside an isolated transaction.
-    }),
-
-    test('An outbox record is visible after commit', function (CommittedDatabase $db): void {
-        // Exercise a real commit and observe the resulting state.
+    test('Invoice uses the frozen clock', function (FrozenClock $clock): void {
+        expect($clock->now())->toBe('2026-01-01 12:00:00');
     }),
 ];
 ```
+
+The application's `App\` namespace is autoloaded by Composer; the test file only
+declares definitions.
 
 The local workflow:
 
@@ -109,8 +142,8 @@ request them.
 
 The package has not been published on Packagist yet. Until the first release,
 install it from a checkout through a Composer path repository. The installation
-command and examples are verified against a clean consumer before tagging; see
-[the release process](docs/release-process.md).
+command and examples are verified against a clean consumer before tagging. See
+[Getting started](docs/getting-started.md).
 
 ## Examples
 
@@ -120,7 +153,8 @@ they are not executable from an installed dependency.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). The historical
-spike lives in a separate repository; this repository contains the product, not
-its entire research history. [docs/design.md](docs/design.md) records the exact
-source commit and the evidence carried over from it.
+Development notes are kept in `CONTRIBUTING.md` and `AGENTS.md` in the
+development repository. The historical spike lives in a separate repository;
+this repository contains the product, not its entire research history.
+[docs/design.md](docs/design.md) records the exact source commit and the
+evidence carried over from it.

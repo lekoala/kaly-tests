@@ -28,10 +28,13 @@ The script never starts a database, refuses a database name without `test`
 unless `KALY_TEST_POSTGRES_ALLOW_DESTRUCTIVE=1` is set, and truncates only its
 own `kaly_users` table.
 
-Mago is configured in `mago.toml`, but it is not a release gate yet. The engine
-was imported unchanged and still has pre-existing lint and analysis findings;
-fixing them is a separate, deliberate change, not part of the import. Do not add
-another analyzer in the meantime.
+Mago is configured in `mago.toml`, but it is not a release gate yet. `includes`
+adds `vendor/` to symbol resolution without analyzing it, the contract harnesses
+use separate namespaces, and the resource container imports `Closure`; those
+tooling artifacts are fixed. The remaining findings are genuine complexity and
+type/flow diagnostics in the imported engine. Fixing them is a separate,
+deliberate change, not a reformat of the import. Do not add another analyzer in
+the meantime.
 
 ## Scope
 

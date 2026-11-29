@@ -23,8 +23,10 @@ it from a checkout with a Composer path repository:
 }
 ```
 
-Then run `composer update lekoala/kaly-tests`. After publication, the intended
-command is `composer require --dev lekoala/kaly-tests`.
+Then run `composer update`. A fresh project has no lock file, so Composer
+refuses a partial `composer update lekoala/kaly-tests`; the full command
+resolves the path dependency and writes the lock file. After publication, the
+intended command is `composer require --dev lekoala/kaly-tests`.
 
 Use PHP 8.3 or later. Git is required for changed-file selection, not for
 running the full suite. Resource-specific requirements belong to the consuming
@@ -111,7 +113,18 @@ vendor/bin/kaly-tests --help
 `--bootstrap=FILE` is an optional escape hatch for loading a project bootstrap
 before discovery. Its path is resolved relative to the current working
 directory unless it is absolute. It runs after the package autoloader and before
-test discovery. A normal Composer installation does not need it.
+test discovery. A normal Composer installation does not need it. A bootstrap
+that throws is a configuration error: the CLI reports it and exits with `2`.
+
+Add the local history directory to your project's `.gitignore`:
+
+```gitignore
+/.kaly-tests/
+```
+
+The selector ignores `.kaly-tests/` even when it is not ignored by Git, so an
+untracked history file cannot turn the next `--changed` run into a full run.
+`--plan` reads the failure history but never rewrites it.
 
 The complete option and report reference is in
 [Public API and compatibility](public-api.md).

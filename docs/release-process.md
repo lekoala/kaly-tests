@@ -9,7 +9,7 @@ publication. This repository contains no automatic release workflow.
 
 - [x] Package identity, namespace, binary and MIT copyright recorded. Provenance
       is documented in [design.md](design.md) with the full source SHA.
-- [x] Contract suite imported independently; 131 engine and 76 selection checks
+- [x] Contract suite imported independently; 143 engine and 85 selection checks
       pass with assertions enabled and with `zend.assertions=-1`.
 - [ ] CI matrix executed on PHP 8.3/8.4/8.5/8.6 with Kaly DI 0.4 and 0.6. The
       workflow is configured; local results are not a substitute.
@@ -22,10 +22,15 @@ publication. This repository contains no automatic release workflow.
       codes and JSON schema documented.
 - [x] `composer.json` validated strictly; executable mode, autoload files and
       `bin` verified.
+- [x] Mago tooling artifacts fixed (vendor symbols resolved, harnesses
+      namespaced, `Closure` imported). Remaining findings are genuine complexity
+      and type/flow diagnostics in the imported engine; Mago is not a 0.1.0
+      gate.
 - [x] Clean Composer consumer verified through a path repository, including the
       binary, a real test, `--plan` and `--bootstrap`. The distribution archive
       was created, inspected and installed in a second consumer.
-- [ ] README commands and code samples re-checked against the final package.
+- [x] README commands and the complete resource example executed in a fresh
+      Composer consumer with `composer update` and `vendor/bin/kaly-tests`.
 - [ ] Changelog, limitations, examples and agent guide reviewed.
 - [ ] Explicit maintainer approval for `v0.1.0`.
 

@@ -24,6 +24,20 @@ First experimental release, ported from the validated `kaly-test` spike commit
 - Independent engine and selection contract harness.
 - Opt-in PostgreSQL contract check.
 
+### Fixed
+
+- `Runtime::invoke()` keeps the callable error as the primary cause when the
+  callable and cleanup both fail; the aggregated message lists the Test and
+  Worker cleanup failures and the callable error remains `getPrevious()`.
+- A failed Worker acquisition followed by a failing partial cleanup now reports
+  both errors instead of hiding the cleanup failure in the invalidation reason.
+- Only assertions made by the test body count: an assertion in a resource
+  factory no longer makes an empty test pass.
+- `--plan` no longer rewrites the failure history; it remains read-only.
+- Selection ignores `.kaly-tests/`, so an untracked history file does not force
+  a full run, and a support file moved out of the test directory widens the run.
+- A bootstrap that throws is reported as a configuration error with exit `2`.
+
 ### Known limits
 
 - Sequential execution only; no parallelism, success cache or coverage.
@@ -35,7 +49,7 @@ First experimental release, ported from the validated `kaly-test` spike commit
 
 ### Verification
 
-- 131 engine checks and 76 selection checks with assertions on and off.
+- 143 engine checks and 85 selection checks with assertions on and off.
 - 10 PostgreSQL checks against a disposable PostgreSQL 19 database.
 - Verified locally on PHP 8.3.6, 8.4.1, 8.5.13 and 8.6.0, with Kaly DI 0.4.0 and
   0.6.1. The CI workflow declares PHP 8.3/8.4/8.5/8.6 and Kaly DI 0.4/0.6.

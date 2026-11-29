@@ -58,7 +58,8 @@ change must not disappear behind an earlier mapping.
   (`tests/<module>/`).
 - A renamed test file selects its new path and prunes the old failure identity.
 - A changed file under the test directory that is not a test file forces a full
-  run (support fixtures are not analyzed).
+  run (support fixtures are not analyzed). A support file renamed out of the
+  test directory is treated as a deletion and also forces a full run.
 - A deletion or rename under `src/`, `templates/` or a mapped source forces a
   full run.
 - A change to a source module with no selected tests and no consumers forces a
@@ -66,6 +67,7 @@ change must not disappear behind an earlier mapping.
 - Unclassified changes outside known conventions force a full run.
 - Markdown files and `docs/` are ignored, unless the same change also touches a
   non-documentation path.
+- `.kaly-tests/` is local engine state and is ignored.
 - The following paths force a full run by default: `composer.json`,
   `composer.lock`, `phpunit.xml`, `phpunit.xml.dist`, `mago.toml`,
   `phpstan.neon`, `.github/`, `.onedev/`, `<tests>/resources.php` and
@@ -79,12 +81,15 @@ change widens selection rather than silently dropping tests.
 Previous failures are added to the candidate files until they pass or their file
 disappears. The default store is `.kaly-tests/failed.json`; change it with
 `--failed-history=FILE`, or disable it with `--no-failed-history`. A plan does
-not write history. Skipped and excluded cases are never treated as successes. A
-risky case is retained unless the run used `--allow-risky`.
+not write history: `--plan` reads the store for selection but never prunes or
+updates it. Skipped and excluded cases are never treated as successes. A risky
+case is retained unless the run used `--allow-risky`.
 
-The history is a local JSON file with no locking. Concurrent runs and branch
-switches can race or carry stale identities; delete the file if it becomes
-inconsistent. It is not a correctness guarantee.
+The history is a local JSON file with no locking. Add `.kaly-tests/` to
+`.gitignore`: the selector already ignores it, so an untracked history file does
+not force a full run. Concurrent runs and branch switches can race or carry
+stale identities; delete the file if it becomes inconsistent. It is not a
+correctness guarantee.
 
 ## Outcomes
 
