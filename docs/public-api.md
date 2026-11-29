@@ -57,7 +57,7 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--tests=DIR` | from `SelectionConfig::tests()`, else `tests` | Test directory; overrides the configured directories for this run |
+| `--tests=DIR` | from `SelectionConfig::tests()`, else `tests` | Restrict the inventory to this directory; maps and modules still come from the selection file |
 | `--resources=FILE` | `<tests>/resources.php` | Resource definitions |
 | `--selection=FILE` | `<tests>/selection.php` | Selection configuration |
 | `--changed[=REF]` | off | Select from working-tree changes, optionally since a Git reference |
@@ -78,9 +78,9 @@ configuration, discovery or Git context.
 
 By default, a full run discovers every directory declared by
 `SelectionConfig::tests()`. When no selection file exists, that is `tests`. An
-explicit `--tests=DIR` overrides the configured directories for the current
-invocation; `--changed` still uses the selection configuration for its
-candidate inventory.
+explicit `--tests=DIR` restricts the inventory for the current invocation in
+every mode. A nested path inherits the nearest `selection.php` and
+`resources.php`, so module conventions keep working.
 
 `--bootstrap` is optional. Its path is resolved relative to the current working
 directory unless absolute. The CLI loads it after argument validation and

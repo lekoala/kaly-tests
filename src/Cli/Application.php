@@ -134,16 +134,20 @@ final class Application
             }
         }
 
-        $discoveryPaths = $options['testsExplicit']
+        // --tests restricts the inventory in every mode. Module conventions,
+        // maps and module dependencies still come from the selection file.
+        $inventoryDirectories = $options['testsExplicit']
             ? [$options['tests']]
             : $selectionConfig->testDirectories();
+        $discoveryPaths = $inventoryDirectories;
         $selectionMs = 0.0;
 
         if ($options['changed']) {
             $selectionStartedAt = hrtime(true);
             $changes = (new GitChanges())->read($this->root, $options['changedRef']);
             $previousFailures = $history?->testIds() ?? [];
-            $selection = (new ChangedSelector($selectionConfig))->select($changes, $previousFailures, $this->root);
+            $selection = (new ChangedSelector($selectionConfig, $inventoryDirectories))
+                ->select($changes, $previousFailures, $this->root);
             $selectionMs = (hrtime(true) - $selectionStartedAt) / 1_000_000;
 
             echo (new SelectionReporter())->report($selection);

@@ -635,6 +635,94 @@ checkContains('Full run: yes', $result['stdout'], 'An invalidated documentation 
 check(!str_contains($result['stdout'], 'No tests selected.'), 'The invalidated run is not an empty selection.');
 
 [$root] = repository(true);
+put($root, 'tests/selection.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Selection\SelectionConfig;
+
+return SelectionConfig::create()
+    ->tests('tests', 'extra')
+    ->map('templates/', 'tests/View/')
+    ->module('Booking', 'Shared')
+    ->module('Billing', 'Shared');
+PHP);
+put($root, 'extra/Booking/Extra.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('extra booking passes', function (): void {
+        expect(1)->toBe(1);
+    }),
+];
+PHP);
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'extra test directory']);
+
+put($root, 'extra/Booking/Extra.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('extra booking passes', function (): void {
+        expect(2)->toBe(2);
+    }),
+];
+PHP);
+$result = cli($root, ['--changed', '--plan']);
+checkContains('extra booking passes', $result['stdout'], 'Without --tests the configured extra directory is selected.');
+git($root, ['reset', '--hard']);
+
+$result = cli($root, ['--tests=tests']);
+checkSame(0, $result['exit'], 'A restricted full run exits successfully.');
+checkContains('booking passes', $result['stdout'], 'The restricted full run executes the configured tests directory.');
+check(!str_contains($result['stdout'], 'extra booking passes'), 'The restricted full run ignores the other configured directory.');
+
+put($root, 'extra/Booking/Extra.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('extra booking passes', function (): void {
+        expect(3)->toBe(3);
+    }),
+];
+PHP);
+$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+check(!str_contains($result['stdout'], 'extra booking passes'), '--tests restricts the changed inventory.');
+checkContains('outside the configured test directories', $result['stdout'], 'The excluded test file is reported.');
+git($root, ['reset', '--hard']);
+
+[$root] = repository(true);
+put($root, 'src/Booking/Service.php', "<?php // changed\n");
+$result = cli($root, ['--tests=tests/Booking', '--changed', '--plan']);
+checkContains('Selected: 1 test file(s)', $result['stdout'], '--tests=tests/Booking selects the module file.');
+checkContains('module Booking', $result['stdout'], 'Module conventions are inherited from tests/selection.php.');
+check(!str_contains($result['stdout'], 'Full run: yes'), 'The Booking restriction is not a project full run.');
+checkContains('booking passes', $result['stdout'], 'The Booking plan is printed.');
+check(!str_contains($result['stdout'], 'billing passes'), 'The Booking restriction excludes other modules.');
+
+$result = cli($root, ['--tests=tests/Booking']);
+checkSame(0, $result['exit'], 'A nested --tests directory runs successfully.');
+checkContains('booking passes', $result['stdout'], 'A nested --tests directory executes its tests.');
+check(!str_contains($result['stdout'], 'billing passes'), 'A nested --tests directory excludes other modules.');
+
+put($root, 'src/Billing/Invoice.php', "<?php // changed\n");
+$result = cli($root, ['--tests=tests/Booking', '--changed', '--plan']);
+checkContains('Full run: yes', $result['stdout'], 'A change outside the restricted inventory widens to the restricted full run.');
+check(!str_contains($result['stdout'], 'billing passes'), 'The restricted full run stays inside tests/Booking.');
+
+[$root] = repository(true);
 put($root, 'bootstrap.php', "<?php\n\n// project bootstrap\n");
 put($root, 'custom/selection.php', <<<'PHP'
 <?php

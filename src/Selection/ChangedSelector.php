@@ -37,7 +37,22 @@ use function substr;
  */
 final class ChangedSelector
 {
-    public function __construct(private readonly SelectionConfig $config) {}
+    /** @var list<string> */
+    private readonly array $conventions;
+
+    /**
+     * @param list<string>|null $testDirectories Inventory restriction. Null uses
+     *        the directories declared by the selection configuration.
+     */
+    public function __construct(
+        private readonly SelectionConfig $config,
+        private readonly ?array $testDirectories = null,
+    ) {
+        $declared = $config->declaredTestDirectories();
+        $this->conventions = $declared !== []
+            ? $declared
+            : ($testDirectories ?? $config->testDirectories());
+    }
 
     /**
      * @param list<Change> $changes
@@ -46,14 +61,15 @@ final class ChangedSelector
     public function select(array $changes, array $previousFailures, string $root): Selection
     {
         $root = rtrim(str_replace('\\', '/', $root), '/');
-        $testDirectories = $this->config->testDirectories();
+        $testDirectories = $this->inventoryDirectories();
+        $conventions = $this->conventions;
         $inventory = $this->inventory($testDirectories, $root);
 
         if ($inventory === [] && !$this->hasTestDirectory($testDirectories, $root)) {
             throw new SelectionError('No test directory found for selection: ' . implode(', ', $testDirectories));
         }
 
-        $invalidation = $this->invalidationPaths($testDirectories);
+        $invalidation = $this->invalidationPaths($conventions);
         $maps = $this->config->maps();
         $dependencies = $this->config->moduleDependencies();
 
@@ -81,6 +97,11 @@ final class ChangedSelector
 
         $markFull = static function (string $reason) use (&$fullReasons): void {
             $fullReasons[] = $reason;
+        };
+
+        $isUnderTest = function (string $candidate) use ($testDirectories, $conventions): bool {
+            return $this->isUnderTestDirectory($candidate, $testDirectories)
+                || $this->isUnderTestDirectory($candidate, $conventions);
         };
 
         foreach ($changes as $change) {
@@ -137,9 +158,7 @@ final class ChangedSelector
 
             // A support file moved out of the test directory is a deletion of
             // that support file: check the old path too.
-            if ($this->isUnderTestDirectory($path, $testDirectories)
-                || ($oldPath !== null && $this->isUnderTestDirectory($oldPath, $testDirectories))
-            ) {
+            if ($isUnderTest($path) || ($oldPath !== null && $isUnderTest($oldPath))) {
                 $markFull('test support file changed: ' . $change->describe());
                 continue;
             }
@@ -373,7 +392,7 @@ final class ChangedSelector
             return array_values(array_unique($prefixes));
         }
 
-        foreach ($this->config->testDirectories() as $directory) {
+        foreach ($this->conventions as $directory) {
             $prefixes[] = rtrim($directory, '/') . '/' . $module . '/';
         }
 
@@ -458,7 +477,7 @@ final class ChangedSelector
             return $matches[1];
         }
 
-        foreach ($this->config->testDirectories() as $directory) {
+        foreach ($this->conventions as $directory) {
             $prefix = rtrim($directory, '/') . '/';
 
             if (!str_starts_with($path, $prefix)) {
@@ -498,6 +517,12 @@ final class ChangedSelector
         }
 
         return $result;
+    }
+
+    /** @return list<string> */
+    private function inventoryDirectories(): array
+    {
+        return $this->testDirectories ?? $this->config->testDirectories();
     }
 
     /** @param list<string> $testDirectories @return list<string> */

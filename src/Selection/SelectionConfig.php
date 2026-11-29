@@ -105,6 +105,17 @@ final class SelectionConfig
     }
 
     /**
+     * Directories declared by the file, without the implicit `tests` default.
+     *
+     * @internal
+     * @return list<string>
+     */
+    public function declaredTestDirectories(): array
+    {
+        return array_values($this->testDirectories);
+    }
+
+    /**
      * @internal
      * @return list<array{source: string, target: string}>
      */

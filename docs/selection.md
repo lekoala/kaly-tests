@@ -65,9 +65,12 @@ transitively, even when a directory map matched first. This is why the
 mapped-module test exists: a binding or shared-module change must not disappear
 behind an earlier mapping.
 
-The directories declared by `tests()` are also the default inventory for a full
-run. An explicit `--tests=DIR` overrides them for that invocation, so use one or
-the other consistently in CI.
+The directories declared by `tests()` are the default inventory in every mode.
+An explicit `--tests=DIR` restricts the inventory to that path for the
+invocation, in full runs as well as `--changed` and `--plan`. Maps and module
+dependencies still come from the selection file, so a nested path such as
+`tests/Booking` inherits the nearest `selection.php` and `resources.php`.
+Without a selection file, `--tests` is also the convention root.
 
 ## Built-in rules
 
