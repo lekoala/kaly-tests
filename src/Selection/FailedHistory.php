@@ -8,6 +8,7 @@ use Kaly\Tests\Execution\TestStatus;
 
 use function array_fill_keys;
 use function array_keys;
+use function array_merge;
 use function array_unique;
 use function array_values;
 use function dirname;
@@ -33,9 +34,11 @@ use const JSON_UNESCAPED_SLASHES;
 /**
  * Minimal failure history for --changed.
  *
- * It never stores successes and never skips a test. It only remembers test ids
- * that failed (or stayed risky) so the next --changed run reintegrates them
- * even if the current diff no longer points at their file.
+ * It never stores successes and never skips a test. It remembers test ids that
+ * failed (or stayed risky), and separately remembers tests whose planning
+ * failed, so the next --changed run reintegrates them even if the current diff
+ * no longer points at their file. A planning entry is cleared as soon as the
+ * test plans successfully again.
  *
  * @internal
  */
@@ -46,42 +49,32 @@ final class FailedHistory
     /** @var list<string>|null */
     private ?array $ids = null;
 
+    /** @var list<string>|null */
+    private ?array $planningIds = null;
+
     public function __construct(private readonly string $path) {}
 
     /** @return list<string> */
     public function testIds(): array
     {
-        if ($this->ids !== null) {
-            return $this->ids;
-        }
+        $this->load();
 
-        if (!is_file($this->path)) {
-            return $this->ids = [];
-        }
-
-        $decoded = json_decode((string) file_get_contents($this->path), true);
-
-        if (!is_array($decoded) || !is_array($decoded['failed'] ?? null)) {
-            $this->warning = 'Ignoring invalid failure history: ' . $this->path;
-
-            return $this->ids = [];
-        }
-
-        $ids = [];
-
-        foreach ($decoded['failed'] as $id) {
-            if (is_string($id)) {
-                $ids[] = $id;
-            }
-        }
-
-        return $this->ids = array_values(array_unique($ids));
+        return array_values(array_unique(array_merge($this->ids, $this->planningIds)));
     }
 
-    /** @param array<string, TestStatus> $statuses */
-    public function update(array $statuses, bool $allowRisky): void
-    {
-        $failed = array_fill_keys($this->testIds(), true);
+    /**
+     * @param array<string, TestStatus> $statuses
+     * @param list<string> $planningErrors
+     * @param list<string> $plannedIds
+     */
+    public function update(
+        array $statuses,
+        bool $allowRisky,
+        array $planningErrors = [],
+        array $plannedIds = [],
+    ): void {
+        $this->load();
+        $failed = array_fill_keys($this->ids, true);
 
         foreach ($statuses as $id => $status) {
             if ($status === TestStatus::Passed) {
@@ -105,8 +98,20 @@ final class FailedHistory
             }
         }
 
+        $planning = array_fill_keys($this->planningIds, true);
+
+        foreach ($plannedIds as $id) {
+            unset($planning[$id]);
+        }
+
+        foreach ($planningErrors as $id) {
+            $planning[$id] = true;
+        }
+
         $this->ids = array_keys($failed);
         sort($this->ids);
+        $this->planningIds = array_keys($planning);
+        sort($this->planningIds);
         $this->write();
     }
 
@@ -118,25 +123,12 @@ final class FailedHistory
     public function pruneMissingFiles(string $root): array
     {
         $root = rtrim(str_replace('\\', '/', $root), '/');
-        $kept = [];
-        $removed = [];
 
-        foreach ($this->testIds() as $id) {
+        return $this->prune(static function (string $id) use ($root): bool {
             $file = explode('::', $id, 2)[0];
 
-            if (is_file($root . '/' . $file)) {
-                $kept[] = $id;
-            } else {
-                $removed[] = $id;
-            }
-        }
-
-        if ($removed !== []) {
-            $this->ids = $kept;
-            $this->write();
-        }
-
-        return $removed;
+            return is_file($root . '/' . $file);
+        });
     }
 
     /**
@@ -153,40 +145,98 @@ final class FailedHistory
     public function pruneUnknownTests(array $discoveredFiles, array $baseIds): array
     {
         $files = array_fill_keys($discoveredFiles, true);
-        $kept = [];
-        $removed = [];
 
-        foreach ($this->testIds() as $id) {
+        return $this->prune(static function (string $id) use ($files, $baseIds): bool {
             $file = explode('::', $id, 2)[0];
 
             if (!isset($files[$file])) {
-                $kept[] = $id;
-
-                continue;
+                return true;
             }
-
-            $known = false;
 
             foreach ($baseIds as $baseId) {
                 if ($id === $baseId || str_starts_with($id, $baseId . '::')) {
-                    $known = true;
-                    break;
+                    return true;
                 }
             }
 
-            if ($known) {
-                $kept[] = $id;
+            return false;
+        });
+    }
+
+    private function load(): void
+    {
+        if ($this->ids !== null) {
+            return;
+        }
+
+        $this->ids = [];
+        $this->planningIds = [];
+
+        if (!is_file($this->path)) {
+            return;
+        }
+
+        $decoded = json_decode((string) file_get_contents($this->path), true);
+
+        if (!is_array($decoded) || !is_array($decoded['failed'] ?? null)) {
+            $this->warning = 'Ignoring invalid failure history: ' . $this->path;
+
+            return;
+        }
+
+        $this->ids = $this->stringList($decoded['failed']);
+        $this->planningIds = $this->stringList($decoded['planning'] ?? null);
+    }
+
+    /** @return list<string> */
+    private function stringList(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $ids = [];
+
+        foreach ($value as $id) {
+            if (is_string($id)) {
+                $ids[] = $id;
+            }
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    /** @param callable(string): bool $keep @return list<string> */
+    private function prune(callable $keep): array
+    {
+        $this->load();
+        $failed = [];
+        $planning = [];
+        $removed = [];
+
+        foreach ($this->ids as $id) {
+            if ($keep($id)) {
+                $failed[] = $id;
+            } else {
+                $removed[] = $id;
+            }
+        }
+
+        foreach ($this->planningIds as $id) {
+            if ($keep($id)) {
+                $planning[] = $id;
             } else {
                 $removed[] = $id;
             }
         }
 
         if ($removed !== []) {
-            $this->ids = $kept;
+            $this->ids = $failed;
+            $this->planningIds = $planning;
             $this->write();
         }
 
-        return $removed;
+        return array_values(array_unique($removed));
     }
 
     private function write(): void
@@ -198,11 +248,16 @@ final class FailedHistory
         }
 
         $ids = $this->ids ?? [];
+        $planning = $this->planningIds ?? [];
         sort($ids);
+        sort($planning);
 
         file_put_contents(
             $this->path,
-            json_encode(['version' => 1, 'failed' => $ids], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n",
+            json_encode(
+                ['version' => 1, 'failed' => $ids, 'planning' => $planning],
+                JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES,
+            ) . "\n",
         );
     }
 }

@@ -95,25 +95,37 @@ final class SelectionConfig
         return $this;
     }
 
-    /** @return list<string> */
+    /**
+     * @internal
+     * @return list<string>
+     */
     public function testDirectories(): array
     {
         return $this->testDirectories === [] ? ['tests'] : array_values($this->testDirectories);
     }
 
-    /** @return list<array{source: string, target: string}> */
+    /**
+     * @internal
+     * @return list<array{source: string, target: string}>
+     */
     public function maps(): array
     {
         return $this->maps;
     }
 
-    /** @return list<string> */
+    /**
+     * @internal
+     * @return list<string>
+     */
     public function invalidationPaths(): array
     {
         return $this->invalidationPaths;
     }
 
-    /** @return array<string, list<string>> */
+    /**
+     * @internal
+     * @return array<string, list<string>>
+     */
     public function moduleDependencies(): array
     {
         return $this->moduleDependencies;

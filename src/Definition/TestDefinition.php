@@ -7,7 +7,6 @@ namespace Kaly\Tests\Definition;
 use Closure;
 use InvalidArgumentException;
 
-use function sprintf;
 use function trim;
 
 /**
@@ -69,34 +68,36 @@ final class TestDefinition
         return $this;
     }
 
+    /** @internal */
     public function name(): string
     {
         return $this->name;
     }
 
+    /** @internal */
     public function callback(): Closure
     {
         return $this->callback;
     }
 
-    /** @return list<array{name: ?string, arguments: array<int|string, mixed>}> */
+    /**
+     * @internal
+     * @return list<array{name: ?string, arguments: array<int|string, mixed>}>
+     */
     public function cases(): array
     {
         return $this->cases;
     }
 
+    /** @internal */
     public function hasCases(): bool
     {
         return $this->cases !== [];
     }
 
+    /** @internal */
     public function skipReason(): ?string
     {
         return $this->skipReason;
-    }
-
-    public function describe(): string
-    {
-        return sprintf('%s at %s', $this->name, (new \ReflectionFunction($this->callback))->getFileName() ?: 'unknown file');
     }
 }

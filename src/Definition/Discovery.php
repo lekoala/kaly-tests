@@ -32,7 +32,8 @@ use function usort;
 /**
  * Loads test files and freezes their definitions.
  *
- * Each file is required once, in a protected scope. It must return a
+ * Each file is required once from a static closure, so Discovery's locals are
+ * not exposed. PHP require is not a sandbox. The file must return a
  * TestDefinition or a list of TestDefinition. Nothing is registered globally.
  *
  * The id is derived from the relative file path and the declaration names:
@@ -132,7 +133,12 @@ final class Discovery
         ob_start();
 
         try {
-            $result = require $file;
+            // A static closure keeps Discovery's locals ($this, $relative,
+            // $bufferLevel) out of the required file's scope. PHP require is
+            // still not a security sandbox.
+            $result = (static function (string $path): mixed {
+                return require $path;
+            })($file);
         } catch (Throwable $exception) {
             while (ob_get_level() > $bufferLevel) {
                 ob_end_clean();

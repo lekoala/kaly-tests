@@ -13,6 +13,7 @@ use function array_fill_keys;
 use function array_key_exists;
 use function array_map;
 use function array_reverse;
+use function get_debug_type;
 use function implode;
 use function sprintf;
 
@@ -135,6 +136,15 @@ final class ResourceContainer implements ContainerInterface
 
         try {
             $instance = $this->injector->invoke($this->definitions->factoryFor($id));
+
+            if (!$instance instanceof $id) {
+                throw new ResourceException(sprintf(
+                    'Factory for resource "%s" returned %s; expected an instance of "%s".',
+                    $id,
+                    get_debug_type($instance),
+                    $id,
+                ));
+            }
         } catch (Throwable $exception) {
             unset($this->acquiring[$id]);
             array_pop($this->acquiringOrder);

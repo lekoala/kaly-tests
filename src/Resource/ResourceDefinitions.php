@@ -72,11 +72,13 @@ final class ResourceDefinitions
         return $this;
     }
 
+    /** @internal */
     public function has(string $id): bool
     {
         return isset($this->definitions[$id]);
     }
 
+    /** @internal */
     public function factoryFor(string $id): Closure
     {
         if (!isset($this->definitions[$id])) {
@@ -86,6 +88,7 @@ final class ResourceDefinitions
         return $this->definitions[$id]['factory'];
     }
 
+    /** @internal */
     public function releaseFor(string $id): ?Closure
     {
         if (!isset($this->definitions[$id])) {
@@ -95,7 +98,10 @@ final class ResourceDefinitions
         return $this->definitions[$id]['release'];
     }
 
-    /** @return list<string> */
+    /**
+     * @internal
+     * @return list<string>
+     */
     public function tagsFor(string $id): array
     {
         if (!isset($this->definitions[$id])) {
@@ -105,6 +111,7 @@ final class ResourceDefinitions
         return array_keys($this->definitions[$id]['tags']);
     }
 
+    /** @internal */
     public function scopeFor(string $id): Scope
     {
         if (!isset($this->definitions[$id])) {
@@ -114,7 +121,10 @@ final class ResourceDefinitions
         return $this->definitions[$id]['scope'];
     }
 
-    /** @return list<string> */
+    /**
+     * @internal
+     * @return list<string>
+     */
     public function idsWithScope(Scope $scope): array
     {
         $ids = [];
@@ -126,11 +136,5 @@ final class ResourceDefinitions
         }
 
         return $ids;
-    }
-
-    /** @return list<string> */
-    public function ids(): array
-    {
-        return array_keys($this->definitions);
     }
 }

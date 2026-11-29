@@ -55,7 +55,7 @@ final class GitChanges
             }
 
             $diff = $this->git(
-                ['diff', '--name-status', '-z', '--no-renames', trim($ref) . '...HEAD'],
+                ['diff', '--name-status', '-z', '--no-renames', '--end-of-options', trim($ref) . '...HEAD'],
                 $root,
             );
             $changes = array_merge($changes, $this->parseNameStatus($diff, $prefix));

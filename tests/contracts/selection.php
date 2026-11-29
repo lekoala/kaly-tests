@@ -276,6 +276,14 @@ function failedIds(string $root): array
     return is_array($document) && is_array($document['failed'] ?? null) ? $document['failed'] : [];
 }
 
+/** @return list<string> */
+function planningIds(string $root): array
+{
+    $document = json_decode((string) file_get_contents($root . '/.kaly-tests/failed.json'), true);
+
+    return is_array($document) && is_array($document['planning'] ?? null) ? $document['planning'] : [];
+}
+
 /** @return array{exit: int, stdout: string, stderr: string} */
 function cli(string $root, array $arguments): array
 {
@@ -372,6 +380,47 @@ $selection = select($root, $config);
 checkContains('tests/View/List.test.php', implode(',', $selection->files), 'The first map target is selected.');
 checkContains('tests/Billing/Invoice.test.php', implode(',', $selection->files), 'Every additional map target is selected.');
 check(!$selection->fullRun, 'Multiple maps for one source do not force a full run.');
+
+[$root] = repository();
+put($root, 'resources/views/mail/welcome.md', "# Welcome\n");
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'mail view']);
+put($root, 'resources/views/mail/welcome.md', "# Welcome updated\n");
+$config = SelectionConfig::create()
+    ->tests('tests')
+    ->map('resources/views/', 'tests/View/');
+$selection = select($root, $config);
+checkContains('tests/View/List.test.php', implode(',', $selection->files), 'A mapped Markdown asset selects its mapped tests.');
+check(!$selection->fullRun, 'A mapped Markdown asset does not force a full run.');
+
+$root = sys_get_temp_dir() . '/kaly-selection-custom-' . bin2hex(random_bytes(5));
+mkdir($root, 0o777, true);
+SmokeState::$fixtures[] = $root;
+git($root, ['init', '-b', 'main']);
+git($root, ['config', 'user.email', 'test@example.com']);
+git($root, ['config', 'user.name', 'Test']);
+git($root, ['config', 'commit.gpgsign', 'false']);
+put($root, 'src/Booking/Service.php', "<?php\n");
+put($root, 'src/Reporting/Report.php', "<?php\n");
+put($root, 'spec/Booking/Booking.test.php', "<?php\n");
+put($root, 'spec/Booking/Other.test.php', "<?php\n");
+put($root, 'spec/Reporting/Report.test.php', "<?php\n");
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'custom test directory']);
+$config = SelectionConfig::create()
+    ->tests('spec')
+    ->map('src/Reporting/', 'spec/Reporting/')
+    ->module('Reporting', 'Booking');
+put($root, 'src/Booking/Service.php', "<?php // changed\n");
+$selection = select($root, $config);
+checkContains('spec/Booking/Booking.test.php', implode(',', $selection->files), 'A custom test directory keeps the changed module tests.');
+checkContains('spec/Reporting/Report.test.php', implode(',', $selection->files), 'A custom test directory keeps the consumer tests.');
+check(!$selection->fullRun, 'A custom test directory with selected consumers does not force a full run.');
+
+git($root, ['checkout', '--', 'src/Booking/Service.php']);
+unlink($root . '/spec/Booking/Other.test.php');
+$selection = select($root, $config);
+checkContains('spec/Booking/Booking.test.php', implode(',', $selection->files), 'A deleted test in a custom directory selects its module.');
 
 [$root, $config] = mappedRepository();
 put($root, 'src/Knowledge/Scanner.php', "<?php // changed\n");
@@ -527,6 +576,38 @@ checkSame(0, $result['exit'], 'A stray test file does not break the plan.');
 checkContains('outside the configured test directories', $result['stdout'], 'The stray test file is warned about.');
 checkContains('No tests selected.', $result['stdout'], 'The stray test file is not loaded.');
 
+[$root] = repository(true);
+put($root, 'tests/selection.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Selection\SelectionConfig;
+
+return SelectionConfig::create()->tests('tests', 'modules/Pay/tests');
+PHP);
+put($root, 'modules/Pay/tests/Pay/Two.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('pay passes', function (): void {
+        expect(1)->toBe(1);
+    }),
+];
+PHP);
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'second test directory']);
+$result = cli($root, []);
+checkSame(0, $result['exit'], 'A full run reads every configured test directory.');
+checkContains('modules/Pay/tests/Pay/Two.test.php', $result['stdout'], 'The configured second directory is executed.');
+
+$result = cli($root, ['--tests=tests']);
+checkSame(0, $result['exit'], 'An explicit --tests run still works.');
+check(!str_contains($result['stdout'], 'modules/Pay/tests/Pay/Two.test.php'), 'An explicit --tests overrides the configured directories.');
+
 [$root, $config] = repository(true);
 put($root, 'tests/Booking/Failing.test.php', <<<'PHP'
 <?php
@@ -666,6 +747,49 @@ $result = cli($root, ['--tests=tests', '--changed', '--without=database']);
 checkSame(0, $result['exit'], '--without excludes a previously failed database test.');
 checkContains('No tests selected.', $result['stdout'], 'The excluded database test leaves no selection.');
 check(in_array($dbFailedId, failedIds($root), true), '--without does not clear the failure history.');
+
+[$root] = repository(true);
+put($root, 'tests/Booking/ArrayObject.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('needs array object', function (\ArrayObject $value): void {
+        expect($value['ok'])->toBeTrue();
+    }),
+];
+PHP);
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'planning failure']);
+$result = cli($root, ['--tests=tests']);
+checkSame(1, $result['exit'], 'A planning error fails the full run.');
+$planningId = 'tests/Booking/ArrayObject.test.php::needs array object';
+check(in_array($planningId, planningIds($root), true), 'A planning error is retained in the history.');
+check(!in_array($planningId, failedIds($root), true), 'A planning error is kept apart from ordinary failures.');
+
+$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+checkSame(1, $result['exit'], 'A clean --changed run reintegrates a planning failure.');
+checkContains('ArrayObject.test.php', $result['stdout'], 'The planning failure is selected from history.');
+checkContains('not a registered resource', $result['stdout'], 'The planning failure is reported again.');
+
+put($root, 'tests/resources.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+
+return ResourceDefinitions::create()
+    ->factory(\ArrayObject::class, static fn (): \ArrayObject => new \ArrayObject(['ok' => true]));
+PHP);
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'register array object']);
+$result = cli($root, ['--tests=tests', '--changed']);
+checkSame(0, $result['exit'], 'A resolved planning failure runs and passes.');
+check(!in_array($planningId, planningIds($root), true), 'A resolved planning failure is cleared from the history.');
+check(!in_array($planningId, failedIds($root), true), 'A resolved planning failure is not left as an ordinary failure.');
 
 [$root] = repository(true);
 put($root, 'tests/Booking/Duplicate.test.php', <<<'PHP'

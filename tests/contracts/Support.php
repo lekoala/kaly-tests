@@ -201,6 +201,10 @@ final class AssertingResource
     }
 }
 
+final class WrongTypeResource
+{
+}
+
 final class BrokenWorkerOnCleanup
 {
     public function __construct(public readonly WorkerCleanupFailing $worker)

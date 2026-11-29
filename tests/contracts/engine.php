@@ -34,6 +34,7 @@ use Kaly\Tests\Smoke\WorkerCleanupFailing;
 use Kaly\Tests\Smoke\WorkerDependent;
 use Kaly\Tests\Smoke\WorkerNeedsTest;
 use Kaly\Tests\Smoke\WorkerResource;
+use Kaly\Tests\Smoke\WrongTypeResource;
 
 $expectedAssertions = getenv('KALY_TEST_EXPECT_ASSERTIONS');
 
@@ -74,6 +75,11 @@ function checkSame(mixed $expected, mixed $actual, string $message): void
     }
 
     SmokeState::$checks++;
+}
+
+function checkContains(string $needle, string $haystack, string $message): void
+{
+    check(str_contains($haystack, $needle), $message . ' (missing: ' . $needle . ')');
 }
 
 function fixture(string $code, string $filename = 'test.test.php'): string
@@ -492,6 +498,16 @@ checkSame(TestStatus::Error, $partialResult->results[0]->status, 'A failed acqui
 check(str_contains($partialResult->results[0]->message, 'factory failed'), 'The acquisition error is reported.');
 checkSame(1, Tracked::$released, 'Resources already acquired are released after a partial failure.');
 
+$wrongTypeResources = ResourceDefinitions::create()
+    ->factory(WrongTypeResource::class, static fn (): object => new \stdClass());
+[, $wrongType] = runCode(
+    'return [\Kaly\Tests\test("wrong", function (\Kaly\Tests\Smoke\WrongTypeResource $resource): void {})];',
+    $wrongTypeResources,
+);
+checkSame(TestStatus::Error, $wrongType->results[0]->status, 'A factory returning the wrong type is an error.');
+check(str_contains($wrongType->results[0]->message, 'Factory for resource'), 'The wrong factory is named.');
+check(str_contains($wrongType->results[0]->message, 'stdClass'), 'The returned type is reported.');
+
 [, $cleanupResult] = runCode(
     'return [\Kaly\Tests\test("cleanup", function (\Kaly\Tests\Smoke\CleanupFailing $resource): void { \Kaly\Tests\expect(1)->toBe(1); })];',
     resources(),
@@ -694,6 +710,13 @@ try {
 checkSame(3, WorkerResource::$released, 'Runtime releases the worker scope when the callable throws.');
 checkSame(3, PerCaseResource::$released, 'Runtime releases the test resource when the callable throws.');
 
+try {
+    $runtime->invoke(static fn (\Kaly\Tests\Smoke\Unknown $unknown): null => null);
+    check(false, 'Runtime should reject an invalid signature with a documented exception.');
+} catch (ResourceException $exception) {
+    check(str_contains($exception->getMessage(), 'not a registered resource'), 'Runtime reports the invalid resource.');
+}
+
 $cleanupRuntime = new Runtime(workerResources());
 
 try {
@@ -751,6 +774,22 @@ $required = cli(['--tests=examples/resources', '--requires=database', '--plan'])
 checkSame(0, $required['exit'], 'CLI --requires exits successfully.');
 check(str_contains($required['stdout'], 'Repository returns active users'), 'CLI --requires keeps tagged tests.');
 check(!str_contains($required['stdout'], 'Price includes VAT'), 'CLI --requires drops unrelated tests.');
+
+$mergedWithout = cli(['--tests=examples/resources', '--without=database', '--without=missing', '--plan']);
+checkSame(0, $mergedWithout['exit'], 'Repeated --without exits successfully.');
+check(!str_contains($mergedWithout['stdout'], 'Repository returns active users'), 'Repeated --without accumulates tags.');
+
+$mergedRequires = cli(['--tests=examples/resources', '--requires=database', '--requires=missing']);
+checkSame(0, $mergedRequires['exit'], 'Repeated --requires exits successfully.');
+checkContains('No tests selected.', $mergedRequires['stdout'], 'Repeated --requires accumulates tags.');
+
+$emptyTests = cli(['--tests=']);
+checkSame(2, $emptyTests['exit'], 'CLI refuses an empty --tests directory.');
+check(str_contains($emptyTests['stderr'], 'non-empty directory'), 'The empty --tests directory is reported.');
+
+$invalidRegex = cli(['--tests=examples/basic', '--filter=/[/']);
+checkSame(2, $invalidRegex['exit'], 'CLI refuses an invalid --filter expression.');
+check(str_contains($invalidRegex['stderr'], 'InvalidArgumentException'), 'The CLI reports the exception class.');
 
 $bootstrap = sys_get_temp_dir() . '/kaly-bootstrap-' . bin2hex(random_bytes(6)) . '.php';
 $bootstrapMarker = $bootstrap . '.marker';

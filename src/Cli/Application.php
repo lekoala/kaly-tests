@@ -6,7 +6,6 @@ namespace Kaly\Tests\Cli;
 
 use InvalidArgumentException;
 use Kaly\Tests\Definition\Discovery;
-use Kaly\Tests\Definition\DiscoveryError;
 use Kaly\Tests\Execution\RunResult;
 use Kaly\Tests\Execution\Runner;
 use Kaly\Tests\Planning\Planner;
@@ -28,8 +27,10 @@ use function array_diff;
 use function array_filter;
 use function array_intersect;
 use function array_map;
+use function array_merge;
 use function array_slice;
 use function array_sum;
+use function array_unique;
 use function array_values;
 use function dirname;
 use function explode;
@@ -68,12 +69,8 @@ final class Application
     {
         try {
             return $this->execute($argv);
-        } catch (DiscoveryError $exception) {
-            fwrite(STDERR, 'kaly-tests: ' . $exception->getMessage() . "\n");
-
-            return 2;
         } catch (Throwable $exception) {
-            fwrite(STDERR, 'kaly-tests: ' . $exception->getMessage() . "\n");
+            fwrite(STDERR, 'kaly-tests: ' . $exception::class . ': ' . $exception->getMessage() . "\n");
 
             return 2;
         }
@@ -103,12 +100,21 @@ final class Application
             }
         }
 
-        $discoveryPaths = [$options['tests']];
+        // SelectionConfig::tests() is the default inventory for both a full run
+        // and --changed. An explicit --tests=DIR overrides it for this run.
+        $selectionConfig = SelectionConfig::create()->tests($options['tests']);
+
+        if ($options['changed'] || !$options['testsExplicit']) {
+            $selectionConfig = $this->loadSelection($options['selection'], $options['tests'], $options['selectionExplicit']);
+        }
+
+        $discoveryPaths = $options['testsExplicit']
+            ? [$options['tests']]
+            : $selectionConfig->testDirectories();
         $selectionMs = 0.0;
 
         if ($options['changed']) {
             $selectionStartedAt = hrtime(true);
-            $selectionConfig = $this->loadSelection($options['selection'], $options['tests'], $options['selectionExplicit']);
             $changes = (new GitChanges())->read($this->root, $options['changedRef']);
             $previousFailures = $history?->testIds() ?? [];
             $selection = (new ChangedSelector($selectionConfig))->select($changes, $previousFailures, $this->root);
@@ -200,7 +206,18 @@ final class Application
                 $statuses[$case->id] = $case->status;
             }
 
-            $history->update($statuses, $options['allowRisky']);
+            $planningErrorIds = [];
+            $plannedIds = [];
+
+            foreach ($planning->errors as $error) {
+                $planningErrorIds[] = $error['id'];
+            }
+
+            foreach ($planning->plans as $plan) {
+                $plannedIds[] = $plan->id;
+            }
+
+            $history->update($statuses, $options['allowRisky'], $planningErrorIds, $plannedIds);
 
             if ($history->warning !== null) {
                 fwrite(STDERR, 'kaly-tests: ' . $history->warning . "\n");
@@ -232,6 +249,7 @@ final class Application
      * @param list<string> $arguments
      * @return array{
      *   tests: string,
+     *   testsExplicit: bool,
      *   resources: ?string,
      *   resourcesExplicit: bool,
      *   selection: ?string,
@@ -253,6 +271,7 @@ final class Application
     {
         $options = [
             'tests' => 'tests',
+            'testsExplicit' => false,
             'resources' => null,
             'resourcesExplicit' => false,
             'selection' => null,
@@ -304,7 +323,14 @@ final class Application
             }
 
             if (str_starts_with($argument, '--tests=')) {
-                $options['tests'] = substr($argument, 8);
+                $tests = trim(substr($argument, 8));
+
+                if ($tests === '') {
+                    throw new InvalidArgumentException('--tests requires a non-empty directory.');
+                }
+
+                $options['tests'] = $tests;
+                $options['testsExplicit'] = true;
                 continue;
             }
 
@@ -331,12 +357,18 @@ final class Application
             }
 
             if (str_starts_with($argument, '--without=')) {
-                $options['without'] = $this->tags(substr($argument, 10));
+                $options['without'] = array_values(array_unique(array_merge(
+                    $options['without'],
+                    $this->tags(substr($argument, 10)),
+                )));
                 continue;
             }
 
             if (str_starts_with($argument, '--requires=')) {
-                $options['requires'] = $this->tags(substr($argument, 11));
+                $options['requires'] = array_values(array_unique(array_merge(
+                    $options['requires'],
+                    $this->tags(substr($argument, 11)),
+                )));
                 continue;
             }
 

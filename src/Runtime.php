@@ -11,6 +11,7 @@ use Kaly\Tests\Definition\TestDefinition;
 use Kaly\Tests\Execution\ForbiddenContainer;
 use Kaly\Tests\Execution\Invocation;
 use Kaly\Tests\Planning\Planner;
+use Kaly\Tests\Planning\PlanningError;
 use Kaly\Tests\Resource\ResourceContainer;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Resource\ResourceException;
@@ -33,7 +34,13 @@ final class Runtime
     {
         $definition = new TestDefinition('runtime', $callback);
         $test = new DiscoveredTest('runtime', '<runtime>', $definition);
-        $plan = (new Planner($this->resources))->plan($test);
+
+        try {
+            $plan = (new Planner($this->resources))->plan($test);
+        } catch (PlanningError $exception) {
+            throw new ResourceException($exception->getMessage(), 0, $exception);
+        }
+
         $case = $plan->cases[0];
 
         $worker = ResourceContainer::worker($this->resources);

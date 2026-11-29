@@ -105,6 +105,17 @@ final class ChangedSelector
             }
 
             if ($this->isDocumentation($path) && ($oldPath === null || $this->isDocumentation($oldPath))) {
+                // A mapped source may contain documentation-like assets, such
+                // as Markdown mail templates. The map is explicit, so it wins
+                // over the generic documentation exclusion.
+                if (($change->status === Change::MODIFIED || $change->status === Change::ADDED)
+                    && $this->selectMappedPath($path, $maps, $selectPrefix)
+                ) {
+                    if (preg_match('#^src/([^/]+)/#', $path, $matches) === 1) {
+                        $this->selectConsumers($matches[1], $dependencies, $maps, $selectPrefix);
+                    }
+                }
+
                 continue;
             }
 
@@ -139,10 +150,14 @@ final class ChangedSelector
 
             if (preg_match('#^src/([^/]+)/#', $path, $matches) === 1) {
                 $module = $matches[1];
-                $selectedModule = $selectPrefix(
-                    $this->testPrefixForModule($module, $maps),
-                    'module ' . $module . ' (' . $path . ')',
-                );
+                $selectedModule = false;
+
+                foreach ($this->testPrefixesForModule($module, $maps) as $prefix) {
+                    $selectedModule = $selectPrefix(
+                        $prefix,
+                        'module ' . $module . ' (' . $path . ')',
+                    ) || $selectedModule;
+                }
 
                 $selectedConsumers = $this->selectConsumers($module, $dependencies, $maps, $selectPrefix);
 
@@ -251,7 +266,9 @@ final class ChangedSelector
             $module = $this->moduleOfPath($oldPath ?? $change->path);
 
             if ($module !== null) {
-                $selectPrefix('tests/' . $module . '/', 'test file deleted: ' . $change->path);
+                foreach ($this->testPrefixesForModule($module, $this->config->maps()) as $prefix) {
+                    $selectPrefix($prefix, 'test file deleted: ' . $change->path);
+                }
             }
 
             return;
@@ -331,23 +348,32 @@ final class ChangedSelector
     }
 
     /**
-     * The test directory for a module is either the configured map for
-     * src/<module>, or the default tests/<module>. This keeps module
-     * dependency propagation working when tests live outside tests/.
+     * A module's tests may live in every configured test directory. An
+     * explicit map for src/<module> replaces those default prefixes.
      *
      * @param list<array{source: string, target: string}> $maps
+     * @return list<string>
      */
-    private function testPrefixForModule(string $module, array $maps): string
+    private function testPrefixesForModule(string $module, array $maps): array
     {
         $source = 'src/' . $module . '/';
+        $prefixes = [];
 
         foreach ($maps as $map) {
             if ($map['source'] === $source) {
-                return $map['target'];
+                $prefixes[] = $map['target'];
             }
         }
 
-        return 'tests/' . $module . '/';
+        if ($prefixes !== []) {
+            return array_values(array_unique($prefixes));
+        }
+
+        foreach ($this->config->testDirectories() as $directory) {
+            $prefixes[] = rtrim($directory, '/') . '/' . $module . '/';
+        }
+
+        return array_values(array_unique($prefixes));
     }
 
     /**
@@ -359,10 +385,12 @@ final class ChangedSelector
         $selected = false;
 
         foreach ($this->modulesDependingOn($module, $dependencies) as $consumer) {
-            $selected = $selectPrefix(
-                $this->testPrefixForModule($consumer, $maps),
-                'module dependency ' . $consumer . ' -> ' . $module,
-            ) || $selected;
+            foreach ($this->testPrefixesForModule($consumer, $maps) as $prefix) {
+                $selected = $selectPrefix(
+                    $prefix,
+                    'module dependency ' . $consumer . ' -> ' . $module,
+                ) || $selected;
+            }
         }
 
         return $selected;
@@ -426,8 +454,18 @@ final class ChangedSelector
             return $matches[1];
         }
 
-        if (preg_match('#^tests/([^/]+)/#', $path, $matches) === 1) {
-            return $matches[1];
+        foreach ($this->config->testDirectories() as $directory) {
+            $prefix = rtrim($directory, '/') . '/';
+
+            if (!str_starts_with($path, $prefix)) {
+                continue;
+            }
+
+            $parts = explode('/', substr($path, strlen($prefix)), 2);
+
+            if (isset($parts[1]) && $parts[0] !== '') {
+                return $parts[0];
+            }
         }
 
         return null;
