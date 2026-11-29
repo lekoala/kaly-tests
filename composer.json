@@ -21,7 +21,7 @@
         "lekoala/kaly-di": "^0.4 || ^0.6"
     },
     "require-dev": {
-        "carthage-software/mago": "1.60.2"
+        "carthage-software/mago": "1.61.0"
     },
     "bin": [
         "bin/kaly-tests"
