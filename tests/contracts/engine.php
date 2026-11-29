@@ -10,10 +10,12 @@ use Kaly\Tests\Definition\DiscoveryError;
 use Kaly\Tests\Examples\PostgresConnection;
 use Kaly\Tests\Execution\RunResult;
 use Kaly\Tests\Execution\Runner;
+use Kaly\Tests\Execution\TestResult;
 use Kaly\Tests\Execution\TestStatus;
 use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Planning\PlanningResult;
 use Kaly\Tests\Reporting\JsonReporter;
+use Kaly\Tests\Reporting\TextReporter;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Resource\ResourceException;
 use Kaly\Tests\Resource\Scope;
@@ -753,6 +755,48 @@ try {
 }
 
 // ---------------------------------------------------------------------------
+// Result accounting
+// ---------------------------------------------------------------------------
+
+$complete = new RunResult(
+    [new TestResult('a', TestStatus::Passed, '', 1)],
+    [],
+    0.0,
+    [],
+    [],
+    ['a'],
+);
+check($complete->isComplete(), 'A result covers every expected id.');
+checkSame([], $complete->missingIds(), 'A complete result has no missing ids.');
+check($complete->isSuccessful(), 'A complete passing result is successful.');
+
+$incomplete = new RunResult(
+    [new TestResult('a', TestStatus::Passed, '', 1)],
+    [],
+    0.0,
+    [],
+    [],
+    ['a', 'b'],
+);
+check(!$incomplete->isComplete(), 'A missing result makes the run incomplete.');
+checkSame(['b'], $incomplete->missingIds(), 'The missing id is reported.');
+check(!$incomplete->isSuccessful(), 'An incomplete run is not successful.');
+checkContains('MISSING b', (new TextReporter())->report($incomplete, false), 'The text report lists the missing case.');
+
+$duplicate = new RunResult(
+    [
+        new TestResult('a', TestStatus::Passed, '', 1),
+        new TestResult('a', TestStatus::Passed, '', 1),
+    ],
+    [],
+    0.0,
+    [],
+    [],
+    ['a'],
+);
+check(!$duplicate->isComplete(), 'A duplicate result id makes the run incomplete.');
+
+// ---------------------------------------------------------------------------
 // CLI integration
 // ---------------------------------------------------------------------------
 
@@ -854,6 +898,9 @@ $document = json_decode((string) file_get_contents($jsonPath), true);
 check(is_array($document), 'The JSON report is valid.');
 checkSame(8, $document['totals']['passed'] ?? null, 'The JSON report counts eight passed tests.');
 checkSame(8, count($document['tests'] ?? []), 'The JSON report lists every case.');
+checkSame(8, $document['totals']['expected'] ?? null, 'The JSON report counts expected cases.');
+checkSame(0, $document['totals']['missing'] ?? null, 'The JSON report counts missing cases.');
+checkSame([], $document['missing'] ?? null, 'The JSON report lists no missing ids.');
 check(isset($document['phases']['discoveryMs'], $document['phases']['planningMs'], $document['phases']['acquisitionMs']), 'The JSON report exposes phases.');
 
 $temporaryCase = null;

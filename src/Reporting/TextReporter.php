@@ -27,6 +27,10 @@ final class TextReporter
             $lines[] = sprintf('RUNTIME %s: %s', $error['id'], $error['message']);
         }
 
+        foreach ($result->missingIds() as $id) {
+            $lines[] = sprintf('MISSING %s: planned case produced no result', $id);
+        }
+
         foreach ($result->results as $case) {
             $lines[] = sprintf('%-7s %s', strtoupper($case->status->value), $case->id);
 

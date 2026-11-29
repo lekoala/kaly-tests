@@ -216,6 +216,14 @@ final class Application
             return 0;
         }
 
+        $expectedIds = [];
+
+        foreach ($plans as $plan) {
+            foreach ($plan->cases as $case) {
+                $expectedIds[] = $case->id;
+            }
+        }
+
         $runner = new Runner($resources);
         $executionStartedAt = hrtime(true);
         $raw = $runner->run($plans);
@@ -227,6 +235,7 @@ final class Application
             $raw->durationMs,
             $raw->workerResources,
             $raw->runtimeErrors,
+            $expectedIds,
         );
 
         if ($history !== null) {

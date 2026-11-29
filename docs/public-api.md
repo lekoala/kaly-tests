@@ -94,8 +94,11 @@ exits with `2`. A changed bootstrap inside the workspace invalidates
 ## JSON report
 
 `--json=FILE` writes a document with `schemaVersion: 1`, `totals`, `phases`,
-`planningErrors`, `runtimeErrors`, `workerResources`, `selection` (or `null`
-without `--changed`) and `tests`. Each test exposes `id`, `status`, `message`,
+`planningErrors`, `runtimeErrors`, `missing`, `workerResources`, `selection`
+(or `null` without `--changed`) and `tests`. `totals.expected` counts the
+planned cases and `missing` lists the planned ids that produced no terminal
+result; the text report prints a `MISSING` line for each one and the run exits
+with `1`. Each test exposes `id`, `status`, `message`,
 `assertions`, `durationMs`, `acquisitionMs`, `testMs`, `cleanupMs` and
 `resources`. This schema is an experimental output for tooling, not a frozen
 format; changes are recorded in the changelog.

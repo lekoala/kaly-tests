@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Execution;
 
+use function array_keys;
 use function count;
 use function sprintf;
 
@@ -15,6 +16,7 @@ final class RunResult
      * @param list<array{id: string, message: string}> $planningErrors
      * @param list<string> $workerResources
      * @param list<array{id: string, message: string}> $runtimeErrors
+     * @param list<string> $expectedIds
      */
     public function __construct(
         public readonly array $results,
@@ -22,7 +24,58 @@ final class RunResult
         public readonly float $durationMs,
         public readonly array $workerResources = [],
         public readonly array $runtimeErrors = [],
+        public readonly array $expectedIds = [],
     ) {}
+
+    /**
+     * Planned case ids that produced no terminal result.
+     *
+     * Expected ids are supplied by the caller that built the plan. A missing
+     * result is never a silent pass: the run is incomplete and unsuccessful.
+     *
+     * @return list<string>
+     */
+    public function missingIds(): array
+    {
+        if ($this->expectedIds === []) {
+            return [];
+        }
+
+        $received = [];
+
+        foreach ($this->results as $result) {
+            $received[$result->id] = true;
+        }
+
+        $missing = [];
+
+        foreach ($this->expectedIds as $id) {
+            if (!isset($received[$id])) {
+                $missing[$id] = true;
+            }
+        }
+
+        return array_keys($missing);
+    }
+
+    public function isComplete(): bool
+    {
+        if ($this->missingIds() !== []) {
+            return false;
+        }
+
+        $seen = [];
+
+        foreach ($this->results as $result) {
+            if (isset($seen[$result->id])) {
+                return false;
+            }
+
+            $seen[$result->id] = true;
+        }
+
+        return true;
+    }
 
     /** @return array<string, int> */
     public function counts(): array
@@ -55,7 +108,7 @@ final class RunResult
 
     public function isSuccessful(bool $allowRisky = false): bool
     {
-        if ($this->planningErrors !== [] || $this->runtimeErrors !== []) {
+        if (!$this->isComplete() || $this->planningErrors !== [] || $this->runtimeErrors !== []) {
             return false;
         }
 

@@ -9,6 +9,7 @@ use Kaly\Tests\Selection\Change;
 use Kaly\Tests\Selection\Selection;
 
 use function array_map;
+use function count;
 
 /** @internal */
 final class JsonReporter
@@ -19,6 +20,8 @@ final class JsonReporter
         $totals = $result->counts();
         $totals['assertions'] = $result->assertions();
         $totals['timeMs'] = $result->durationMs;
+        $totals['expected'] = count($result->expectedIds);
+        $totals['missing'] = count($result->missingIds());
 
         return [
             'schemaVersion' => 1,
@@ -26,6 +29,7 @@ final class JsonReporter
             'phases' => $phases,
             'planningErrors' => $result->planningErrors,
             'runtimeErrors' => $result->runtimeErrors,
+            'missing' => $result->missingIds(),
             'workerResources' => $result->workerResources,
             'selection' => $selection === null ? null : [
                 'fullRun' => $selection->fullRun,
