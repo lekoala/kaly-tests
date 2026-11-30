@@ -103,8 +103,11 @@ publication. This repository contains no automatic release workflow.
       `tests`, `AGENTS.md` and `composer.lock` excluded; installed from the zip
       in a clean consumer, 2/2 cases, no nested `vendor`.
 - [x] CI matrix for 0.2 on the release commit `5fd48a8` (run `46418656023`).
-- [ ] Maintainer approval and tag `0.2.0`.
-- [ ] Publish and verify a clean install from the published distribution.
+- [x] Maintainer approval and tag `0.2.0` (published on `92f47af`).
+- [x] CI on the tag `0.2.0` (run `46419504500`) is green.
+- [x] Published distribution verified: clean Composer install from the tag
+      through a VCS repository, 2/2 cases sequential and with `--workers=2`, no
+      nested `vendor` and no tests in the package. Packagist is not configured.
 
 After publication, verify a clean installation from the published distribution.
 Record actual results. Do not rewrite or silently replace a published tag.
