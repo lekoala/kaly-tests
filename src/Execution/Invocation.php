@@ -91,4 +91,10 @@ final class Invocation
     {
         return $this->container->acquiredIds();
     }
+
+    /** @return array<string, array{scope: string, acquisitions: int, acquisitionMs: float, cleanupMs: float}> */
+    public function stats(): array
+    {
+        return $this->container->stats();
+    }
 }

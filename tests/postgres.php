@@ -26,7 +26,9 @@ use Kaly\Tests\Examples\PostgresTransaction;
 use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Resource\ResourceException;
+use Kaly\Tests\Resource\RunContext;
 use Kaly\Tests\Resource\Scope;
+use Kaly\Tests\Resource\WorkerContext;
 
 use function Kaly\Tests\expect;
 use function Kaly\Tests\test;
@@ -249,5 +251,181 @@ check(
     in_array(PostgresConnection::class, $invalidation->workerResources, true),
     'The worker resource was acquired before invalidation.',
 );
+
+// WorkerContext-based per-run/per-worker PostgreSQL schema isolation
+final class IsolatedSchema
+{
+    public function __construct(
+        public readonly PDO $pdo,
+        public readonly string $schema,
+    ) {}
+
+    public function insert(string $name): void
+    {
+        $this->pdo->prepare('INSERT INTO kaly_isolated_users (name) VALUES (?)')->execute([$name]);
+    }
+
+    public function count(): int
+    {
+        return (int) $this->pdo->query('SELECT COUNT(*) FROM kaly_isolated_users')->fetchColumn();
+    }
+}
+
+$schemaResources = ResourceDefinitions::create()
+    ->factory(
+        IsolatedSchema::class,
+        static function (WorkerContext $context) use ($dsn): IsolatedSchema {
+            $schema = 'kaly_' . $context->run->id . '_w' . $context->id;
+            $pdo = secondConnection($dsn);
+            $pdo->exec('CREATE SCHEMA ' . $schema);
+            $pdo->exec('SET search_path TO ' . $schema);
+            $pdo->exec('CREATE TABLE kaly_isolated_users (id SERIAL PRIMARY KEY, name TEXT NOT NULL)');
+
+            return new IsolatedSchema($pdo, $schema);
+        },
+        static function (IsolatedSchema $isolated): void {
+            $isolated->pdo->exec('DROP SCHEMA IF EXISTS ' . $isolated->schema . ' CASCADE');
+        },
+        Scope::Worker,
+    );
+
+$schemaPlan = (new Planner($schemaResources))->planAll([
+    new DiscoveredTest(
+        'postgres/isolated schema',
+        'tests/postgres.php',
+        test('writes only inside the worker schema', function (IsolatedSchema $isolated, WorkerContext $context): void {
+            $isolated->insert('worker-' . $context->id);
+            expect($isolated->count())->toBe(1);
+        }),
+    ),
+]);
+
+$ctxA = new WorkerContext(new RunContext('runa_' . bin2hex(random_bytes(4)), 'postgres', 2), 1, 1001);
+$ctxB = new WorkerContext(new RunContext('runb_' . bin2hex(random_bytes(4)), 'postgres', 2), 2, 1002);
+$resA = (new Runner($schemaResources, $ctxA))->run($schemaPlan->plans);
+$resB = (new Runner($schemaResources, $ctxB))->run($schemaPlan->plans);
+
+check($resA->isSuccessful(), 'WorkerContext schema isolation run A succeeds.');
+check($resB->isSuccessful(), 'WorkerContext schema isolation run B succeeds.');
+
+// Real 4-worker parallel run sharing one PostgreSQL database via per-worker schemas
+$parallelPgDir = rtrim(str_replace('\\', '/', sys_get_temp_dir()), '/') . '/kaly-pg-parallel-' . bin2hex(random_bytes(4));
+mkdir($parallelPgDir . '/tests', 0o777, true);
+file_put_contents($parallelPgDir . '/tests/resources.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\Scope;
+use Kaly\Tests\Resource\WorkerContext;
+
+final class ParallelWorkerSchema
+{
+    public function __construct(
+        public readonly PDO $pdo,
+        public readonly string $schema,
+    ) {}
+}
+
+$dsn = getenv('KALY_TEST_POSTGRES_DSN');
+$user = getenv('KALY_TEST_POSTGRES_USER');
+$password = getenv('KALY_TEST_POSTGRES_PASSWORD');
+
+if (!is_string($dsn) || $dsn === '') {
+    throw new RuntimeException('KALY_TEST_POSTGRES_DSN is required');
+}
+
+return ResourceDefinitions::create()
+    ->factory(
+        ParallelWorkerSchema::class,
+        static function (WorkerContext $context) use ($dsn): ParallelWorkerSchema {
+            $schema = 'kaly_' . $context->run->id . '_w' . $context->id;
+            $user = getenv('KALY_TEST_POSTGRES_USER');
+            $password = getenv('KALY_TEST_POSTGRES_PASSWORD');
+            $pdo = new PDO(
+                $dsn,
+                is_string($user) && $user !== '' ? $user : 'postgres',
+                is_string($password) ? $password : '',
+                [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
+            );
+            $pdo->exec('CREATE SCHEMA ' . $schema);
+            $pdo->exec('SET search_path TO ' . $schema);
+            $pdo->exec('CREATE TABLE worker_items (id SERIAL PRIMARY KEY, label TEXT NOT NULL)');
+
+            return new ParallelWorkerSchema($pdo, $schema);
+        },
+        static function (ParallelWorkerSchema $db): void {
+            $db->pdo->exec('DROP SCHEMA IF EXISTS ' . $db->schema . ' CASCADE');
+        },
+        Scope::Worker,
+    );
+PHP);
+
+for ($fileIndex = 1; $fileIndex <= 4; $fileIndex++) {
+    file_put_contents($parallelPgDir . '/tests/suite' . $fileIndex . '.test.php', sprintf(<<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\WorkerContext;
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('suite %d writes isolated rows', function (ParallelWorkerSchema $db, WorkerContext $context): void {
+        $label = 'suite-%d-worker-' . $context->id;
+        $db->pdo->exec('DELETE FROM worker_items');
+        $db->pdo->prepare('INSERT INTO worker_items (label) VALUES (?)')->execute([$label]);
+        usleep(20_000);
+        $rows = $db->pdo->query('SELECT label FROM worker_items')->fetchAll(PDO::FETCH_COLUMN);
+        expect($rows)->toBe([$label]);
+    }),
+];
+PHP, $fileIndex, $fileIndex));
+}
+
+$pgJson = $parallelPgDir . '/report.json';
+$pgStderr = $parallelPgDir . '/stderr.log';
+$pgPipes = [];
+$pgProc = proc_open(
+    [PHP_BINARY, dirname(__DIR__) . '/bin/kaly-tests', '--workers=4', '--no-failed-history', '--json=' . $pgJson],
+    [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $pgStderr, 'w']],
+    $pgPipes,
+    $parallelPgDir,
+);
+check(is_resource($pgProc), '4-worker PostgreSQL parallel run started.');
+fclose($pgPipes[0]);
+$pgStdout = (string) stream_get_contents($pgPipes[1]);
+fclose($pgPipes[1]);
+$pgExit = proc_close($pgProc);
+$pgDoc = is_file($pgJson) ? json_decode((string) file_get_contents($pgJson), true) : null;
+
+check($pgExit === 0, '4-worker PostgreSQL parallel run exited 0 (stdout: ' . trim($pgStdout) . ').');
+check(is_array($pgDoc) && count($pgDoc['workers'] ?? []) === 4, '4-worker PostgreSQL parallel run used 4 workers.');
+$pgRunId = is_array($pgDoc) && is_string($pgDoc['runId'] ?? null) ? $pgDoc['runId'] : '';
+check($pgRunId !== '', '4-worker PostgreSQL parallel run recorded runId.');
+
+$verifyPdo = secondConnection($dsn);
+$stmt = $verifyPdo->prepare('SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name LIKE ?');
+$stmt->execute(['kaly_' . $pgRunId . '_%']);
+$remainingSchemas = (int) $stmt->fetchColumn();
+check($remainingSchemas === 0, '4-worker PostgreSQL parallel run dropped all per-worker schemas.');
+
+$cleanupIterator = new RecursiveIteratorIterator(
+    new RecursiveDirectoryIterator($parallelPgDir, FilesystemIterator::SKIP_DOTS),
+    RecursiveIteratorIterator::CHILD_FIRST,
+);
+
+foreach ($cleanupIterator as $cleanupItem) {
+    if ($cleanupItem instanceof SplFileInfo) {
+        if ($cleanupItem->isDir()) {
+            rmdir($cleanupItem->getPathname());
+        } else {
+            unlink($cleanupItem->getPathname());
+        }
+    }
+}
+
+rmdir($parallelPgDir);
 
 echo 'OK: ' . CheckCounter::$count . " PostgreSQL checks passed.\n";

@@ -1,5 +1,44 @@
 # Changelog
 
+## Unreleased (0.2)
+
+Parallel worker pool, runtime isolation contexts and CI reporting. Default
+execution remains sequential (`--workers=1`).
+
+### Added
+
+- Persistent worker pool via `--workers=N` (default `1`), compatible with
+  `--changed` and failure history. Workers reconstruct assigned test files
+  locally from serializable manifests without serializing closures, reuse
+  `Scope::Worker` resources across units, and report results over versioned
+  per-run NDJSON files.
+- Worker inactivity watchdog via `--worker-timeout=SECONDS` (default `600`,
+  `0` disables). Crashes, timeouts, protocol errors and worker cleanup errors
+  fail the run explicitly without automatic retries or fail-fast, preserving
+  valid results received before a crash and marking failure history incomplete.
+- Public `RunContext` (`id`, `composition`, `workerCount`) and `WorkerContext`
+  (`run`, `id`, `pid`) automatically injectable in resource factories, tests
+  and `Runtime::invoke()` for per-run and per-worker resource isolation.
+- JUnit XML reporter via `--junit=FILE`, generated from the consolidated
+  supervisor result and grouped by composition and logical test file.
+- Additive JSON report fields (`runId`, `composition`, `workerCount`,
+  `workers`, `resourceStats`, per-test `workerId`) and per-worker summary lines
+  in text output when `workerCount > 1`.
+- Independent parallel contract harness (`tests/contracts/parallel.php`) with
+  fake-worker fault injection, concurrent isolation checks, and a Windows CI
+  job.
+
+### Fixed
+
+- The Windows contract harness no longer deadlocks when a harness writes more
+  than the pipe buffer to stderr, and it removes read-only Git object files
+  before deleting its temporary directories. CI jobs are time-bounded.
+- Parallel protocol violations fail the run explicitly: duplicate `hello`,
+  results outside the active unit or with a mismatched `unitId`, early
+  `worker:done`, and `unit:done` with missing results. Duplicate results are
+  protocol errors and never enter counters or reports.
+- NDJSON appends complete partial writes and reports a flush failure instead of
+  silently truncating an IPC message.
 ## 0.1.2
 
 Ergonomics pass, driven by two real repositories. No behaviour change for an

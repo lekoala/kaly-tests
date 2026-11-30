@@ -24,6 +24,8 @@ function skip(string $reason): never;
 | `Expectation` | `Kaly\Tests\Assertion` | `toBe`, `notToBe`, `toEqual`, `notToEqual`, `toBeTrue`, `toBeFalse`, `toBeNull`, `notToBeNull`, `toBeInstanceOf(string $class)`, `toBeEmpty()`, `notToBeEmpty()`, `toHaveCount(int $expected)`, `toContain(mixed $needle)`, `notToContain(mixed $needle)`, `toHaveKey(int\|string $key)`, `notToHaveKey(int\|string $key)`, `toMatch(string $pattern)`, `toStartWith(string $prefix)`, `toEndWith(string $suffix)`, `toBeGreaterThan`, `toBeGreaterThanOrEqual`, `toBeLessThan`, `toBeLessThanOrEqual` (`int\|float`), `toBeString`, `toBeInt`, `toBeFloat`, `toBeArray`, `toBeBool`, `toBeFile`, `toBeDirectory`, `toThrow(string $expectedClass, ?string $messageContains = null)` |
 | `ResourceDefinitions` | `Kaly\Tests\Resource` | `create(): self`, `factory(string $id, Closure $factory, ?Closure $release = null, Scope $scope = Scope::Test): self`, `tag(string $id, string ...$tags): self` |
 | `Scope` | `Kaly\Tests\Resource` | Enum cases `Test` (`test`) and `Worker` (`worker`) |
+| `RunContext` | `Kaly\Tests\Resource` | `final readonly class`: `string $id`, `string $composition`, `int $workerCount` |
+| `WorkerContext` | `Kaly\Tests\Resource` | `final readonly class`: `RunContext $run`, `int $id`, `int $pid` |
 | `Runtime` | `Kaly\Tests` | `__construct(ResourceDefinitions $resources)`, `invoke(Closure $callback): mixed` |
 | `SelectionConfig` | `Kaly\Tests\Selection` | `create(): self`, `tests(string ...$directories): self`, `map(string $source, string $target): self`, `invalidateOn(string ...$paths): self`, `module(string $module, string ...$dependsOn): self` |
 
@@ -78,7 +80,10 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--without=TAG[,TAG]` | none | Skip plans using any listed resource tag; repeatable, values accumulate |
 | `--requires=TAG[,TAG]` | none | Keep only plans using all listed tags; repeatable, values accumulate |
 | `--plan` | off | Print the plan without executing or writing failure history |
+| `--workers=N` | `1` | Run up to `N` persistent worker processes (`1` stays sequential in-process) |
+| `--worker-timeout=SEC` | `600` | Worker inactivity watchdog in seconds (`0` disables) |
 | `--json=FILE` | none | Write a JSON report |
+| `--junit=FILE` | none | Write a JUnit XML report grouped by composition and logical test file |
 | `--allow-risky` | off | Accept cases that executed no assertion |
 | `--bootstrap=FILE` | none | Load a project bootstrap after the package autoloader and before discovery |
 | `--help`, `-h` | | Print usage |
@@ -108,22 +113,33 @@ bootstrap. A bootstrap that throws is reported as a configuration error and
 exits with `2`. A changed bootstrap inside the workspace invalidates
 `--changed`.
 
-## JSON report
+## JSON and JUnit reports
 
-`--json=FILE` writes a document with `schemaVersion: 1`, `totals`, `phases`,
-`planningErrors`, `runtimeErrors`, `missing`, `emptyReason`, `scope`,
-`workerResources`, `selection` (or `null` without `--changed`) and `tests`.
+`--json=FILE` writes a document with `schemaVersion: 1`, `runId`, `composition`,
+`workerCount`, `totals`, `phases`, `planningErrors`, `runtimeErrors`, `missing`,
+`emptyReason`, `scope`, `workerResources`, `workers`, `resourceStats`,
+`selection` (or `null` without `--changed`) and `tests`.
 `totals.expected` counts the planned cases and `missing` lists the planned ids
 that produced no terminal result; the text report prints a `MISSING` line for
 each one and the run exits with `1`.
 
+`workers` lists per-worker summaries (`id`, `pid`, `cases`, `durationMs`,
+`busyMs`, `idleMs`, `status`, `exitCode`). `resourceStats` aggregates per
+resource (`scope`, `acquisitions`, `acquisitionMs`, `cleanupMs`). Each test
+exposes `id`, `status`, `message`, `location`, `assertions`, `durationMs`,
+`acquisitionMs`, `testMs`, `cleanupMs`, `resources` and `workerId`.
+
+`--junit=FILE` writes JUnit XML generated from the consolidated supervisor
+result. `<testsuites>` is named after the composition and `<testsuite>` elements
+are grouped by logical test file (never by worker process), so CI test
+identities remain stable across sequential and parallel runs.
+
 `emptyReason` is `no_workspace_changes`, `no_relevant_changes`,
 `excluded_by_filters` or `no_tests_found`, or `null` for a non-empty run.
 `scope` reports `selection` (`full` or `changed`), `inventoryRestricted` and
-`filtered`, so an agent can tell a full run from a selected or filtered one. Each test exposes `id`, `status`, `message`,
-`assertions`, `durationMs`, `acquisitionMs`, `testMs`, `cleanupMs` and
-`resources`. This schema is an experimental output for tooling, not a frozen
-format; changes are recorded in the changelog.
+`filtered`, so an agent can tell a full run from a selected or filtered one.
+This schema is an experimental output for tooling, not a frozen format; changes
+are recorded in the changelog.
 
 ## Compatibility
 
@@ -131,12 +147,23 @@ format; changes are recorded in the changelog.
 - Kaly DI: `^0.4 || ^0.6` is declared because a supported Kaly application still
   uses 0.4. Both series are verified by the contract suite, not merely by
   callable signatures. The engine uses only `Kaly\Di\Injector`.
-- The runner is sequential and single-worker. Parallelism, success caching,
-  coverage, native mocking, PHPUnit compatibility and a plugin system are not
-  part of 0.1.
+- Default execution is sequential (`--workers=1`). Explicit parallelism via
+  `--workers=N` uses a supervisor and persistent child workers communicating
+  over per-run NDJSON files. There is no automatic retry and no fail-fast:
+  crashes, timeouts and protocol violations fail the run explicitly, while
+  unaffected workers finish their assigned units.
+- Cleanup guarantees: on normal completion and cooperative shutdown, worker
+  resources are released in reverse acquisition order and the engine removes its
+  IPC temp directory. On a hard kill (`SIGKILL`, crash, timeout kill), the
+  engine guarantees process termination and IPC temp cleanup, not application
+  resource cleanup (such as external database schemas). Use `RunContext::$id`
+  and `WorkerContext::$id` to namespace external state so concurrent runs do not
+  collide.
+- Success caching, coverage, native mocking, PHPUnit compatibility, sharding and
+  a plugin system are not part of 0.2.
 - Internals are not public contracts: discovery, planner, container, runner,
-  selectors, Git changes, failure history, reporters, `Assertions`, `Export`
-  and the CLI application are all `@internal`.
+  worker pool/protocol, selectors, Git changes, failure history, reporters,
+  `Assertions`, `Export` and the CLI application are all `@internal`.
 
 During `0.x`, breaking changes are possible. Record them explicitly in the
 changelog and keep migration guidance proportional. Do not claim 1.0-style

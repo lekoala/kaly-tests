@@ -15,9 +15,14 @@ use Kaly\Tests\Planning\PlanningError;
 use Kaly\Tests\Resource\ResourceContainer;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Resource\ResourceException;
+use Kaly\Tests\Resource\RunContext;
+use Kaly\Tests\Resource\WorkerContext;
 use Throwable;
 
+use function bin2hex;
+use function getmypid;
 use function implode;
+use function random_bytes;
 
 /**
  * Composes resources for a one-off callable, outside the test runner.
@@ -43,7 +48,13 @@ final class Runtime
 
         $case = $plan->cases[0];
 
-        $worker = ResourceContainer::worker($this->resources);
+        $pid = getmypid();
+        $workerContext = new WorkerContext(
+            new RunContext(bin2hex(random_bytes(8)), 'runtime', 1),
+            1,
+            $pid === false ? 0 : $pid,
+        );
+        $worker = ResourceContainer::worker($this->resources, $workerContext);
         $invocation = new Invocation(
             $this->resources,
             $case,

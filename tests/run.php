@@ -13,7 +13,23 @@ declare(strict_types=1);
 $scripts = [
     __DIR__ . '/contracts/engine.php',
     __DIR__ . '/contracts/selection.php',
+    __DIR__ . '/contracts/parallel.php',
 ];
+
+function removeTempFile(string $path): void
+{
+    if (!is_file($path)) {
+        return;
+    }
+
+    set_error_handler(static fn (): bool => true);
+
+    try {
+        unlink($path);
+    } finally {
+        restore_error_handler();
+    }
+}
 
 $assertions = (string) ini_get('zend.assertions');
 $environment = getenv();
@@ -22,15 +38,30 @@ $status = 0;
 
 foreach ($scripts as $script) {
     $command = [PHP_BINARY, '-d', 'zend.assertions=' . $assertions, $script];
+    $stdoutFile = tempnam(sys_get_temp_dir(), 'kaly-harness-out-');
+    $stderrFile = tempnam(sys_get_temp_dir(), 'kaly-harness-err-');
+
+    if ($stdoutFile === false || $stderrFile === false) {
+        fwrite(STDERR, "Cannot create harness capture files.\n");
+        $status = 1;
+
+        continue;
+    }
+
+    // Capture to files instead of pipes: a harness that writes more than the
+    // Windows pipe buffer to stderr would otherwise deadlock a supervisor that
+    // drains stdout first.
     $descriptors = [
         0 => ['pipe', 'r'],
-        1 => ['pipe', 'w'],
-        2 => ['pipe', 'w'],
+        1 => ['file', $stdoutFile, 'w'],
+        2 => ['file', $stderrFile, 'w'],
     ];
 
     $process = proc_open($command, $descriptors, $pipes, dirname(__DIR__), $environment);
 
     if (!is_resource($process)) {
+        removeTempFile($stdoutFile);
+        removeTempFile($stderrFile);
         fwrite(STDERR, 'Cannot start contract harness: ' . $script . "\n");
         $status = 1;
 
@@ -38,11 +69,11 @@ foreach ($scripts as $script) {
     }
 
     fclose($pipes[0]);
-    $stdout = (string) stream_get_contents($pipes[1]);
-    $stderr = (string) stream_get_contents($pipes[2]);
-    fclose($pipes[1]);
-    fclose($pipes[2]);
     $exit = proc_close($process);
+    $stdout = (string) file_get_contents($stdoutFile);
+    $stderr = (string) file_get_contents($stderrFile);
+    removeTempFile($stdoutFile);
+    removeTempFile($stderrFile);
 
     fwrite(STDOUT, $stdout);
     fwrite(STDERR, $stderr);

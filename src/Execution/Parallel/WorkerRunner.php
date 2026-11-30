@@ -1,0 +1,422 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kaly\Tests\Execution\Parallel;
+
+use InvalidArgumentException;
+use Kaly\Tests\Definition\Discovery;
+use Kaly\Tests\Execution\TestResult;
+use Kaly\Tests\Execution\WorkerSession;
+use Kaly\Tests\Planning\Planner;
+use Kaly\Tests\Planning\TestPlan;
+use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\RunContext;
+use Kaly\Tests\Resource\WorkerContext;
+use Throwable;
+
+use function count;
+use function fclose;
+use function file_get_contents;
+use function flock;
+use function fopen;
+use function fwrite;
+use function getmypid;
+use function hrtime;
+use function is_array;
+use function is_file;
+use function is_int;
+use function is_resource;
+use function is_string;
+use function json_decode;
+use function rtrim;
+use function str_replace;
+use function usleep;
+
+use const LOCK_EX;
+use const LOCK_NB;
+use const LOCK_UN;
+use const STDERR;
+
+/**
+ * Entry point for a persistent child worker process (`--worker=DIR`).
+ *
+ * The worker loads its job manifest once, keeps one WorkerSession alive across
+ * all dispatched units, reconstructs only its assigned test files locally and
+ * checks that every expected case id from the supervisor still exists.
+ *
+ * @internal
+ */
+final class WorkerRunner
+{
+    public const int PROTOCOL_VERSION = 1;
+
+    private const int POLL_INTERVAL_US = 2_000;
+
+    public function run(string $workerDirectory): int
+    {
+        $directory = rtrim(str_replace('\\', '/', $workerDirectory), '/');
+        $jobPath = $directory . '/job.json';
+        $inboxPath = $directory . '/inbox.ndjson';
+        $eventsPath = $directory . '/events.ndjson';
+
+        try {
+            $job = $this->readJob($jobPath);
+            $bootstrap = $job['bootstrap'];
+
+            if ($bootstrap !== null) {
+                $this->loadBootstrap($bootstrap);
+            }
+
+            $resources = $this->loadResources($job['resources']);
+            $pid = getmypid();
+            $workerContext = new WorkerContext(
+                new RunContext($job['runId'], $job['composition'], $job['workerCount']),
+                $job['workerId'],
+                $pid === false ? 0 : $pid,
+            );
+            $session = new WorkerSession($resources, $workerContext);
+        } catch (Throwable $exception) {
+            fwrite(STDERR, 'kaly-tests worker startup failed: ' . $exception::class . ': ' . $exception->getMessage() . "\n");
+
+            return 2;
+        }
+
+        NdjsonChannel::append($eventsPath, [
+            'v' => self::PROTOCOL_VERSION,
+            'type' => 'hello',
+            'workerId' => $job['workerId'],
+            'pid' => $workerContext->pid,
+        ]);
+
+        $inboxOffset = 0;
+        $supervisorLock = $job['supervisorLock'];
+        $idlePolls = 0;
+
+        try {
+            $running = true;
+
+            while ($running) {
+                $lines = NdjsonChannel::readLines($inboxPath, $inboxOffset);
+
+                if ($lines === []) {
+                    $idlePolls++;
+
+                    if ($supervisorLock !== null && $idlePolls >= 25) {
+                        $idlePolls = 0;
+
+                        if ($this->supervisorExited($supervisorLock)) {
+                            break;
+                        }
+                    }
+
+                    usleep(self::POLL_INTERVAL_US);
+
+                    continue;
+                }
+
+                $idlePolls = 0;
+
+                foreach ($lines as $line) {
+                    $command = json_decode($line, true);
+
+                    if (!is_array($command)) {
+                        NdjsonChannel::append($eventsPath, [
+                            'v' => self::PROTOCOL_VERSION,
+                            'type' => 'runtime:error',
+                            'id' => '<worker>',
+                            'message' => 'Malformed supervisor command.',
+                        ]);
+
+                        continue;
+                    }
+
+                    $type = $command['type'] ?? null;
+
+                    if ($type === 'shutdown') {
+                        $running = false;
+
+                        break;
+                    }
+
+                    if ($type === 'unit') {
+                        $this->executeUnit($command, $job['root'], $resources, $session, $eventsPath);
+                    }
+                }
+            }
+        } catch (Throwable $exception) {
+            NdjsonChannel::append($eventsPath, [
+                'v' => self::PROTOCOL_VERSION,
+                'type' => 'runtime:error',
+                'id' => '<worker>',
+                'message' => 'Worker execution failed: ' . $exception::class . ': ' . $exception->getMessage(),
+            ]);
+            fwrite(STDERR, 'kaly-tests worker failed: ' . $exception::class . ': ' . $exception->getMessage() . "\n");
+        } finally {
+            $summary = $session->close();
+
+            foreach ($summary['runtimeErrors'] as $error) {
+                NdjsonChannel::append($eventsPath, [
+                    'v' => self::PROTOCOL_VERSION,
+                    'type' => 'runtime:error',
+                    'id' => $error['id'],
+                    'message' => $error['message'],
+                ]);
+            }
+
+            NdjsonChannel::append($eventsPath, [
+                'v' => self::PROTOCOL_VERSION,
+                'type' => 'worker:done',
+                'workerId' => $job['workerId'],
+                'workerResources' => $summary['workerResources'],
+                'resourceStats' => $summary['resourceStats'],
+            ]);
+        }
+
+        return 0;
+    }
+
+    /**
+     * @param array<array-key, mixed> $command
+     */
+    private function executeUnit(
+        array $command,
+        string $root,
+        ResourceDefinitions $resources,
+        WorkerSession $session,
+        string $eventsPath,
+    ): void {
+        $unitId = is_int($command['unitId'] ?? null) ? $command['unitId'] : 0;
+        $files = $this->stringList($command['files'] ?? null);
+        $expectedIds = $this->stringList($command['expectedIds'] ?? null);
+        $startedAt = hrtime(true);
+
+        $tests = (new Discovery())->discover($files, $root, true);
+        $planning = (new Planner($resources))->planAll($tests);
+        $unitPlans = $this->reconstructPlans($planning->plans, $expectedIds, $eventsPath);
+        $executedCases = 0;
+
+        $session->runPlans(
+            $unitPlans,
+            static function (string $caseId) use ($eventsPath, $unitId): void {
+                NdjsonChannel::append($eventsPath, [
+                    'v' => self::PROTOCOL_VERSION,
+                    'type' => 'case:start',
+                    'unitId' => $unitId,
+                    'id' => $caseId,
+                ]);
+            },
+            static function (TestResult $result) use ($eventsPath, $unitId, &$executedCases): void {
+                $executedCases++;
+                NdjsonChannel::append($eventsPath, [
+                    'v' => self::PROTOCOL_VERSION,
+                    'type' => 'case:result',
+                    'unitId' => $unitId,
+                    'id' => $result->id,
+                    'status' => $result->status->value,
+                    'message' => $result->message,
+                    'location' => $result->location,
+                    'assertions' => $result->assertions,
+                    'durationMs' => $result->durationMs,
+                    'acquisitionMs' => $result->acquisitionMs,
+                    'testMs' => $result->testMs,
+                    'cleanupMs' => $result->cleanupMs,
+                    'resources' => $result->resources,
+                ]);
+            },
+        );
+
+        $busyMs = (hrtime(true) - $startedAt) / 1_000_000;
+
+        NdjsonChannel::append($eventsPath, [
+            'v' => self::PROTOCOL_VERSION,
+            'type' => 'unit:done',
+            'unitId' => $unitId,
+            'cases' => $executedCases,
+            'busyMs' => $busyMs,
+        ]);
+    }
+
+    /**
+     * Keeps only the expected case ids from the locally reconstructed plans,
+     * preserving the supervisor's order and flagging any missing id.
+     *
+     * @param list<TestPlan> $plans
+     * @param list<string> $expectedIds
+     * @return list<TestPlan>
+     */
+    private function reconstructPlans(array $plans, array $expectedIds, string $eventsPath): array
+    {
+        /** @var array<string, array{plan: TestPlan, case: \Kaly\Tests\Planning\CasePlan}> $byCaseId */
+        $byCaseId = [];
+
+        foreach ($plans as $plan) {
+            foreach ($plan->cases as $case) {
+                $byCaseId[$case->id] = ['plan' => $plan, 'case' => $case];
+            }
+        }
+
+        $selected = [];
+
+        foreach ($expectedIds as $id) {
+            if (!isset($byCaseId[$id])) {
+                NdjsonChannel::append($eventsPath, [
+                    'v' => self::PROTOCOL_VERSION,
+                    'type' => 'runtime:error',
+                    'id' => $id,
+                    'message' => 'Worker could not reconstruct planned case: ' . $id,
+                ]);
+
+                continue;
+            }
+
+            $entry = $byCaseId[$id];
+            $plan = $entry['plan'];
+            $selected[] = new TestPlan(
+                $plan->id,
+                $plan->file,
+                $plan->definition,
+                [$entry['case']],
+                $plan->skipReason,
+            );
+        }
+
+        return $selected;
+    }
+
+    /**
+     * @return array{
+     *   runId: string,
+     *   composition: string,
+     *   workerId: int,
+     *   workerCount: int,
+     *   root: string,
+     *   bootstrap: ?string,
+     *   resources: ?string,
+     *   supervisorLock: ?string
+     * }
+     */
+    private function readJob(string $path): array
+    {
+        if (!is_file($path)) {
+            throw new InvalidArgumentException('Worker job manifest not found: ' . $path);
+        }
+
+        $contents = file_get_contents($path);
+
+        if ($contents === false) {
+            throw new InvalidArgumentException('Cannot read worker job manifest: ' . $path);
+        }
+
+        $decoded = json_decode($contents, true);
+
+        if (!is_array($decoded)) {
+            throw new InvalidArgumentException('Invalid worker job manifest: ' . $path);
+        }
+
+        $version = $decoded['v'] ?? null;
+        $runId = $decoded['runId'] ?? null;
+        $composition = $decoded['composition'] ?? null;
+        $workerId = $decoded['workerId'] ?? null;
+        $workerCount = $decoded['workerCount'] ?? null;
+        $root = $decoded['root'] ?? null;
+        $bootstrap = $decoded['bootstrap'] ?? null;
+        $resources = $decoded['resources'] ?? null;
+        $supervisorLock = $decoded['supervisorLock'] ?? null;
+
+        if ($version !== self::PROTOCOL_VERSION
+            || !is_string($runId)
+            || !is_string($composition)
+            || !is_int($workerId)
+            || !is_int($workerCount)
+            || !is_string($root)
+            || ($bootstrap !== null && !is_string($bootstrap))
+            || ($resources !== null && !is_string($resources))
+            || ($supervisorLock !== null && !is_string($supervisorLock))
+        ) {
+            throw new InvalidArgumentException('Malformed worker job manifest: ' . $path);
+        }
+
+        return [
+            'runId' => $runId,
+            'composition' => $composition,
+            'workerId' => $workerId,
+            'workerCount' => $workerCount,
+            'root' => $root,
+            'bootstrap' => $bootstrap,
+            'resources' => $resources,
+            'supervisorLock' => $supervisorLock,
+        ];
+    }
+
+    private function supervisorExited(string $lockPath): bool
+    {
+        if (!is_file($lockPath)) {
+            return true;
+        }
+
+        $handle = fopen($lockPath, 'rb+');
+
+        if (!is_resource($handle)) {
+            return false;
+        }
+
+        $acquired = flock($handle, LOCK_EX | LOCK_NB);
+
+        if ($acquired) {
+            flock($handle, LOCK_UN);
+        }
+
+        fclose($handle);
+
+        return $acquired;
+    }
+
+    private function loadBootstrap(string $absolute): void
+    {
+        if (!is_file($absolute)) {
+            throw new InvalidArgumentException('bootstrap file not found: ' . $absolute);
+        }
+
+        (static function (string $file): void {
+            require $file;
+        })($absolute);
+    }
+
+    private function loadResources(?string $absolute): ResourceDefinitions
+    {
+        if ($absolute === null) {
+            return ResourceDefinitions::create();
+        }
+
+        if (!is_file($absolute)) {
+            throw new InvalidArgumentException('Resource file not found: ' . $absolute);
+        }
+
+        $resources = (static fn (string $file): mixed => require $file)($absolute);
+
+        if (!$resources instanceof ResourceDefinitions) {
+            throw new InvalidArgumentException('Resource file must return ResourceDefinitions: ' . $absolute);
+        }
+
+        return $resources;
+    }
+
+    /** @return list<string> */
+    private function stringList(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $list = [];
+
+        foreach ($value as $item) {
+            if (is_string($item)) {
+                $list[] = $item;
+            }
+        }
+
+        return $list;
+    }
+}

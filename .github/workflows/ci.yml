@@ -11,6 +11,7 @@ permissions:
 jobs:
   contracts:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -30,8 +31,24 @@ jobs:
       - run: composer test
       - run: composer test:no-assertions
 
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    name: Windows / PHP 8.4
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          extensions: pdo_sqlite
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer test
+
   postgres:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:19
@@ -62,6 +79,7 @@ jobs:
 
   quality:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     name: Static analysis
     steps:
       - uses: actions/checkout@v7

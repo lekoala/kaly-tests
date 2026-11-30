@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Execution;
 
+use Kaly\Tests\Resource\RunContext;
+
 use function array_keys;
 use function count;
 use function sprintf;
@@ -17,6 +19,8 @@ final class RunResult
      * @param list<string> $workerResources
      * @param list<array{id: string, message: string}> $runtimeErrors
      * @param list<string> $expectedIds
+     * @param list<array{id: int, pid: int, cases: int, durationMs: float, busyMs: float, idleMs: float, status: string, exitCode: ?int}> $workers
+     * @param array<string, array{scope: string, acquisitions: int, acquisitionMs: float, cleanupMs: float}> $resourceStats
      */
     public function __construct(
         public readonly array $results,
@@ -25,6 +29,9 @@ final class RunResult
         public readonly array $workerResources = [],
         public readonly array $runtimeErrors = [],
         public readonly array $expectedIds = [],
+        public readonly ?RunContext $runContext = null,
+        public readonly array $workers = [],
+        public readonly array $resourceStats = [],
     ) {}
 
     /**

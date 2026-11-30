@@ -6,7 +6,9 @@ namespace Kaly\Tests\Planning;
 
 use Kaly\Tests\Definition\DiscoveredTest;
 use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\RunContext;
 use Kaly\Tests\Resource\Scope;
+use Kaly\Tests\Resource\WorkerContext;
 use Psr\Container\ContainerInterface;
 use ReflectionClass;
 use ReflectionFunction;
@@ -302,7 +304,7 @@ final class Planner
         $type = $parameter->getType();
         $className = $this->singleClassName($type, $scope);
 
-        if ($className !== null && $this->resources->has($className)) {
+        if ($className !== null && ($this->resources->has($className) || $this->isRuntimeContext($className))) {
             throw new PlanningError(sprintf(
                 'Parameter $%s of "%s" is provided by the dataset, but "%s" is a registered resource. '
                 . 'A parameter is either scenario data or a resource.',
@@ -383,7 +385,7 @@ final class Planner
             ));
         }
 
-        if (!$this->resources->has($className)) {
+        if (!$this->resources->has($className) && !$this->isRuntimeContext($className)) {
             throw new PlanningError(sprintf(
                 'Parameter $%s of "%s" has type %s, which is not a registered resource.',
                 $name,
@@ -420,6 +422,12 @@ final class Planner
             return;
         }
 
+        if ($this->isRuntimeContext($id)) {
+            $allowed[$id] = true;
+
+            return;
+        }
+
         if (!$this->resources->has($id)) {
             throw new PlanningError(sprintf('Resource "%s" is not registered.', $id));
         }
@@ -448,7 +456,8 @@ final class Planner
 
             $dependency = $this->resourceClassFor($parameter, $scope, 'resource ' . $id);
 
-            if ($this->resources->scopeFor($id) === Scope::Worker
+            if (!$this->isRuntimeContext($dependency)
+                && $this->resources->scopeFor($id) === Scope::Worker
                 && $this->resources->scopeFor($dependency) === Scope::Test
             ) {
                 throw new PlanningError(sprintf(
@@ -469,6 +478,11 @@ final class Planner
         foreach ($this->resources->tagsFor($id) as $tag) {
             $tags[$tag] = true;
         }
+    }
+
+    private function isRuntimeContext(string $className): bool
+    {
+        return $className === WorkerContext::class || $className === RunContext::class;
     }
 
     /** @param ReflectionClass<object>|null $scope */
