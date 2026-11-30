@@ -21,6 +21,7 @@ use function rtrim;
 use function strrpos;
 use function substr;
 
+use const JSON_INVALID_UTF8_SUBSTITUTE;
 use const JSON_THROW_ON_ERROR;
 use const JSON_UNESCAPED_SLASHES;
 
@@ -38,7 +39,7 @@ final class NdjsonChannel
     /** @param array<string, mixed> $message */
     public static function append(string $path, array $message): void
     {
-        $line = json_encode($message, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n";
+        $line = json_encode($message, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
         $handle = fopen($path, 'ab');
 
         if ($handle === false) {
