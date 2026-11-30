@@ -11,9 +11,12 @@ declare(strict_types=1);
  */
 
 use Kaly\Tests\Definition\DiscoveredTest;
+use Kaly\Tests\Execution\Parallel\NdjsonChannel;
 use Kaly\Tests\Execution\Parallel\WorkerPool;
 use Kaly\Tests\Execution\TestStatus;
+use Kaly\Tests\Planning\CasePlan;
 use Kaly\Tests\Planning\Planner;
+use Kaly\Tests\Planning\TestPlan;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Resource\ResourceException;
 use Kaly\Tests\Resource\RunContext;
@@ -78,35 +81,72 @@ function makeTempDir(string $prefix): string
     return $dir;
 }
 
-function removeTree(string $dir): void
+function removeTree(string $dir): bool
 {
     if (!is_dir($dir)) {
+        return true;
+    }
+
+    // Git writes read-only object files, which unlink() cannot remove on
+    // Windows. Retry a few times after clearing the attribute so a transient
+    // handle cannot turn a clean harness into a false failure. Errors are
+    // silenced locally; the final is_dir() check is the authority.
+    for ($attempt = 0; $attempt < 5; $attempt++) {
+        set_error_handler(static fn (): bool => true);
+
+        try {
+            chmod($dir, 0o777);
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::CHILD_FIRST,
+            );
+
+            foreach ($iterator as $item) {
+                if (!$item instanceof SplFileInfo) {
+                    continue;
+                }
+
+                $pathname = $item->getPathname();
+                chmod($pathname, $item->isDir() ? 0o777 : 0o666);
+
+                if ($item->isDir()) {
+                    rmdir($pathname);
+                } else {
+                    unlink($pathname);
+                }
+            }
+
+            chmod($dir, 0o777);
+            rmdir($dir);
+        } finally {
+            restore_error_handler();
+        }
+
+        clearstatcache(true, $dir);
+
+        if (!is_dir($dir)) {
+            return true;
+        }
+
+        usleep(50_000);
+    }
+
+    return false;
+}
+
+function removeFile(string $path): void
+{
+    if (!is_file($path)) {
         return;
     }
 
-    $iterator = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
-        RecursiveIteratorIterator::CHILD_FIRST,
-    );
+    set_error_handler(static fn (): bool => true);
 
-    foreach ($iterator as $item) {
-        if (!$item instanceof SplFileInfo) {
-            continue;
-        }
-
-        $path = $item->getPathname();
-
-        if ($item->isDir()) {
-            chmod($path, 0o777);
-            rmdir($path);
-        } else {
-            chmod($path, 0o666);
-            unlink($path);
-        }
+    try {
+        unlink($path);
+    } finally {
+        restore_error_handler();
     }
-
-    chmod($dir, 0o777);
-    rmdir($dir);
 }
 
 function putFile(string $root, string $relative, string $contents): string
@@ -132,38 +172,181 @@ function runCli(string $cwd, array $args): array
 {
     $bin = dirname(__DIR__, 2) . '/bin/kaly-tests';
     $command = array_merge([PHP_BINARY, $bin], $args);
+    $stdoutFile = tempnam(sys_get_temp_dir(), 'kaly-cli-out-');
     $stderrFile = tempnam(sys_get_temp_dir(), 'kaly-cli-err-');
 
-    if ($stderrFile === false) {
-        fwrite(STDERR, 'FAIL: Cannot create temp stderr file.' . "\n");
+    if ($stdoutFile === false || $stderrFile === false) {
+        fwrite(STDERR, 'FAIL: Cannot create CLI capture files.' . "\n");
         exit(1);
     }
 
     $pipes = [];
     $process = proc_open(
         $command,
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $stderrFile, 'w']],
+        [0 => ['pipe', 'r'], 1 => ['file', $stdoutFile, 'w'], 2 => ['file', $stderrFile, 'w']],
         $pipes,
         $cwd,
     );
 
     if (!is_resource($process)) {
-        unlink($stderrFile);
+        removeFile($stdoutFile);
+        removeFile($stderrFile);
         fwrite(STDERR, 'FAIL: Cannot launch CLI process.' . "\n");
         exit(1);
     }
 
     fclose($pipes[0]);
-    $stdout = (string) stream_get_contents($pipes[1]);
-    fclose($pipes[1]);
     $exit = proc_close($process);
-    $stderr = is_file($stderrFile) ? (string) file_get_contents($stderrFile) : '';
-
-    if (is_file($stderrFile)) {
-        unlink($stderrFile);
-    }
+    $stdout = (string) file_get_contents($stdoutFile);
+    $stderr = (string) file_get_contents($stderrFile);
+    removeFile($stdoutFile);
+    removeFile($stderrFile);
 
     return ['exit' => $exit, 'stdout' => $stdout, 'stderr' => $stderr];
+}
+
+function isProcessAlive(int $pid): bool
+{
+    if ($pid <= 0) {
+        return false;
+    }
+
+    if (PHP_OS_FAMILY === 'Windows') {
+        $pipes = [];
+        $process = proc_open(
+            ['tasklist', '/FI', 'PID eq ' . $pid, '/NH'],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+        );
+
+        if (!is_resource($process)) {
+            return true;
+        }
+
+        fclose($pipes[0]);
+        $output = (string) stream_get_contents($pipes[1]);
+        stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($process);
+
+        return preg_match('/(^|\s)' . $pid . '(\s|$)/m', $output) === 1;
+    }
+
+    if (function_exists('posix_kill')) {
+        set_error_handler(static fn (): bool => true);
+
+        try {
+            return posix_kill($pid, 0);
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    return true;
+}
+
+function waitForProcessExit(int $pid, int $timeoutMs = 3000): bool
+{
+    $deadline = microtime(true) + $timeoutMs / 1000;
+
+    do {
+        if (!isProcessAlive($pid)) {
+            return true;
+        }
+
+        usleep(20_000);
+    } while (microtime(true) < $deadline);
+
+    return !isProcessAlive($pid);
+}
+
+function killProcess(int $pid): void
+{
+    if ($pid <= 0) {
+        return;
+    }
+
+    if (PHP_OS_FAMILY === 'Windows') {
+        $pipes = [];
+        $process = proc_open(
+            ['taskkill', '/F', '/PID', (string) $pid],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+        );
+
+        if (is_resource($process)) {
+            fclose($pipes[0]);
+            stream_get_contents($pipes[1]);
+            stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            proc_close($process);
+        }
+
+        return;
+    }
+
+    if (function_exists('posix_kill')) {
+        set_error_handler(static fn (): bool => true);
+
+        try {
+            posix_kill($pid, 9);
+        } finally {
+            restore_error_handler();
+        }
+    }
+}
+
+/**
+ * Stream wrapper that accepts at most three bytes per write, to exercise the
+ * partial-write loop in NdjsonChannel::append().
+ */
+final class PartialWriteStream
+{
+    public static string $contents = '';
+
+    /** @var resource|null */
+    public mixed $context = null;
+
+    private int $position = 0;
+
+    public function stream_open(string $path, string $mode): bool
+    {
+        if (str_contains($mode, 'w')) {
+            self::$contents = '';
+        }
+
+        $this->position = strlen(self::$contents);
+
+        return true;
+    }
+
+    public function stream_write(string $data): int
+    {
+        $chunk = substr($data, 0, 3);
+        self::$contents .= $chunk;
+        $this->position += strlen($chunk);
+
+        return strlen($chunk);
+    }
+
+    public function stream_flush(): bool
+    {
+        return true;
+    }
+
+    public function stream_close(): void {}
+
+    public function stream_eof(): bool
+    {
+        return $this->position >= strlen(self::$contents);
+    }
+
+    public function stream_stat(): array
+    {
+        return [];
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -227,6 +410,14 @@ checkSame(true, $runtimeSummary['pidPositive'], 'Runtime::invoke sets a positive
 // 2. CLI validation for --workers and --worker-timeout
 // ---------------------------------------------------------------------------
 $tempDirs = [];
+
+// A failed check calls exit(), which skips the finally block. Clean up on
+// shutdown as well so a red run cannot leak the directories it created.
+register_shutdown_function(static function () use (&$tempDirs): void {
+    foreach ($tempDirs as $dir) {
+        removeTree($dir);
+    }
+});
 
 try {
     $cliValidationDir = makeTempDir('kaly-parallel-cli');
@@ -517,6 +708,7 @@ while (true) {
                     $emit([
                         'v' => 1,
                         'type' => 'case:result',
+                        'unitId' => $cmd['unitId'],
                         'id' => $firstId,
                         'status' => 'passed',
                         'message' => '',
@@ -535,6 +727,7 @@ while (true) {
                     $emit([
                         'v' => 1,
                         'type' => 'case:result',
+                        'unitId' => $cmd['unitId'],
                         'id' => $id,
                         'status' => 'passed',
                         'message' => '',
@@ -607,10 +800,10 @@ while (true) {
                 file_put_contents($events, "{not valid json\n", FILE_APPEND | LOCK_EX);
                 $emit(['v' => 1, 'type' => 'case:result', 'id' => 'unknown::case', 'status' => 'passed']);
                 foreach ($cmd['expectedIds'] as $id) {
-                    $emit(['v' => 1, 'type' => 'case:result', 'id' => $id, 'status' => 'passed', 'assertions' => 1]);
+                    $emit(['v' => 1, 'type' => 'case:result', 'unitId' => $cmd['unitId'], 'id' => $id, 'status' => 'passed', 'assertions' => 1]);
                 }
                 // Emit duplicate of first id
-                $emit(['v' => 1, 'type' => 'case:result', 'id' => $cmd['expectedIds'][0], 'status' => 'passed', 'assertions' => 1]);
+                $emit(['v' => 1, 'type' => 'case:result', 'unitId' => $cmd['unitId'], 'id' => $cmd['expectedIds'][0], 'status' => 'passed', 'assertions' => 1]);
                 $emit(['v' => 1, 'type' => 'unit:done', 'unitId' => $cmd['unitId'], 'busyMs' => 1.0]);
             }
         }
@@ -636,7 +829,142 @@ PHP);
     check(str_contains($errorMessages, 'Unexpected case id'), 'Unknown case ID is reported.');
     check(str_contains($errorMessages, 'Duplicate case id'), 'Duplicate case ID is reported.');
 
-    // 4d. Worker inactivity timeout
+    // 4d. NDJSON append completes short writes
+    PartialWriteStream::$contents = '';
+    check(stream_wrapper_register('kaly-partial', PartialWriteStream::class), 'The partial-write stream wrapper registers.');
+    NdjsonChannel::append('kaly-partial://events', ['v' => 1, 'type' => 'partial']);
+    stream_wrapper_unregister('kaly-partial');
+    check(str_ends_with(PartialWriteStream::$contents, "\n"), 'NDJSON append terminates the protocol line.');
+    checkSame(
+        ['v' => 1, 'type' => 'partial'],
+        json_decode(trim(PartialWriteStream::$contents), true, 512, JSON_THROW_ON_ERROR),
+        'NDJSON append completes a short write instead of truncating it.',
+    );
+
+    // 4e. Protocol state validation: duplicate hello, unit membership, unitId
+    $hardeningWorker = putFile($faultDir, 'fake-hardening.php', <<<'PHP'
+<?php
+$workerDir = $argv[1];
+$mode = $argv[2] ?? 'wrong-unit';
+$job = json_decode((string) file_get_contents($workerDir . '/job.json'), true);
+$events = $workerDir . '/events.ndjson';
+$inbox = $workerDir . '/inbox.ndjson';
+$emit = static function (array $msg) use ($events): void {
+    file_put_contents($events, json_encode($msg) . "\n", FILE_APPEND | LOCK_EX);
+};
+$emit(['v' => 1, 'type' => 'hello', 'workerId' => $job['workerId'], 'pid' => getmypid()]);
+
+if ($mode === 'wrong-unit') {
+    $emit(['v' => 1, 'type' => 'hello', 'workerId' => $job['workerId'], 'pid' => getmypid()]);
+}
+
+$offset = 0;
+
+while (true) {
+    clearstatcache(true, $inbox);
+    if (is_file($inbox)) {
+        $handle = fopen($inbox, 'rb');
+        fseek($handle, $offset);
+        while (($line = fgets($handle)) !== false) {
+            if (!str_ends_with($line, "\n")) {
+                break;
+            }
+            $offset = (int) ftell($handle);
+            $cmd = json_decode(trim($line), true);
+            if ($cmd['type'] === 'shutdown') {
+                $emit(['v' => 1, 'type' => 'worker:done', 'workerResources' => [], 'resourceStats' => []]);
+                fclose($handle);
+                exit(0);
+            }
+            if ($cmd['type'] !== 'unit') {
+                continue;
+            }
+            if ($mode === 'done-while-active') {
+                $emit(['v' => 1, 'type' => 'worker:done', 'workerResources' => [], 'resourceStats' => []]);
+                fclose($handle);
+                exit(0);
+            }
+            $firstOfTwo = count($cmd['expectedIds']) === 2;
+            foreach ($cmd['expectedIds'] as $index => $id) {
+                if ($mode === 'wrong-unit' && $firstOfTwo && $index === 0) {
+                    $emit(['v' => 1, 'type' => 'case:result', 'unitId' => 999, 'id' => $id, 'status' => 'passed', 'assertions' => 1]);
+                }
+                $emit(['v' => 1, 'type' => 'case:result', 'unitId' => $cmd['unitId'], 'id' => $id, 'status' => 'passed', 'assertions' => 1]);
+                if ($mode === 'wrong-unit' && $firstOfTwo && $index === 0) {
+                    $emit(['v' => 1, 'type' => 'case:result', 'unitId' => $cmd['unitId'], 'id' => $id, 'status' => 'passed', 'assertions' => 1]);
+                }
+            }
+            $unitId = $mode === 'wrong-unit-done' && $firstOfTwo ? 999 : $cmd['unitId'];
+            $emit(['v' => 1, 'type' => 'unit:done', 'unitId' => $unitId, 'busyMs' => 1.0]);
+        }
+        fclose($handle);
+    }
+    usleep(2000);
+}
+PHP);
+
+    $poolHardening = new WorkerPool(
+        $faultDir,
+        dirname(__DIR__, 2) . '/bin/kaly-tests',
+        null,
+        null,
+        new RunContext('run-hardening', 'default', 1),
+        10,
+        static fn (int $workerId, string $workerDir): array => [PHP_BINARY, $hardeningWorker, $workerDir, 'wrong-unit'],
+    );
+    $resHardening = $poolHardening->run($plans);
+    checkSame(1, $resHardening->exitCode(), 'Duplicate hello, wrong unit id and duplicate result fail the run.');
+    $hardeningMessages = implode("\n", array_map(static fn (array $e): string => $e['message'], $resHardening->runtimeErrors));
+    check(str_contains($hardeningMessages, 'Duplicate hello'), 'Duplicate hello is reported.');
+    check(str_contains($hardeningMessages, 'does not match active unit'), 'A result for another unit is rejected.');
+    check(str_contains($hardeningMessages, 'Duplicate case id'), 'A duplicate result is reported again.');
+    checkSame(3, count($resHardening->results), 'Rejected duplicate results do not enter the normal result list.');
+    checkSame(3, $resHardening->assertions(), 'Rejected duplicate results do not inflate assertion totals.');
+
+    $protocolPlan = new TestPlan(
+        'tests/protocol.test.php',
+        'tests/protocol.test.php',
+        test('protocol dummy', static function (): void {}),
+        [
+            new CasePlan('tests/protocol.test.php::one', [], [], []),
+            new CasePlan('tests/protocol.test.php::two', [], [], []),
+        ],
+        null,
+    );
+    checkSame(2, count($protocolPlan->cases), 'A two-case plan is available for protocol checks.');
+
+    $poolWrongDone = new WorkerPool(
+        $faultDir,
+        dirname(__DIR__, 2) . '/bin/kaly-tests',
+        null,
+        null,
+        new RunContext('run-wrong-done', 'default', 1),
+        10,
+        static fn (int $workerId, string $workerDir): array => [PHP_BINARY, $hardeningWorker, $workerDir, 'wrong-unit-done'],
+    );
+    $resWrongDone = $poolWrongDone->run([$protocolPlan]);
+    checkSame(1, $resWrongDone->exitCode(), 'A mismatched unit:done fails the run.');
+    $wrongDoneMessages = implode("\n", array_map(static fn (array $e): string => $e['message'], $resWrongDone->runtimeErrors));
+    check(str_contains($wrongDoneMessages, 'does not match active unit'), 'A mismatched unit:done is reported.');
+
+    $poolDoneActive = new WorkerPool(
+        $faultDir,
+        dirname(__DIR__, 2) . '/bin/kaly-tests',
+        null,
+        null,
+        new RunContext('run-done-active', 'default', 1),
+        10,
+        static fn (int $workerId, string $workerDir): array => [PHP_BINARY, $hardeningWorker, $workerDir, 'done-while-active'],
+    );
+    $resDoneActive = $poolDoneActive->run([$protocolPlan]);
+    checkSame(1, $resDoneActive->exitCode(), 'worker:done with an active unit fails the run.');
+    $doneActiveMessages = implode("\n", array_map(static fn (array $e): string => $e['message'], $resDoneActive->runtimeErrors));
+    check(str_contains($doneActiveMessages, 'still active'), 'worker:done with an active unit is reported.');
+    checkSame(2, count($resDoneActive->results), 'The active unit is synthesized when worker:done arrives early.');
+    checkSame(TestStatus::Error, $resDoneActive->results[0]->status, 'The first active case is synthesized as Error.');
+    checkSame(TestStatus::Error, $resDoneActive->results[1]->status, 'The second active case is synthesized as Error.');
+
+    // 4e. Worker inactivity timeout
     $hungWorker = putFile($faultDir, 'fake-hang.php', <<<'PHP'
 <?php
 $workerDir = $argv[1];
@@ -660,6 +988,79 @@ PHP);
     checkSame('timed_out', $resTimeout->workers[0]['status'], 'Worker summary records timed_out status.');
     checkSame(TestStatus::Error, $resTimeout->results[0]->status, 'Timed-out case is synthesized as Error.');
     check(str_contains($resTimeout->results[0]->message, 'timed out'), 'Timeout error explains the watchdog timeout.');
+    $timeoutPid = $resTimeout->workers[0]['pid'];
+    check($timeoutPid > 0, 'Timed-out worker reports its pid.');
+    check(waitForProcessExit($timeoutPid, 3000), 'Timed-out worker process is gone and leaves no orphan.');
+
+    // 4f. A terminated supervisor must not leave an orphan worker behind
+    $orphanDir = makeTempDir('kaly-parallel-orphan');
+    $tempDirs[] = $orphanDir;
+    putFile($orphanDir, 'tests/slow.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('slow case records its worker pid', function (): void {
+        file_put_contents(dirname(__DIR__) . '/worker.pid', (string) getmypid());
+        sleep(2);
+        expect(true)->toBeTrue();
+    }),
+];
+PHP);
+    $orphanOut = tempnam(sys_get_temp_dir(), 'kaly-orphan-out-');
+    $orphanErr = tempnam(sys_get_temp_dir(), 'kaly-orphan-err-');
+    $orphanPipes = [];
+    $orphanProcess = proc_open(
+        [PHP_BINARY, dirname(__DIR__, 2) . '/bin/kaly-tests', '--workers=2', '--no-failed-history', '--worker-timeout=0'],
+        [0 => ['pipe', 'r'], 1 => ['file', $orphanOut, 'w'], 2 => ['file', $orphanErr, 'w']],
+        $orphanPipes,
+        $orphanDir,
+    );
+    check(is_resource($orphanProcess), 'The orphan-check supervisor starts.');
+    fclose($orphanPipes[0]);
+
+    $workerPid = 0;
+    $pidFile = $orphanDir . '/worker.pid';
+    $pidDeadline = microtime(true) + 10;
+
+    while (microtime(true) < $pidDeadline) {
+        clearstatcache(true, $pidFile);
+
+        if (is_file($pidFile)) {
+            $workerPid = (int) file_get_contents($pidFile);
+
+            if ($workerPid > 0) {
+                break;
+            }
+        }
+
+        usleep(20_000);
+    }
+
+    $workerStarted = $workerPid > 0 && isProcessAlive($workerPid);
+
+    if (!$workerStarted) {
+        proc_terminate($orphanProcess);
+        proc_close($orphanProcess);
+        removeFile($orphanOut);
+        removeFile($orphanErr);
+    }
+
+    check($workerPid > 0, 'The slow worker records its pid.');
+    check($workerStarted, 'The slow worker is running before the supervisor is terminated.');
+    proc_terminate($orphanProcess);
+    $workerExited = waitForProcessExit($workerPid, 10_000);
+
+    if (!$workerExited) {
+        killProcess($workerPid);
+    }
+
+    check($workerExited, 'A terminated supervisor leaves no orphan worker process.');
+    proc_close($orphanProcess);
+    removeFile($orphanOut);
+    removeFile($orphanErr);
 
     // -----------------------------------------------------------------------
     // 5. Worker cleanup error after green cases marks failure history incomplete
@@ -920,7 +1321,16 @@ PHP);
 
     echo 'OK: ' . ParallelCheckCounter::$count . " parallel checks passed.\n";
 } finally {
+    $leaked = [];
+
     foreach ($tempDirs as $dir) {
-        removeTree($dir);
+        if (!removeTree($dir)) {
+            $leaked[] = $dir;
+        }
+    }
+
+    if ($leaked !== []) {
+        fwrite(STDERR, 'FAIL: Could not remove temporary directories: ' . implode(', ', $leaked) . "\n");
+        exit(1);
     }
 }

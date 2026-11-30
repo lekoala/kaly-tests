@@ -328,15 +328,26 @@ final class ParallelWorkerSchema
 }
 
 $dsn = getenv('KALY_TEST_POSTGRES_DSN');
-assert(is_string($dsn) && $dsn !== '');
+$user = getenv('KALY_TEST_POSTGRES_USER');
+$password = getenv('KALY_TEST_POSTGRES_PASSWORD');
+
+if (!is_string($dsn) || $dsn === '') {
+    throw new RuntimeException('KALY_TEST_POSTGRES_DSN is required');
+}
 
 return ResourceDefinitions::create()
     ->factory(
         ParallelWorkerSchema::class,
         static function (WorkerContext $context) use ($dsn): ParallelWorkerSchema {
             $schema = 'kaly_' . $context->run->id . '_w' . $context->id;
-            $pdo = new PDO($dsn);
-            $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+            $user = getenv('KALY_TEST_POSTGRES_USER');
+            $password = getenv('KALY_TEST_POSTGRES_PASSWORD');
+            $pdo = new PDO(
+                $dsn,
+                is_string($user) && $user !== '' ? $user : 'postgres',
+                is_string($password) ? $password : '',
+                [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
+            );
             $pdo->exec('CREATE SCHEMA ' . $schema);
             $pdo->exec('SET search_path TO ' . $schema);
             $pdo->exec('CREATE TABLE worker_items (id SERIAL PRIMARY KEY, label TEXT NOT NULL)');

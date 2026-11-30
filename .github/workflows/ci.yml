@@ -11,6 +11,7 @@ permissions:
 jobs:
   contracts:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -32,6 +33,7 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    timeout-minutes: 15
     name: Windows / PHP 8.4
     steps:
       - uses: actions/checkout@v7
@@ -45,6 +47,7 @@ jobs:
 
   postgres:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:19
@@ -75,6 +78,7 @@ jobs:
 
   quality:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     name: Static analysis
     steps:
       - uses: actions/checkout@v7

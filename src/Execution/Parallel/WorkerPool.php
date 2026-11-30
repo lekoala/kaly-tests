@@ -17,6 +17,7 @@ use SplFileInfo;
 
 use function array_keys;
 use function array_shift;
+use function array_slice;
 use function bin2hex;
 use function chmod;
 use function count;
@@ -25,6 +26,8 @@ use function flock;
 use function fopen;
 use function function_exists;
 use function hrtime;
+use function implode;
+use function in_array;
 use function ini_get;
 use function is_array;
 use function is_dir;
@@ -134,8 +137,6 @@ final class WorkerPool
         $pendingUnits = $units;
         /** @var array<string, TestResult> $resultsById */
         $resultsById = [];
-        /** @var list<TestResult> $duplicateResults */
-        $duplicateResults = [];
         /** @var list<array{id: string, message: string}> $runtimeErrors */
         $runtimeErrors = [];
         $interrupted = false;
@@ -187,7 +188,6 @@ final class WorkerPool
                         $pendingUnits,
                         $expectedLookup,
                         $resultsById,
-                        $duplicateResults,
                         $runtimeErrors,
                     )) {
                         $hadActivity = true;
@@ -199,7 +199,6 @@ final class WorkerPool
                             $pendingUnits,
                             $expectedLookup,
                             $resultsById,
-                            $duplicateResults,
                             $runtimeErrors,
                         );
                         $this->handleExitedSlot($slot, $resultsById, $runtimeErrors);
@@ -215,7 +214,6 @@ final class WorkerPool
                             $pendingUnits,
                             $expectedLookup,
                             $resultsById,
-                            $duplicateResults,
                             $runtimeErrors,
                         )) {
                             $hadActivity = true;
@@ -267,10 +265,6 @@ final class WorkerPool
             }
         }
 
-        foreach ($duplicateResults as $duplicate) {
-            $orderedResults[] = $duplicate;
-        }
-
         $workerResources = [];
         $workerSummaries = [];
         /** @var array<string, array{scope: string, acquisitions: int, acquisitionMs: float, cleanupMs: float}> $resourceStats */
@@ -316,7 +310,6 @@ final class WorkerPool
      * @param list<array{unitId: int, files: list<string>, expectedIds: list<string>}> $pendingUnits
      * @param array<string, true> $expectedLookup
      * @param array<string, TestResult> $resultsById
-     * @param list<TestResult> $duplicateResults
      * @param list<array{id: string, message: string}> $runtimeErrors
      */
     private function drainSlotEvents(
@@ -324,7 +317,6 @@ final class WorkerPool
         array &$pendingUnits,
         array $expectedLookup,
         array &$resultsById,
-        array &$duplicateResults,
         array &$runtimeErrors,
     ): bool {
         $lines = $slot->pollEvents();
@@ -356,7 +348,7 @@ final class WorkerPool
                 continue;
             }
 
-            $this->handleEvent($slot, $event, $pendingUnits, $expectedLookup, $resultsById, $duplicateResults, $runtimeErrors);
+            $this->handleEvent($slot, $event, $pendingUnits, $expectedLookup, $resultsById, $runtimeErrors);
         }
 
         return true;
@@ -367,7 +359,6 @@ final class WorkerPool
      * @param list<array{unitId: int, files: list<string>, expectedIds: list<string>}> $pendingUnits
      * @param array<string, true> $expectedLookup
      * @param array<string, TestResult> $resultsById
-     * @param list<TestResult> $duplicateResults
      * @param list<array{id: string, message: string}> $runtimeErrors
      */
     private function handleEvent(
@@ -376,16 +367,36 @@ final class WorkerPool
         array &$pendingUnits,
         array $expectedLookup,
         array &$resultsById,
-        array &$duplicateResults,
         array &$runtimeErrors,
     ): void {
         $type = $event['type'] ?? null;
 
         if ($type === 'hello') {
-            $slot->metrics['helloReceived'] = true;
+            if ($slot->metrics['helloReceived']) {
+                $this->slotError($slot, $runtimeErrors, 'Duplicate hello from worker #' . $slot->id . '.');
 
-            if (is_int($event['pid'] ?? null)) {
-                $slot->pid = $event['pid'];
+                return;
+            }
+
+            if ($slot->metrics['doneReceived']) {
+                $this->slotError($slot, $runtimeErrors, 'hello received after worker:done from worker #' . $slot->id . '.');
+
+                return;
+            }
+
+            $slot->metrics['helloReceived'] = true;
+            $pid = $event['pid'] ?? null;
+
+            if (!is_int($pid) || $pid <= 0) {
+                $this->slotError($slot, $runtimeErrors, 'Malformed hello pid from worker #' . $slot->id . '.');
+            } else {
+                $slot->pid = $pid;
+            }
+
+            $workerId = $event['workerId'] ?? null;
+
+            if (!is_int($workerId) || $workerId !== $slot->id) {
+                $this->slotError($slot, $runtimeErrors, 'Hello worker id does not match slot #' . $slot->id . '.');
             }
 
             $this->dispatchNextOrShutdown($slot, $pendingUnits);
@@ -394,11 +405,13 @@ final class WorkerPool
         }
 
         if ($type === 'case:start') {
+            $this->handleCaseStart($slot, $event, $runtimeErrors);
+
             return;
         }
 
         if ($type === 'case:result') {
-            $this->handleCaseResult($slot, $event, $expectedLookup, $resultsById, $duplicateResults, $runtimeErrors);
+            $this->handleCaseResult($slot, $event, $expectedLookup, $resultsById, $runtimeErrors);
 
             return;
         }
@@ -412,10 +425,55 @@ final class WorkerPool
         }
 
         if ($type === 'unit:done') {
+            if ($slot->currentUnit === null) {
+                $this->slotError($slot, $runtimeErrors, 'unit:done received without an active unit.');
+                $slot->terminate();
+
+                return;
+            }
+
+            $unitId = $event['unitId'] ?? null;
+
+            if (!is_int($unitId) || $unitId !== $slot->currentUnit['id']) {
+                $this->slotError(
+                    $slot,
+                    $runtimeErrors,
+                    sprintf(
+                        'unit:done for unit %s does not match active unit #%d.',
+                        is_int($unitId) ? (string) $unitId : '<malformed>',
+                        $slot->currentUnit['id'],
+                    ),
+                );
+                $slot->terminate();
+
+                return;
+            }
+
             $busyMs = $event['busyMs'] ?? 0.0;
 
             if (is_float($busyMs) || is_int($busyMs)) {
                 $slot->metrics['busyMs'] += (float) $busyMs;
+            }
+
+            $missing = [];
+
+            foreach ($slot->currentUnit['expectedIds'] as $expectedId) {
+                if (!isset($slot->currentUnit['received'][$expectedId]) && !isset($resultsById[$expectedId])) {
+                    $missing[] = $expectedId;
+                }
+            }
+
+            if ($missing !== []) {
+                $this->slotError(
+                    $slot,
+                    $runtimeErrors,
+                    sprintf(
+                        'Unit #%d completed with %d missing case(s): %s',
+                        $unitId,
+                        count($missing),
+                        implode(', ', array_slice($missing, 0, 3)),
+                    ),
+                );
             }
 
             $slot->currentUnit = null;
@@ -425,6 +483,29 @@ final class WorkerPool
         }
 
         if ($type === 'worker:done') {
+            if (!$slot->metrics['helloReceived']) {
+                $this->slotError($slot, $runtimeErrors, 'worker:done received before hello from worker #' . $slot->id . '.');
+
+                return;
+            }
+
+            if ($slot->metrics['doneReceived']) {
+                $this->slotError($slot, $runtimeErrors, 'Duplicate worker:done from worker #' . $slot->id . '.');
+
+                return;
+            }
+
+            if ($slot->currentUnit !== null) {
+                $this->slotError(
+                    $slot,
+                    $runtimeErrors,
+                    sprintf(
+                        'worker:done received while unit #%d is still active.',
+                        $slot->currentUnit['id'],
+                    ),
+                );
+            }
+
             $slot->metrics['doneReceived'] = true;
             $slot->metrics['workerResources'] = $this->stringList($event['workerResources'] ?? null);
             $slot->metrics['resourceStats'] = $this->parseResourceStats($event['resourceStats'] ?? null);
@@ -432,17 +513,64 @@ final class WorkerPool
             return;
         }
 
-        $runtimeErrors[] = [
-            'id' => '<worker-' . $slot->id . '>',
-            'message' => 'Unknown protocol event from worker #' . $slot->id . '.',
-        ];
+        $this->slotError($slot, $runtimeErrors, 'Unknown protocol event from worker #' . $slot->id . '.');
+    }
+
+    /**
+     * @param array<array-key, mixed> $event
+     * @param list<array{id: string, message: string}> $runtimeErrors
+     */
+    private function handleCaseStart(
+        WorkerSlot $slot,
+        array $event,
+        array &$runtimeErrors,
+    ): void {
+        $id = $event['id'] ?? null;
+
+        if (!is_string($id)) {
+            $this->slotError($slot, $runtimeErrors, 'Malformed case:start event from worker #' . $slot->id . '.');
+
+            return;
+        }
+
+        if ($slot->currentUnit === null) {
+            $this->slotError($slot, $runtimeErrors, 'Case start "' . $id . '" received without an active unit.', $id);
+
+            return;
+        }
+
+        $unitId = $event['unitId'] ?? null;
+
+        if (!is_int($unitId) || $unitId !== $slot->currentUnit['id']) {
+            $this->slotError(
+                $slot,
+                $runtimeErrors,
+                sprintf(
+                    'Case start "%s" for unit %s does not match active unit #%d.',
+                    $id,
+                    is_int($unitId) ? (string) $unitId : '<malformed>',
+                    $slot->currentUnit['id'],
+                ),
+                $id,
+            );
+
+            return;
+        }
+
+        if (!in_array($id, $slot->currentUnit['expectedIds'], true)) {
+            $this->slotError(
+                $slot,
+                $runtimeErrors,
+                'Case start "' . $id . '" is not assigned to active unit #' . $slot->currentUnit['id'] . '.',
+                $id,
+            );
+        }
     }
 
     /**
      * @param array<array-key, mixed> $event
      * @param array<string, true> $expectedLookup
      * @param array<string, TestResult> $resultsById
-     * @param list<TestResult> $duplicateResults
      * @param list<array{id: string, message: string}> $runtimeErrors
      */
     private function handleCaseResult(
@@ -450,17 +578,13 @@ final class WorkerPool
         array $event,
         array $expectedLookup,
         array &$resultsById,
-        array &$duplicateResults,
         array &$runtimeErrors,
     ): void {
         $id = $event['id'] ?? null;
         $statusValue = $event['status'] ?? null;
 
         if (!is_string($id) || !is_string($statusValue)) {
-            $runtimeErrors[] = [
-                'id' => '<worker-' . $slot->id . '>',
-                'message' => 'Malformed case:result event from worker #' . $slot->id . '.',
-            ];
+            $this->slotError($slot, $runtimeErrors, 'Malformed case:result event from worker #' . $slot->id . '.');
 
             return;
         }
@@ -468,19 +592,54 @@ final class WorkerPool
         $status = TestStatus::tryFrom($statusValue);
 
         if ($status === null) {
-            $runtimeErrors[] = [
-                'id' => $id,
-                'message' => 'Unknown status "' . $statusValue . '" from worker #' . $slot->id . '.',
-            ];
+            $this->slotError($slot, $runtimeErrors, 'Unknown status "' . $statusValue . '" from worker #' . $slot->id . '.', $id);
 
             return;
         }
 
         if (!isset($expectedLookup[$id])) {
-            $runtimeErrors[] = [
-                'id' => $id,
-                'message' => 'Unexpected case id "' . $id . '" reported by worker #' . $slot->id . '.',
-            ];
+            $this->slotError($slot, $runtimeErrors, 'Unexpected case id "' . $id . '" reported by worker #' . $slot->id . '.', $id);
+
+            return;
+        }
+
+        if ($slot->currentUnit === null) {
+            $this->slotError($slot, $runtimeErrors, 'Case result "' . $id . '" received without an active unit.', $id);
+
+            return;
+        }
+
+        $unitId = $event['unitId'] ?? null;
+
+        if (!is_int($unitId) || $unitId !== $slot->currentUnit['id']) {
+            $this->slotError(
+                $slot,
+                $runtimeErrors,
+                sprintf(
+                    'Case result "%s" for unit %s does not match active unit #%d.',
+                    $id,
+                    is_int($unitId) ? (string) $unitId : '<malformed>',
+                    $slot->currentUnit['id'],
+                ),
+                $id,
+            );
+
+            return;
+        }
+
+        if (!in_array($id, $slot->currentUnit['expectedIds'], true)) {
+            $this->slotError(
+                $slot,
+                $runtimeErrors,
+                'Case result "' . $id . '" is not assigned to active unit #' . $slot->currentUnit['id'] . '.',
+                $id,
+            );
+
+            return;
+        }
+
+        if (isset($resultsById[$id])) {
+            $this->slotError($slot, $runtimeErrors, 'Duplicate case id "' . $id . '" reported by worker #' . $slot->id . '.', $id);
 
             return;
         }
@@ -500,21 +659,17 @@ final class WorkerPool
         );
 
         $slot->metrics['cases']++;
-        if ($slot->currentUnit !== null) {
-            $slot->currentUnit['received'][$id] = true;
-        }
-
-        if (isset($resultsById[$id])) {
-            $runtimeErrors[] = [
-                'id' => $id,
-                'message' => 'Duplicate case id "' . $id . '" reported by worker #' . $slot->id . '.',
-            ];
-            $duplicateResults[] = $result;
-
-            return;
-        }
-
+        $slot->markCaseReceived($id);
         $resultsById[$id] = $result;
+    }
+
+    /** @param list<array{id: string, message: string}> $runtimeErrors */
+    private function slotError(WorkerSlot $slot, array &$runtimeErrors, string $message, ?string $id = null): void
+    {
+        $runtimeErrors[] = [
+            'id' => $id ?? '<worker-' . $slot->id . '>',
+            'message' => $message,
+        ];
     }
 
     /**
@@ -561,19 +716,34 @@ final class WorkerPool
             return;
         }
 
-        if ($slot->metrics['doneReceived'] && $exitCode === 0) {
+        if ($slot->metrics['doneReceived'] && $exitCode === 0 && $slot->currentUnit === null) {
             $slot->status = WorkerSlot::STATUS_COMPLETED;
 
             return;
         }
 
         $slot->status = WorkerSlot::STATUS_CRASHED;
-        $detail = sprintf(
-            'Worker #%d exited unexpectedly without worker:done (exit %d)%s',
-            $slot->id,
-            $exitCode,
-            $stderrSuffix,
-        );
+        $detail = match (true) {
+            $slot->metrics['doneReceived'] && $slot->currentUnit !== null => sprintf(
+                'Worker #%d exited with unit #%d still active after worker:done (exit %d)%s',
+                $slot->id,
+                $slot->currentUnit['id'],
+                $exitCode,
+                $stderrSuffix,
+            ),
+            $slot->metrics['doneReceived'] => sprintf(
+                'Worker #%d exited with a non-zero code after worker:done (exit %d)%s',
+                $slot->id,
+                $exitCode,
+                $stderrSuffix,
+            ),
+            default => sprintf(
+                'Worker #%d exited unexpectedly without worker:done (exit %d)%s',
+                $slot->id,
+                $exitCode,
+                $stderrSuffix,
+            ),
+        };
         $runtimeErrors[] = ['id' => '<worker-' . $slot->id . '>', 'message' => $detail];
 
         foreach ($slot->currentUnit['expectedIds'] ?? [] as $id) {

@@ -18,6 +18,7 @@ use function fwrite;
 use function is_file;
 use function json_encode;
 use function rtrim;
+use function strlen;
 use function strrpos;
 use function substr;
 
@@ -47,13 +48,22 @@ final class NdjsonChannel
         }
 
         try {
-            $written = fwrite($handle, $line);
+            $length = strlen($line);
+            $written = 0;
 
-            if ($written === false) {
-                throw new RuntimeException('Cannot write to IPC channel: ' . $path);
+            while ($written < $length) {
+                $chunk = fwrite($handle, substr($line, $written));
+
+                if ($chunk === false || $chunk === 0) {
+                    throw new RuntimeException('Cannot write to IPC channel: ' . $path);
+                }
+
+                $written += $chunk;
             }
 
-            fflush($handle);
+            if (!fflush($handle)) {
+                throw new RuntimeException('Cannot flush IPC channel: ' . $path);
+            }
         } finally {
             fclose($handle);
         }

@@ -242,26 +242,40 @@ function cli(array $arguments): array
 {
     $root = dirname(__DIR__, 2);
     $command = array_merge([PHP_BINARY, $root . '/bin/kaly-tests'], $arguments);
+    $stderrFile = tempnam(sys_get_temp_dir(), 'kaly-engine-cli-err-');
+
+    if ($stderrFile === false) {
+        throw new RuntimeException('Cannot create CLI stderr capture file.');
+    }
+
     $process = proc_open(
         $command,
-        [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [1 => ['pipe', 'w'], 2 => ['file', $stderrFile, 'w']],
         $pipes,
         $root,
     );
 
     if (!is_resource($process)) {
+        if (is_file($stderrFile)) {
+            unlink($stderrFile);
+        }
+
         throw new RuntimeException('Cannot start kaly-tests.');
     }
 
     $stdout = stream_get_contents($pipes[1]);
     fclose($pipes[1]);
-    $stderr = stream_get_contents($pipes[2]);
-    fclose($pipes[2]);
+    $exit = proc_close($process);
+    $stderr = is_file($stderrFile) ? (string) file_get_contents($stderrFile) : '';
+
+    if (is_file($stderrFile)) {
+        unlink($stderrFile);
+    }
 
     return [
-        'exit' => proc_close($process),
+        'exit' => $exit,
         'stdout' => (string) $stdout,
-        'stderr' => (string) $stderr,
+        'stderr' => $stderr,
     ];
 }
 
@@ -1061,6 +1075,16 @@ check(str_contains($emptyRun['stdout'], 'No tests selected (no_tests_found)'), '
 
 $jsonPath = sys_get_temp_dir() . '/kaly-tests-smoke-report-' . bin2hex(random_bytes(6)) . '.json';
 $jsonRun = cli(['--tests=examples/resources', '--json=' . $jsonPath]);
+
+if ($jsonRun['exit'] !== 0) {
+    fwrite(
+        STDERR,
+        "CLI full run failed (exit " . $jsonRun['exit'] . ").\n"
+        . "--- stdout ---\n" . $jsonRun['stdout'] . "\n"
+        . "--- stderr ---\n" . $jsonRun['stderr'] . "\n",
+    );
+}
+
 checkSame(0, $jsonRun['exit'], 'CLI full run exits successfully.');
 check(is_file($jsonPath), 'CLI writes the JSON report.');
 

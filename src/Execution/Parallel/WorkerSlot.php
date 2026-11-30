@@ -153,6 +153,22 @@ final class WorkerSlot
         ]);
     }
 
+    public function markCaseReceived(string $id): void
+    {
+        if ($this->currentUnit === null) {
+            return;
+        }
+
+        $received = $this->currentUnit['received'];
+        $received[$id] = true;
+
+        $this->currentUnit = [
+            'id' => $this->currentUnit['id'],
+            'expectedIds' => $this->currentUnit['expectedIds'],
+            'received' => $received,
+        ];
+    }
+
     public function sendShutdown(): void
     {
         if ($this->status === self::STATUS_STOPPING || $this->isTerminal()) {

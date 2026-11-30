@@ -28,6 +28,17 @@ execution remains sequential (`--workers=1`).
   fake-worker fault injection, concurrent isolation checks, and a Windows CI
   job.
 
+### Fixed
+
+- The Windows contract harness no longer deadlocks when a harness writes more
+  than the pipe buffer to stderr, and it removes read-only Git object files
+  before deleting its temporary directories. CI jobs are time-bounded.
+- Parallel protocol violations fail the run explicitly: duplicate `hello`,
+  results outside the active unit or with a mismatched `unitId`, early
+  `worker:done`, and `unit:done` with missing results. Duplicate results are
+  protocol errors and never enter counters or reports.
+- NDJSON appends complete partial writes and reports a flush failure instead of
+  silently truncating an IPC message.
 ## 0.1.2
 
 Ergonomics pass, driven by two real repositories. No behaviour change for an
