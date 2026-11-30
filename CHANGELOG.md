@@ -27,6 +27,13 @@ execution remains sequential (`--workers=1`).
 - Independent parallel contract harness (`tests/contracts/parallel.php`) with
   fake-worker fault injection, concurrent isolation checks, and a Windows CI
   job.
+- PostgreSQL multiprocess contract coverage in `tests/postgres.php`: real CLI
+  runs with four persistent workers, a bounded synchronization barrier, one
+  schema per run and worker, resource reuse across units, transactional and
+  committed isolation, cleanup after an assertion failure, two concurrent
+  four-worker runs, and an independent check that no schema remains. The
+  per-worker schema recipe is documented in `docs/resources.md`; no engine
+  support for PostgreSQL was added.
 
 ### Changed
 

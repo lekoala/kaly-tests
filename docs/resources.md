@@ -126,6 +126,96 @@ generally reset by an ordinary rollback. A provider must explicitly define its
 guarantees. Reset operations must be limited to a dedicated disposable test
 database or schema; never run destructive cleanup against an arbitrary DSN.
 
+### Per-worker schema recipe
+
+For parallel runs, the same composition works without changing test bodies. A
+Worker resource can create and migrate a schema derived from both contexts:
+
+```php
+final class PostgresSchema
+{
+    private function __construct(
+        public readonly PDO $pdo,
+        private readonly PDO $admin,
+        public readonly string $schema,
+    ) {}
+
+    public static function prepare(string $runId, int $workerId): self
+    {
+        $safeRun = preg_replace('/[^a-z0-9_]/', '', strtolower($runId));
+        $dsn = getenv('KALY_TEST_POSTGRES_DSN');
+
+        if (!is_string($safeRun) || $safeRun === '' || !is_string($dsn) || $dsn === '') {
+            throw new RuntimeException('KALY_TEST_POSTGRES_DSN and a safe run id are required.');
+        }
+
+        $schema = 'kaly_' . $safeRun . '_w' . $workerId;
+        $admin = new PDO($dsn);
+        $admin->exec('CREATE SCHEMA ' . $schema);
+
+        try {
+            $pdo = new PDO($dsn);
+            $pdo->exec('SET search_path TO ' . $schema);
+            // Run migrations here, once per worker.
+
+            return new self($pdo, $admin, $schema);
+        } catch (Throwable $exception) {
+            $admin->exec('DROP SCHEMA IF EXISTS ' . $schema . ' CASCADE');
+
+            throw $exception;
+        }
+    }
+
+    public function drop(): void
+    {
+        $this->admin->exec('DROP SCHEMA IF EXISTS ' . $this->schema . ' CASCADE');
+    }
+}
+```
+
+```php
+->factory(
+    PostgresSchema::class,
+    static fn (WorkerContext $context): PostgresSchema => PostgresSchema::prepare(
+        $context->run->id,
+        $context->id,
+    ),
+    static fn (PostgresSchema $schema) => $schema->drop(),
+    Scope::Worker,
+)
+```
+
+Every worker gets `kaly_{$runId}_w{$workerId}`, so two concurrent invocations
+never share a schema. The schema and its connection are prepared once per
+consuming worker, not once per case. Every connection used by the case, including
+a second connection opened for commit visibility, must set the same
+`search_path`; the schema name must be a safe identifier, never raw user input.
+
+Schema isolation is a logical test-isolation strategy, not a PostgreSQL security
+boundary. A connection can still reference another schema explicitly
+(`other_schema.table`), and database-global objects (roles, extensions, some DDL)
+are outside it. Use a dedicated disposable database and role for destructive
+tests, and keep schema-qualified queries explicit when the behaviour under test
+requires them.
+
+Test-scope resources decide how each case is isolated:
+
+- a transaction resource opens a transaction and rolls it back; fast, but does
+  not reset sequences, session settings, other connections or DDL;
+- a committed resource allows real commits and resets disposable state in
+  cleanup, including sequences where the provider needs that (`TRUNCATE ...
+  RESTART IDENTITY`).
+
+The test body only depends on the resource type. Running the same file with
+`--workers=1` and `--workers=4` must produce the same case ids, statuses and
+assertion totals. Do not make test bodies depend on the worker id or count;
+those belong to the composition.
+
+On a hard kill (`SIGKILL`, crash, timeout kill), the engine guarantees process
+termination and IPC cleanup, not application cleanup. A crashed worker cannot
+drop its schema; a later run must use a different run id or reconcile leftovers
+explicitly.
+
 The [`examples/postgres`](../examples/postgres) directory contains a reference
 PostgreSQL composition. It needs an explicit disposable database. There is no
 default DSN, and the provider refuses a database whose name does not contain
@@ -141,7 +231,11 @@ php bin/kaly-tests --tests=examples/postgres
 
 The opt-in contract check covers a constraint error, rollback, commit
 visibility through a second connection, reset, the sequence caveat and worker
-invalidation:
+invalidation. It also runs real CLI invocations with four persistent workers,
+a bounded synchronization barrier, one schema per run and worker, reuse across
+units, transactional and committed isolation, cleanup after an assertion
+failure, two concurrent four-worker runs, and an independent check that no
+schema remains:
 
 ```sh
 composer test:postgres
