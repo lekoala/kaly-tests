@@ -16,6 +16,7 @@ use function preg_replace;
 use function sprintf;
 
 use const ENT_QUOTES;
+use const ENT_SUBSTITUTE;
 use const ENT_XML1;
 
 /**
@@ -202,9 +203,10 @@ final class JUnitReporter
 
     private function escape(string $value): string
     {
-        // Strip XML 1.0 illegal control characters while keeping tab, LF, CR.
-        $cleaned = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $value);
+        $escaped = htmlspecialchars($value, ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        // Strip XML 1.0 illegal control characters and non-characters while keeping tab, LF, CR.
+        $cleaned = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\x{FFFE}\x{FFFF}]/u', '', $escaped);
 
-        return htmlspecialchars($cleaned ?? $value, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+        return $cleaned ?? $escaped;
     }
 }
