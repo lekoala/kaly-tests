@@ -333,9 +333,10 @@ final class Application
         $executionStartedAt = hrtime(true);
 
         if ($options['workers'] > 1) {
+            $binaryPath = $this->resolveBinaryPath($argv[0] ?? null);
             $pool = new WorkerPool(
                 $this->root,
-                dirname(__DIR__, 2) . '/bin/kaly-tests',
+                $binaryPath,
                 $bootstrapPath,
                 $resourcesPath,
                 $runContext,
@@ -1054,6 +1055,19 @@ final class Application
                 'JUnit XML report',
             );
         }
+    }
+
+    private function resolveBinaryPath(?string $invoked): string
+    {
+        if ($invoked !== null && $invoked !== '') {
+            $candidate = $this->absolute($invoked);
+
+            if (is_file($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return dirname(__DIR__, 2) . '/bin/kaly-tests';
     }
 
     private function compositionName(?string $resourcesPath): string

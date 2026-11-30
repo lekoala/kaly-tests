@@ -10,7 +10,11 @@ $autoload = $GLOBALS['_composer_autoload_path'] ?? null;
 if (!is_string($autoload)) {
     // Running from a repository checkout: the package itself is the root
     // project, so its autoloader lives one level above this binary.
-    foreach ([dirname(__DIR__) . '/vendor/autoload.php', dirname(__DIR__, 2) . '/vendor/autoload.php'] as $candidate) {
+    foreach ([
+        dirname(__DIR__) . '/vendor/autoload.php',
+        dirname(__DIR__, 2) . '/vendor/autoload.php',
+        dirname(__DIR__, 3) . '/autoload.php',
+    ] as $candidate) {
         if (is_file($candidate)) {
             $autoload = $candidate;
 
