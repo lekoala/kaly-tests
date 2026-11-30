@@ -308,126 +308,6 @@ $resB = (new Runner($schemaResources, $ctxB))->run($schemaPlan->plans);
 check($resA->isSuccessful(), 'WorkerContext schema isolation run A succeeds.');
 check($resB->isSuccessful(), 'WorkerContext schema isolation run B succeeds.');
 
-// Real 4-worker parallel run sharing one PostgreSQL database via per-worker schemas
-$parallelPgDir = rtrim(str_replace('\\', '/', sys_get_temp_dir()), '/') . '/kaly-pg-parallel-' . bin2hex(random_bytes(4));
-mkdir($parallelPgDir . '/tests', 0o777, true);
-file_put_contents($parallelPgDir . '/tests/resources.php', <<<'PHP'
-<?php
-declare(strict_types=1);
-
-use Kaly\Tests\Resource\ResourceDefinitions;
-use Kaly\Tests\Resource\Scope;
-use Kaly\Tests\Resource\WorkerContext;
-
-final class ParallelWorkerSchema
-{
-    public function __construct(
-        public readonly PDO $pdo,
-        public readonly string $schema,
-    ) {}
-}
-
-$dsn = getenv('KALY_TEST_POSTGRES_DSN');
-$user = getenv('KALY_TEST_POSTGRES_USER');
-$password = getenv('KALY_TEST_POSTGRES_PASSWORD');
-
-if (!is_string($dsn) || $dsn === '') {
-    throw new RuntimeException('KALY_TEST_POSTGRES_DSN is required');
-}
-
-return ResourceDefinitions::create()
-    ->factory(
-        ParallelWorkerSchema::class,
-        static function (WorkerContext $context) use ($dsn): ParallelWorkerSchema {
-            $schema = 'kaly_' . $context->run->id . '_w' . $context->id;
-            $user = getenv('KALY_TEST_POSTGRES_USER');
-            $password = getenv('KALY_TEST_POSTGRES_PASSWORD');
-            $pdo = new PDO(
-                $dsn,
-                is_string($user) && $user !== '' ? $user : 'postgres',
-                is_string($password) ? $password : '',
-                [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
-            );
-            $pdo->exec('CREATE SCHEMA ' . $schema);
-            $pdo->exec('SET search_path TO ' . $schema);
-            $pdo->exec('CREATE TABLE worker_items (id SERIAL PRIMARY KEY, label TEXT NOT NULL)');
-
-            return new ParallelWorkerSchema($pdo, $schema);
-        },
-        static function (ParallelWorkerSchema $db): void {
-            $db->pdo->exec('DROP SCHEMA IF EXISTS ' . $db->schema . ' CASCADE');
-        },
-        Scope::Worker,
-    );
-PHP);
-
-for ($fileIndex = 1; $fileIndex <= 4; $fileIndex++) {
-    file_put_contents($parallelPgDir . '/tests/suite' . $fileIndex . '.test.php', sprintf(<<<'PHP'
-<?php
-declare(strict_types=1);
-
-use Kaly\Tests\Resource\WorkerContext;
-
-use function Kaly\Tests\expect;
-use function Kaly\Tests\test;
-
-return [
-    test('suite %d writes isolated rows', function (ParallelWorkerSchema $db, WorkerContext $context): void {
-        $label = 'suite-%d-worker-' . $context->id;
-        $db->pdo->exec('DELETE FROM worker_items');
-        $db->pdo->prepare('INSERT INTO worker_items (label) VALUES (?)')->execute([$label]);
-        usleep(20_000);
-        $rows = $db->pdo->query('SELECT label FROM worker_items')->fetchAll(PDO::FETCH_COLUMN);
-        expect($rows)->toBe([$label]);
-    }),
-];
-PHP, $fileIndex, $fileIndex));
-}
-
-$pgJson = $parallelPgDir . '/report.json';
-$pgStderr = $parallelPgDir . '/stderr.log';
-$pgPipes = [];
-$pgProc = proc_open(
-    [PHP_BINARY, dirname(__DIR__) . '/bin/kaly-tests', '--workers=4', '--no-failed-history', '--json=' . $pgJson],
-    [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $pgStderr, 'w']],
-    $pgPipes,
-    $parallelPgDir,
-);
-check(is_resource($pgProc), '4-worker PostgreSQL parallel run started.');
-fclose($pgPipes[0]);
-$pgStdout = (string) stream_get_contents($pgPipes[1]);
-fclose($pgPipes[1]);
-$pgExit = proc_close($pgProc);
-$pgDoc = is_file($pgJson) ? json_decode((string) file_get_contents($pgJson), true) : null;
-
-check($pgExit === 0, '4-worker PostgreSQL parallel run exited 0 (stdout: ' . trim($pgStdout) . ').');
-check(is_array($pgDoc) && count($pgDoc['workers'] ?? []) === 4, '4-worker PostgreSQL parallel run used 4 workers.');
-$pgRunId = is_array($pgDoc) && is_string($pgDoc['runId'] ?? null) ? $pgDoc['runId'] : '';
-check($pgRunId !== '', '4-worker PostgreSQL parallel run recorded runId.');
-
-$verifyPdo = secondConnection($dsn);
-$stmt = $verifyPdo->prepare('SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name LIKE ?');
-$stmt->execute(['kaly_' . $pgRunId . '_%']);
-$remainingSchemas = (int) $stmt->fetchColumn();
-check($remainingSchemas === 0, '4-worker PostgreSQL parallel run dropped all per-worker schemas.');
-
-$cleanupIterator = new RecursiveIteratorIterator(
-    new RecursiveDirectoryIterator($parallelPgDir, FilesystemIterator::SKIP_DOTS),
-    RecursiveIteratorIterator::CHILD_FIRST,
-);
-
-foreach ($cleanupIterator as $cleanupItem) {
-    if ($cleanupItem instanceof SplFileInfo) {
-        if ($cleanupItem->isDir()) {
-            rmdir($cleanupItem->getPathname());
-        } else {
-            unlink($cleanupItem->getPathname());
-        }
-    }
-}
-
-rmdir($parallelPgDir);
-
 // ---------------------------------------------------------------------------
 // C1: real CLI multiprocess PostgreSQL resource isolation and reuse
 // ---------------------------------------------------------------------------
@@ -959,6 +839,7 @@ check(file_put_contents($c1Main . '/tests/committed.test.php', $c1Committed) !==
 check(file_put_contents($c1Main . '/tests/worker.test.php', $c1Worker) !== false, 'C1 worker fixture written.');
 check(file_put_contents($c1FailDir . '/tests/failing.test.php', $c1Failing) !== false, 'C1 failing fixture written.');
 
+$c1PrefixSeq = 'kc_' . bin2hex(random_bytes(4));
 $c1PrefixSingle = 'kc_' . bin2hex(random_bytes(4));
 $c1PrefixConcurrent = 'kc_' . bin2hex(random_bytes(4));
 $c1PrefixFailing = 'kc_' . bin2hex(random_bytes(4));
@@ -1030,11 +911,11 @@ $c1DropSchemas = static function (PDO $pdo, string $prefix): int {
     return $count;
 };
 
-register_shutdown_function(static function () use ($c1Directories, $c1DropSchemas, $c1PrefixSingle, $c1PrefixConcurrent, $c1PrefixFailing, $dsn): void {
+register_shutdown_function(static function () use ($c1Directories, $c1DropSchemas, $c1PrefixSeq, $c1PrefixSingle, $c1PrefixConcurrent, $c1PrefixFailing, $dsn): void {
     try {
         $pdo = secondConnection($dsn);
 
-        foreach ([$c1PrefixSingle, $c1PrefixConcurrent, $c1PrefixFailing] as $prefix) {
+        foreach ([$c1PrefixSeq, $c1PrefixSingle, $c1PrefixConcurrent, $c1PrefixFailing] as $prefix) {
             $c1DropSchemas($pdo, $prefix);
         }
 
@@ -1050,6 +931,19 @@ register_shutdown_function(static function () use ($c1Directories, $c1DropSchema
     }
 });
 
+$c1SeqReport = $c1Main . '/report-seq.json';
+$c1SeqRun = finishKalyCli(startKalyCli(
+    $c1Main,
+    ['--tests=tests', '--workers=1', '--no-failed-history', '--json=' . $c1SeqReport],
+    ['KALY_TEST_C1_PREFIX' => $c1PrefixSeq, 'KALY_TEST_C1_BARRIER' => '1'],
+));
+
+checkSame(0, $c1SeqRun['exit'], 'C1 sequential PostgreSQL run exits 0. ' . c1Failure($c1SeqRun));
+check(is_file($c1SeqReport), 'C1 sequential run writes its JSON report.');
+$c1SeqDoc = json_decode((string) file_get_contents($c1SeqReport), true);
+check(is_array($c1SeqDoc), 'C1 sequential JSON report is valid.');
+checkSame(0, (int) c1Scalar($c1Pdo, 'SELECT COUNT(*) FROM information_schema.schemata WHERE starts_with(schema_name::text, ?)', [$c1PrefixSeq]), 'C1 no schema remains after the sequential run.');
+
 $c1Report = $c1Main . '/report.json';
 $c1Junit = $c1Main . '/report.xml';
 $c1Run = finishKalyCli(startKalyCli(
@@ -1062,6 +956,30 @@ checkSame(0, $c1Run['exit'], 'C1 four-worker PostgreSQL run exits 0. ' . c1Failu
 check(is_file($c1Report), 'C1 four-worker run writes its JSON report.');
 $c1Doc = json_decode((string) file_get_contents($c1Report), true);
 check(is_array($c1Doc), 'C1 four-worker JSON report is valid.');
+
+$c1SummarizeCases = static function (array $doc): array {
+    $summary = [];
+
+    foreach ($doc['tests'] ?? [] as $case) {
+        if (!is_array($case)) {
+            continue;
+        }
+
+        $summary[] = [
+            'id' => $case['id'] ?? null,
+            'status' => $case['status'] ?? null,
+            'assertions' => $case['assertions'] ?? null,
+        ];
+    }
+
+    return $summary;
+};
+
+checkSame(
+    $c1SummarizeCases($c1SeqDoc),
+    $c1SummarizeCases($c1Doc),
+    'C1 --workers=1 and --workers=4 produce identical case ids, statuses, and assertion counts.',
+);
 checkSame(4, $c1Doc['workerCount'] ?? null, 'C1 four-worker run reports workerCount=4.');
 checkSame(4, count($c1Doc['workers'] ?? []), 'C1 four-worker run includes four worker summaries.');
 checkSame(32, $c1Doc['totals']['passed'] ?? null, 'C1 four-worker run passes all 32 cases.');
