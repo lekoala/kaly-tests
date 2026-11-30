@@ -1049,9 +1049,20 @@ final class Application
         }
 
         if ($junit !== null) {
+            $junitResult = $emptyReason === 'no_tests_found'
+                ? new RunResult(
+                    [],
+                    [],
+                    0.0,
+                    [['id' => '<discovery>', 'message' => 'No tests found in configured test directories.']],
+                    [],
+                    [],
+                    $runContext,
+                )
+                : $emptyResult;
             $this->writeFile(
                 $junit,
-                (new JUnitReporter())->report($emptyResult, false),
+                (new JUnitReporter())->report($junitResult, false),
                 'JUnit XML report',
             );
         }
