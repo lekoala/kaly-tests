@@ -89,7 +89,7 @@ final class WorkerSlot
     /** @param array<string, mixed> $job */
     public function prepare(array $job): void
     {
-        if (!is_dir($this->directory) && !mkdir($this->directory, 0o777, true) && !is_dir($this->directory)) {
+        if (!is_dir($this->directory) && !mkdir($this->directory, 0o700, true) && !is_dir($this->directory)) {
             throw new RuntimeException('Cannot create worker directory: ' . $this->directory);
         }
 

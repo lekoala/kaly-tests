@@ -18,6 +18,7 @@ use SplFileInfo;
 use function array_keys;
 use function array_shift;
 use function bin2hex;
+use function chmod;
 use function count;
 use function function_exists;
 use function hrtime;
@@ -46,6 +47,7 @@ use function unlink;
 use function usleep;
 
 use const PHP_BINARY;
+use const PHP_OS_FAMILY;
 use const SIG_DFL;
 use const SIGINT;
 use const SIGTERM;
@@ -713,8 +715,12 @@ final class WorkerPool
         $base = rtrim(str_replace('\\', '/', sys_get_temp_dir()), '/');
         $path = $base . '/kaly-tests-' . $this->runContext->id . '-' . bin2hex(random_bytes(4));
 
-        if (!mkdir($path, 0o777, true) && !is_dir($path)) {
+        if (!mkdir($path, 0o700, true) && !is_dir($path)) {
             throw new RuntimeException('Cannot create parallel run directory: ' . $path);
+        }
+
+        if (PHP_OS_FAMILY !== 'Windows') {
+            chmod($path, 0o700);
         }
 
         return $path;
