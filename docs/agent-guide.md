@@ -26,12 +26,18 @@ absent, inspect the conventions, fix a missing map/module dependency or run a
 wider selection. Do not infer safety from zero selected tests. Run the complete
 suite before integration and report what actually ran.
 
+Add `--json=FILE` to a plan to capture the selection, scope, planned cases,
+resources, resource lifetimes (`resourceScopes`) and planning errors for
+tooling; the plan document is written even when the selection is empty, and a
+plan never acquires resources or writes failure history.
+
 ## Explore
 
 Use `Runtime::invoke()` for temporary probes and inspection. Keep verification
 ephemeral when it has no lasting regression value. If the probe reveals an
 important recurring invariant, add or extend the smallest regression test that
-protects it.
+protects it. The permanent regression may stay in the runner the project
+already uses; only the composition is reused.
 
 ## Commands in this repository
 

@@ -246,6 +246,69 @@ default DSN, and a database name must contain `test` unless
 `KALY_TEST_POSTGRES_ALLOW_DESTRUCTIVE=1` is set. It is not part of
 `composer test`.
 
+## Reusing an existing application container
+
+Most applications already have a container: Kaly DI, Symfony DI or any PSR-11
+container. Kaly Tests does not replace it. The composition defines the
+environment; the application container builds the services.
+
+Boot the application once as a resource, then expose only the services a test
+or a probe asks for. `TestApplication` and `TestDatabase` are placeholders for
+the application's own bootstrapping:
+
+```php
+return ResourceDefinitions::create()
+    ->factory(
+        TestDatabase::class,
+        static fn (): TestDatabase => TestDatabase::create(),
+        static function (TestDatabase $database): void {
+            $database->drop();
+        },
+        Scope::Worker,
+    )
+    ->factory(
+        TestApplication::class,
+        static fn (TestDatabase $database): TestApplication => TestApplication::boot($database->pdo()),
+        static function (TestApplication $app): void {
+            $app->shutdown();
+        },
+        Scope::Worker,
+    )
+    ->factory(
+        FaqSearch::class,
+        static fn (TestApplication $app): FaqSearch => $app->get(FaqSearch::class),
+    )
+    ->factory(
+        AgentPipeline::class,
+        static fn (TestApplication $app): AgentPipeline => $app->get(AgentPipeline::class),
+    );
+```
+
+Ownership rules:
+
+- A Worker resource cannot depend on a Test resource; the planner rejects that
+  graph. Declare the environment the application needs as Worker too, so the
+  database is acquired before the application and released after it.
+- Kaly Tests owns the environment: it acquires the application once and
+  releases it in reverse acquisition order.
+- The application container owns its services. Do not register a release for
+  every service resolved from it; release the application once.
+- Test scope rebuilds the factory result, not the container's state. A service
+  obtained from the long-lived container keeps its state across cases even when
+  its factory is declared Test. If `FaqSearch` or `AgentPipeline` holds mutable
+  state, reset it explicitly per case, or expose a factory that builds a fresh
+  instance instead of returning the container's.
+- Rebind the external boundaries in the application before boot (HTTP client,
+  clock, database). A service obtained from the container is the exact instance
+  the application uses.
+- Keep explicit factories for the services you expose. Do not add a generic
+  container fallback: an explicit graph is planned and validated before
+  acquisition, and an unexpected dependency fails loudly instead of being
+  resolved implicitly.
+
+This pattern works with Kaly DI, Symfony DI and any PSR-11 container; there is
+no native bridge to maintain.
+
 ## Failure semantics
 
 Cleanup runs after success, assertion failure, exception and partial

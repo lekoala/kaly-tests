@@ -102,8 +102,10 @@ custom root must declare itself in `selection.php`.
   (`tests/<module>/`).
 - A renamed test file selects its new path and prunes the old failure identity.
 - A changed file under the test directory that is not a test file forces a full
-  run (support fixtures are not analyzed). A support file renamed out of the
-  test directory is treated as a deletion and also forces a full run.
+  run (support fixtures are not analyzed). Keep probes outside the inventory;
+  see [Exploration](exploration.md#where-probes-live). A support file renamed
+  out of the test directory is treated as a deletion and also forces a full
+  run.
 - A deletion or rename under `src/`, `templates/` or a mapped source forces a
   full run, including a mapped Markdown asset moved to an ignored path. Both
   paths of a rename are inspected before the documentation exclusion.
@@ -187,8 +189,8 @@ guarantee.
 
 `--filter`, `--without` and `--requires` apply after planning and can reduce a
 selection to zero; that is reported as `excluded_by_filters` with exit `0`.
-Every empty outcome prints `No tests selected (<reason>).`, and the JSON report
-carries the same token in `emptyReason`.
+Every empty outcome prints `No tests selected (<reason>).`, and the JSON
+document carries the same token in `emptyReason`.
 
 ## Limits
 

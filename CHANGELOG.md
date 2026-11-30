@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `--plan --json=FILE` writes a plan document (`kind: "plan"`): schema version,
+  run id and composition, phases, the shared selection representation, scope,
+  resource lifetimes (`resourceScopes`, transitive dependencies included),
+  planned definitions and cases, per-test resources and case ids, planning
+  errors and an empty reason. A plan never acquires resources, writes failure
+  history or produces a JUnit report.
+- The execution report now carries `kind: "run"`. The plan and run documents
+  reuse the same selection representation.
+- Documentation for adopting Kaly Tests alongside an existing runner, reusing an
+  application container from resource definitions, and a conventional layout
+  for temporary probes.
+
+### Changed
+
+- `--plan --json` writes a plan document for empty selections too, instead of
+  the execution report. The plan document is also written when planning fails,
+  with the per-test errors; the exit code stays `1`.
+
 ## 0.2.0 - 2026-11-30
 
 Parallel worker pool, runtime isolation contexts and CI reporting. Default

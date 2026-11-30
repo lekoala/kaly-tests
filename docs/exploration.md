@@ -36,10 +36,51 @@ resource example's definitions:
 php examples/exploration/runtime.php
 ```
 
+## Where probes live
+
+A probe is a PHP script, not a test. Keep the layout explicit:
+
+```text
+tests/          permanent tests, resources.php, selection.php (versioned)
+tools/explore/  reusable exploration scripts (versioned)
+.temp/          throwaway probes and probe output (gitignored)
+```
+
+A probe imports the test composition, so it uses the same resources and the
+same lifecycle:
+
+```php
+/** @var ResourceDefinitions $resources */
+$resources = require __DIR__ . '/../../tests/resources.php';
+$runtime = new Runtime($resources);
+```
+
+Temporary probes belong outside the test directory. A changed file under a
+configured test directory that is not a `.test.php` file forces a full
+`--changed` run, because support files are not analyzed. A versioned probe
+under `tools/explore/` is outside the inventory, but a change there is still an
+unclassified change that widens selection to a full run, unless the selection
+configuration maps it. That is the conservative selection working as intended:
+do not add exclusions for scripts that may influence tests.
+
+Use `.temp/` for an investigation that will not survive the session (add it to
+your `.gitignore`); use `tools/explore/` for a probe worth keeping. Probe output
+written inside the repository must be gitignored too, or it counts as an
+unclassified change on the next `--changed` run.
+
+## Protect what the probe found
+
 Use a probe when investigating a behavior, comparing outputs or understanding a
-refactoring. Promote it to a regression test if it protects a recurring,
-important invariant. A successful probe is evidence about that input and
+refactoring. The workflow is:
+
+```text
+Explore -> Discover -> Fix -> Protect
+```
+
+Promote the result to a regression in whichever runner your project already
+trusts; it can stay in PHPUnit, Pest or Crucible. Kaly Tests only needs to keep
+the composition. A successful probe is evidence about that input and
 environment, not proof about all behavior.
 
 The contract harness verifies that resources are released after both a normal
-return and a thrown exception. There is no separate exploration CLI in 0.1.
+return and a thrown exception. There is no separate exploration CLI.

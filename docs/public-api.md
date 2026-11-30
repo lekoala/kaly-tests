@@ -79,11 +79,11 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--filter=REGEX` | none | Keep cases whose id matches; a bare value is a literal substring |
 | `--without=TAG[,TAG]` | none | Skip plans using any listed resource tag; repeatable, values accumulate |
 | `--requires=TAG[,TAG]` | none | Keep only plans using all listed tags; repeatable, values accumulate |
-| `--plan` | off | Print the plan without executing or writing failure history |
+| `--plan` | off | Print the plan without executing, acquiring resources or writing failure history |
 | `--workers=N` | `1` | Run up to `N` persistent worker processes (`1` stays sequential in-process) |
 | `--worker-timeout=SEC` | `600` | Worker inactivity watchdog in seconds (`0` disables) |
-| `--json=FILE` | none | Write a JSON report |
-| `--junit=FILE` | none | Write a JUnit XML report grouped by composition and logical test file |
+| `--json=FILE` | none | Write a JSON report; with `--plan`, a plan document |
+| `--junit=FILE` | none | Write a JUnit XML report grouped by composition and logical test file; ignored with `--plan` |
 | `--allow-risky` | off | Accept cases that executed no assertion |
 | `--bootstrap=FILE` | none | Load a project bootstrap after the package autoloader and before discovery |
 | `--help`, `-h` | | Print usage |
@@ -115,7 +115,8 @@ exits with `2`. A changed bootstrap inside the workspace invalidates
 
 ## JSON and JUnit reports
 
-`--json=FILE` writes a document with `schemaVersion: 1`, `runId`, `composition`,
+`--json=FILE` writes a document with `schemaVersion: 1`, `kind: "run"`,
+`runId` (the current invocation), `composition`,
 `workerCount`, `totals`, `phases`, `planningErrors`, `runtimeErrors`, `missing`,
 `emptyReason`, `scope`, `workerResources`, `workers`, `resourceStats`,
 `selection` (or `null` without `--changed`) and `tests`.
@@ -140,6 +141,91 @@ identities remain stable across sequential and parallel runs.
 `filtered`, so an agent can tell a full run from a selected or filtered one.
 This schema is an experimental output for tooling, not a frozen format; changes
 are recorded in the changelog.
+
+### Plan documents
+
+With `--plan`, `--json=FILE` writes a plan document instead of an execution
+report. Both documents carry `kind` (`run` or `plan`) and the same `selection`
+representation. A plan never acquires resources, writes failure history or
+produces a JUnit report.
+
+```json
+{
+    "schemaVersion": 1,
+    "kind": "plan",
+    "runId": "17405ecc31e2fa4d",
+    "composition": "examples/invitations/resources.php",
+    "phases": {
+        "selectionMs": 0,
+        "discoveryMs": 1.4849,
+        "planningMs": 1.8714,
+        "executionMs": 0,
+        "acquisitionMs": 0,
+        "testMs": 0,
+        "cleanupMs": 0
+    },
+    "selection": null,
+    "scope": {
+        "selection": "full",
+        "inventoryRestricted": false,
+        "filtered": true
+    },
+    "resourceScopes": {
+        "Kaly\\Tests\\Examples\\InvitationRepository": "test",
+        "Kaly\\Tests\\Examples\\Clock": "worker",
+        "Kaly\\Tests\\Examples\\InvitationService": "test"
+    },
+    "totals": {
+        "definitions": 1,
+        "cases": 1,
+        "planningErrors": 0
+    },
+    "tests": [
+        {
+            "id": "examples/invitations/service.test.php::each scenario starts with an empty invitation store",
+            "file": "examples/invitations/service.test.php",
+            "resources": [
+                "Kaly\\Tests\\Examples\\InvitationRepository",
+                "Kaly\\Tests\\Examples\\Clock",
+                "Kaly\\Tests\\Examples\\InvitationService"
+            ],
+            "tags": [],
+            "cases": 1,
+            "caseIds": [
+                "examples/invitations/service.test.php::each scenario starts with an empty invitation store"
+            ],
+            "skip": null
+        }
+    ],
+    "planningErrors": [],
+    "emptyReason": null
+}
+```
+
+The example above is the output of
+`php bin/kaly-tests --tests=examples/invitations --filter="each scenario" --plan --json=plan.json`.
+Timings and the run id vary between runs.
+
+`runId` identifies the current invocation; a plan and the execution that follows
+it get different ids. `phases` keeps the selection, discovery and planning
+timings; the execution, acquisition, test and cleanup phases are `0` because a
+plan runs nothing.
+
+`totals` counts planned definitions, planned cases and planning errors.
+`tests` lists each planned definition with its file, the union of its case
+resources, its tags, its case count and ids, and an optional skip reason.
+`planningErrors` keeps the per-test `id` and `message`; a plan with errors exits
+with `1` and still writes the document.
+
+`resourceScopes` maps every registered resource referenced by the planned cases
+to its lifetime (`worker` or `test`), transitive dependencies included. It covers
+the filtered plan, not the whole inventory. A plan with no planned test writes
+`{}`; runtime contexts are provided by the runtime, not by the composition, so
+they are absent from the table.
+
+An empty selection writes a plan document too, with `tests: []`, an
+`emptyReason` and the selection that produced it (`no_workspace_changes`,
+`no_relevant_changes`, `excluded_by_filters` or `no_tests_found`).
 
 ## Compatibility
 

@@ -29,6 +29,23 @@ choose candidate files before loading test definitions.
 - **Explore:** use the same resource composition for temporary verification
   outside the runner.
 
+### Alongside your existing runner
+
+Kaly Tests is not an all-or-nothing replacement for PHPUnit, Pest or Crucible.
+Keep the runner your CI already trusts, and add a resource composition next to
+it to compose isolated application environments, investigate real behavior and
+run focused checks. When an exploration reveals a regression worth protecting,
+keep the resulting test in whichever runner best fits your project.
+
+The reusable resource composition is the foundation; the runner and
+`Runtime::invoke()` are two ways to use it.
+
+| Project | Natural adoption |
+| --- | --- |
+| New project | Kaly Tests as the main runner |
+| Existing project | Progressive adoption next to the historical runner |
+| Agent-driven application | Composition and Runtime to explore real services |
+
 ## What it looks like
 
 The runnable example is a small invitation domain. The classes live in
@@ -173,7 +190,18 @@ $expired = $runtime->invoke(static function (InvitationService $invitations): ar
 Run `php examples/exploration/invitations.php`. This is a temporary probe with no
 test file and no report; it uses the same clock and repository lifecycle.
 
-### 6. Use more workers
+### 6. From exploration to regression
+
+A probe is evidence about one input and environment, not proof about all
+behavior. When it reveals a real defect, fix it and protect the invariant in
+the runner your project already trusts; the regression may stay in PHPUnit,
+Pest or Crucible. Reuse the composition, not the probe:
+
+```text
+Explore with Runtime -> Discover a defect -> Fix the application -> Protect it in the permanent runner
+```
+
+### 7. Use more workers
 
 ```sh
 php bin/kaly-tests --tests=examples/invitations --workers=4
