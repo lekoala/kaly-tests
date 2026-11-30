@@ -20,6 +20,9 @@ use function array_shift;
 use function bin2hex;
 use function chmod;
 use function count;
+use function fclose;
+use function flock;
+use function fopen;
 use function function_exists;
 use function hrtime;
 use function ini_get;
@@ -27,6 +30,7 @@ use function is_array;
 use function is_dir;
 use function is_float;
 use function is_int;
+use function is_resource;
 use function is_string;
 use function json_decode;
 use function max;
@@ -47,6 +51,9 @@ use function sys_get_temp_dir;
 use function unlink;
 use function usleep;
 
+use const LOCK_EX;
+use const LOCK_NB;
+use const LOCK_UN;
 use const PHP_BINARY;
 use const PHP_OS_FAMILY;
 use const SIG_DFL;
@@ -118,6 +125,8 @@ final class WorkerPool
         }
 
         $runDir = $this->createRunDirectory();
+        $supervisorLockPath = $runDir . '/supervisor.lock';
+        $supervisorLock = $this->acquireSupervisorLock($supervisorLockPath);
         $workerCount = min($this->runContext->workerCount, count($units));
         /** @var list<WorkerSlot> $slots */
         $slots = [];
@@ -145,6 +154,7 @@ final class WorkerPool
                     'root' => $this->root,
                     'bootstrap' => $this->bootstrapPath,
                     'resources' => $this->resourcesPath,
+                    'supervisorLock' => $supervisorLock !== null ? $supervisorLockPath : null,
                 ]);
                 $slot->start($this->workerCommand($workerId, $slot->directory), $this->root);
                 $slots[] = $slot;
@@ -239,6 +249,11 @@ final class WorkerPool
 
             if ($signalsRegistered) {
                 $this->restoreSignalHandlers();
+            }
+
+            if (is_resource($supervisorLock)) {
+                flock($supervisorLock, LOCK_UN);
+                fclose($supervisorLock);
             }
 
             $this->removeDirectory($runDir);
@@ -717,6 +732,24 @@ final class WorkerPool
         $command[] = '--worker=' . $workerDirectory;
 
         return $command;
+    }
+
+    /** @return resource|null */
+    private function acquireSupervisorLock(string $path): mixed
+    {
+        $handle = fopen($path, 'cb');
+
+        if (!is_resource($handle)) {
+            return null;
+        }
+
+        if (!flock($handle, LOCK_EX | LOCK_NB)) {
+            fclose($handle);
+
+            return null;
+        }
+
+        return $handle;
     }
 
     private function createRunDirectory(): string

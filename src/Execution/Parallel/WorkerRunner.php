@@ -16,10 +16,10 @@ use Kaly\Tests\Resource\WorkerContext;
 use Throwable;
 
 use function count;
-use function defined;
-use function feof;
+use function fclose;
 use function file_get_contents;
-use function fread;
+use function flock;
+use function fopen;
 use function fwrite;
 use function getmypid;
 use function hrtime;
@@ -31,12 +31,12 @@ use function is_string;
 use function json_decode;
 use function rtrim;
 use function str_replace;
-use function stream_set_blocking;
 use function usleep;
 
-use const PHP_OS_FAMILY;
+use const LOCK_EX;
+use const LOCK_NB;
+use const LOCK_UN;
 use const STDERR;
-use const STDIN;
 
 /**
  * Entry point for a persistent child worker process (`--worker=DIR`).
@@ -90,11 +90,8 @@ final class WorkerRunner
         ]);
 
         $inboxOffset = 0;
-        $watchStdin = PHP_OS_FAMILY !== 'Windows' && defined('STDIN') && is_resource(STDIN);
-
-        if ($watchStdin) {
-            stream_set_blocking(STDIN, false);
-        }
+        $supervisorLock = $job['supervisorLock'];
+        $idlePolls = 0;
 
         try {
             $running = true;
@@ -103,10 +100,12 @@ final class WorkerRunner
                 $lines = NdjsonChannel::readLines($inboxPath, $inboxOffset);
 
                 if ($lines === []) {
-                    if ($watchStdin) {
-                        fread(STDIN, 1);
+                    $idlePolls++;
 
-                        if (feof(STDIN)) {
+                    if ($supervisorLock !== null && $idlePolls >= 25) {
+                        $idlePolls = 0;
+
+                        if ($this->supervisorExited($supervisorLock)) {
                             break;
                         }
                     }
@@ -115,6 +114,8 @@ final class WorkerRunner
 
                     continue;
                 }
+
+                $idlePolls = 0;
 
                 foreach ($lines as $line) {
                     $command = json_decode($line, true);
@@ -291,7 +292,8 @@ final class WorkerRunner
      *   workerCount: int,
      *   root: string,
      *   bootstrap: ?string,
-     *   resources: ?string
+     *   resources: ?string,
+     *   supervisorLock: ?string
      * }
      */
     private function readJob(string $path): array
@@ -320,6 +322,7 @@ final class WorkerRunner
         $root = $decoded['root'] ?? null;
         $bootstrap = $decoded['bootstrap'] ?? null;
         $resources = $decoded['resources'] ?? null;
+        $supervisorLock = $decoded['supervisorLock'] ?? null;
 
         if ($version !== self::PROTOCOL_VERSION
             || !is_string($runId)
@@ -329,6 +332,7 @@ final class WorkerRunner
             || !is_string($root)
             || ($bootstrap !== null && !is_string($bootstrap))
             || ($resources !== null && !is_string($resources))
+            || ($supervisorLock !== null && !is_string($supervisorLock))
         ) {
             throw new InvalidArgumentException('Malformed worker job manifest: ' . $path);
         }
@@ -341,7 +345,31 @@ final class WorkerRunner
             'root' => $root,
             'bootstrap' => $bootstrap,
             'resources' => $resources,
+            'supervisorLock' => $supervisorLock,
         ];
+    }
+
+    private function supervisorExited(string $lockPath): bool
+    {
+        if (!is_file($lockPath)) {
+            return true;
+        }
+
+        $handle = fopen($lockPath, 'rb+');
+
+        if (!is_resource($handle)) {
+            return false;
+        }
+
+        $acquired = flock($handle, LOCK_EX | LOCK_NB);
+
+        if ($acquired) {
+            flock($handle, LOCK_UN);
+        }
+
+        fclose($handle);
+
+        return $acquired;
     }
 
     private function loadBootstrap(string $absolute): void
