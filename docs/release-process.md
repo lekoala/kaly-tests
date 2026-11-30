@@ -83,6 +83,29 @@ publication. This repository contains no automatic release workflow.
 - [ ] CI matrix for 0.1.2 after the release commit is pushed.
 - [ ] Maintainer approval and tag `0.1.2`.
 
+## 0.2 gate
+
+- [x] Persistent worker pool, definition-level scheduling and per-file worker
+      cache validated by the independent parallel harness (180 checks).
+- [x] Contract suite: 220 engine, 218 selection and 180 parallel checks with
+      assertions enabled and with `zend.assertions=-1`.
+- [x] CI matrix green on the 0.2 merge commit `c2e785b`: PHP 8.3/8.4/8.5/8.6,
+      Kaly DI 0.4 and 0.6, Windows, PostgreSQL and static analysis.
+- [x] PostgreSQL multiprocess gate: 98 checks, four workers behind a bounded
+      barrier, two concurrent runs with eight distinct schemas, zero residual
+      schemas, rollback and committed reset, cleanup after an assertion failure.
+- [x] Real kaly-tasks pilot: 80 PostgreSQL cases, 79 passed + 1 SQLite-specific
+      skip, 2.20x at four workers, identical ids/statuses/assertions at 1/2/4.
+- [x] Mutualization and parallelism measured separately: 1.65x from worker
+      preparation alone; 2.1-2.7x from parallelism; rollback 9-12% cheaper than
+      reset where semantics allow.
+- [x] Distribution archive (82 files) inspected: `.temp`, `.git`, `vendor`,
+      `tests`, `AGENTS.md` and `composer.lock` excluded; installed from the zip
+      in a clean consumer, 2/2 cases, no nested `vendor`.
+- [ ] CI matrix for 0.2 after the release commit is pushed.
+- [ ] Maintainer approval and tag `0.2.0`.
+- [ ] Publish and verify a clean install from the published distribution.
+
 After publication, verify a clean installation from the published distribution.
 Record actual results. Do not rewrite or silently replace a published tag.
 

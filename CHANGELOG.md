@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.2)
+## 0.2.0 - 2026-11-30
 
 Parallel worker pool, runtime isolation contexts and CI reporting. Default
 execution remains sequential (`--workers=1`).
