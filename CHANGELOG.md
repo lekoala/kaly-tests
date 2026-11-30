@@ -28,6 +28,15 @@ execution remains sequential (`--workers=1`).
   fake-worker fault injection, concurrent isolation checks, and a Windows CI
   job.
 
+### Changed
+
+- Parallel scheduling (`--workers > 1`) now dispatches test definitions in
+  small same-file batches instead of whole files, and each worker caches
+  per-file discovery and planning for its lifetime (including load/planning
+  failures, without eviction) so files are never required twice. Under
+  `--workers > 1`, definitions from the same file may execute in different
+  worker processes, each with its own `Scope::Worker` resource instances.
+
 ### Fixed
 
 - The Windows contract harness no longer deadlocks when a harness writes more

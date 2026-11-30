@@ -43,6 +43,19 @@ nature of a database, mailer, HTTP client or other resource.
 - A required cleanup path: success, assertion failure, exception and partial
   acquisition all release resources. A Test cleanup failure invalidates Worker
   resources; later worker-dependent cases are refused.
+- Definition-level parallel scheduling with a per-worker file cache: under
+  `--workers > 1`, the supervisor groups consecutive test definitions from the
+  same file into small internal batches (`MAX_UNIT_CASES = 4`) while keeping a
+  definition's dataset together for 0.2. Splitting large files lets multiple
+  workers share DB-heavy or slow files without changing the NDJSON protocol or
+  exposing scheduling flags. Because multiple units may reference the same file,
+  each worker caches per-file discovery and planning for its process lifetime
+  (including failures, with no eviction) so a file declaring named classes or
+  functions is never `require`d twice. As a consequence, static state shared
+  between definitions in the same file is not shared across workers, and
+  `Scope::Worker` resources are acquired once per consuming worker process.
+  Unit granularity and dataset grouping remain internal strategies that may
+  evolve in later releases without changing the public API.
 
 These choices make selected runs and resource reuse possible; they do not prove
 that tests are sufficient, that all resource implementations are isolated, or
