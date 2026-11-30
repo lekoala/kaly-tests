@@ -69,8 +69,8 @@ final class WorkerSlot
     /** @var array{id: int, expectedIds: list<string>, received: array<string, true>}|null */
     public ?array $currentUnit = null;
 
-    /** @var resource|null */
-    private mixed $process = null;
+    /** @var array{handle: resource, stdin: ?resource}|null */
+    private ?array $process = null;
 
     private int $eventsOffset = 0;
 
@@ -118,11 +118,9 @@ final class WorkerSlot
             throw new RuntimeException('Cannot start worker process #' . $this->id . '.');
         }
 
-        if (isset($pipes[0]) && is_resource($pipes[0])) {
-            fclose($pipes[0]);
-        }
+        $stdin = isset($pipes[0]) && is_resource($pipes[0]) ? $pipes[0] : null;
 
-        $this->process = $process;
+        $this->process = ['handle' => $process, 'stdin' => $stdin];
         $now = $this->nowNs();
         $this->timing['startedAtNs'] = $now;
         $this->timing['lastActivityNs'] = $now;
@@ -182,11 +180,11 @@ final class WorkerSlot
 
     public function isRunning(): bool
     {
-        if (!is_resource($this->process)) {
+        if ($this->process === null || !is_resource($this->process['handle'])) {
             return false;
         }
 
-        $info = proc_get_status($this->process);
+        $info = proc_get_status($this->process['handle']);
 
         if (!$info['running'] && $this->exitCode === null) {
             $this->exitCode = $info['exitcode'];
@@ -205,18 +203,28 @@ final class WorkerSlot
 
     public function collectExitCode(): int
     {
-        if (is_resource($this->process)) {
-            $info = proc_get_status($this->process);
+        if ($this->process !== null) {
+            $stdin = $this->process['stdin'];
 
-            if (!$info['running'] && $this->exitCode === null) {
-                $this->exitCode = $info['exitcode'];
+            if (is_resource($stdin)) {
+                fclose($stdin);
             }
 
-            $closed = proc_close($this->process);
+            $handle = $this->process['handle'];
             $this->process = null;
 
-            if ($this->exitCode === null || $this->exitCode === -1) {
-                $this->exitCode = $closed;
+            if (is_resource($handle)) {
+                $info = proc_get_status($handle);
+
+                if (!$info['running'] && $this->exitCode === null) {
+                    $this->exitCode = $info['exitcode'];
+                }
+
+                $closed = proc_close($handle);
+
+                if ($this->exitCode === null || $this->exitCode === -1) {
+                    $this->exitCode = $closed;
+                }
             }
         }
 
@@ -229,12 +237,14 @@ final class WorkerSlot
 
     public function terminate(): void
     {
-        if (!is_resource($this->process)) {
+        if ($this->process === null || !is_resource($this->process['handle'])) {
             return;
         }
 
+        $handle = $this->process['handle'];
+
         if (PHP_OS_FAMILY === 'Windows') {
-            proc_terminate($this->process);
+            proc_terminate($handle);
 
             if ($this->pid > 0 && $this->isRunning()) {
                 $nullPipes = [];
@@ -255,7 +265,7 @@ final class WorkerSlot
                 }
             }
         } else {
-            proc_terminate($this->process, 15);
+            proc_terminate($handle, 15);
 
             for ($attempt = 0; $attempt < 20; $attempt++) {
                 if (!$this->isRunning()) {
@@ -265,8 +275,8 @@ final class WorkerSlot
                 usleep(5_000);
             }
 
-            if ($this->isRunning() && is_resource($this->process)) {
-                proc_terminate($this->process, 9);
+            if ($this->isRunning()) {
+                proc_terminate($handle, 9);
             }
         }
 

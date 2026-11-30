@@ -16,20 +16,27 @@ use Kaly\Tests\Resource\WorkerContext;
 use Throwable;
 
 use function count;
+use function defined;
+use function feof;
 use function file_get_contents;
+use function fread;
 use function fwrite;
 use function getmypid;
 use function hrtime;
 use function is_array;
 use function is_file;
 use function is_int;
+use function is_resource;
 use function is_string;
 use function json_decode;
 use function rtrim;
 use function str_replace;
+use function stream_set_blocking;
 use function usleep;
 
+use const PHP_OS_FAMILY;
 use const STDERR;
+use const STDIN;
 
 /**
  * Entry point for a persistent child worker process (`--worker=DIR`).
@@ -83,6 +90,11 @@ final class WorkerRunner
         ]);
 
         $inboxOffset = 0;
+        $watchStdin = PHP_OS_FAMILY !== 'Windows' && defined('STDIN') && is_resource(STDIN);
+
+        if ($watchStdin) {
+            stream_set_blocking(STDIN, false);
+        }
 
         try {
             $running = true;
@@ -91,6 +103,14 @@ final class WorkerRunner
                 $lines = NdjsonChannel::readLines($inboxPath, $inboxOffset);
 
                 if ($lines === []) {
+                    if ($watchStdin) {
+                        fread(STDIN, 1);
+
+                        if (feof(STDIN)) {
+                            break;
+                        }
+                    }
+
                     usleep(self::POLL_INTERVAL_US);
 
                     continue;
