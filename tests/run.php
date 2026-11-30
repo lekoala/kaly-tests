@@ -23,15 +23,25 @@ $status = 0;
 
 foreach ($scripts as $script) {
     $command = [PHP_BINARY, '-d', 'zend.assertions=' . $assertions, $script];
+    $stderrFile = tempnam(sys_get_temp_dir(), 'kaly-run-err-');
+
+    if ($stderrFile === false) {
+        fwrite(STDERR, 'Cannot create temporary stderr file for: ' . $script . "\n");
+        $status = 1;
+
+        continue;
+    }
+
     $descriptors = [
         0 => ['pipe', 'r'],
         1 => ['pipe', 'w'],
-        2 => ['pipe', 'w'],
+        2 => ['file', $stderrFile, 'w'],
     ];
 
     $process = proc_open($command, $descriptors, $pipes, dirname(__DIR__), $environment);
 
     if (!is_resource($process)) {
+        unlink($stderrFile);
         fwrite(STDERR, 'Cannot start contract harness: ' . $script . "\n");
         $status = 1;
 
@@ -40,10 +50,13 @@ foreach ($scripts as $script) {
 
     fclose($pipes[0]);
     $stdout = (string) stream_get_contents($pipes[1]);
-    $stderr = (string) stream_get_contents($pipes[2]);
     fclose($pipes[1]);
-    fclose($pipes[2]);
     $exit = proc_close($process);
+    $stderr = is_file($stderrFile) ? (string) file_get_contents($stderrFile) : '';
+
+    if (is_file($stderrFile)) {
+        unlink($stderrFile);
+    }
 
     fwrite(STDOUT, $stdout);
     fwrite(STDERR, $stderr);

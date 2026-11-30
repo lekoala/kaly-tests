@@ -94,13 +94,18 @@ function removeTree(string $dir): void
             continue;
         }
 
+        $path = $item->getPathname();
+
         if ($item->isDir()) {
-            rmdir($item->getPathname());
+            chmod($path, 0o777);
+            rmdir($path);
         } else {
-            unlink($item->getPathname());
+            chmod($path, 0o666);
+            unlink($path);
         }
     }
 
+    chmod($dir, 0o777);
     rmdir($dir);
 }
 
@@ -127,25 +132,36 @@ function runCli(string $cwd, array $args): array
 {
     $bin = dirname(__DIR__, 2) . '/bin/kaly-tests';
     $command = array_merge([PHP_BINARY, $bin], $args);
+    $stderrFile = tempnam(sys_get_temp_dir(), 'kaly-cli-err-');
+
+    if ($stderrFile === false) {
+        fwrite(STDERR, 'FAIL: Cannot create temp stderr file.' . "\n");
+        exit(1);
+    }
+
     $pipes = [];
     $process = proc_open(
         $command,
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $stderrFile, 'w']],
         $pipes,
         $cwd,
     );
 
     if (!is_resource($process)) {
+        unlink($stderrFile);
         fwrite(STDERR, 'FAIL: Cannot launch CLI process.' . "\n");
         exit(1);
     }
 
     fclose($pipes[0]);
     $stdout = (string) stream_get_contents($pipes[1]);
-    $stderr = (string) stream_get_contents($pipes[2]);
     fclose($pipes[1]);
-    fclose($pipes[2]);
     $exit = proc_close($process);
+    $stderr = is_file($stderrFile) ? (string) file_get_contents($stderrFile) : '';
+
+    if (is_file($stderrFile)) {
+        unlink($stderrFile);
+    }
 
     return ['exit' => $exit, 'stdout' => $stdout, 'stderr' => $stderr];
 }
@@ -861,6 +877,9 @@ PHP);
         array_map(static fn (array $c): string => $c['id'], $changedDoc['tests']),
         '--changed --workers=2 runs only the affected test file.',
     );
+
+    removeTree($gitDir);
+    check(!is_dir($gitDir), 'removeTree deletes read-only .git objects without leaking temp directories.');
 
     // -------------------------------------------------------------------------
     // 14. Non-UTF-8 / XML-forbidden failure messages and no_tests_found JUnit
