@@ -1338,6 +1338,48 @@ checkSame(
 );
 unlink($shapePath);
 
+// A report must never overwrite the failure history: a plan would poison the
+// store for the next --changed run and lose the failures to reselect. The
+// collision is rejected before anything is written, for plans and runs.
+$historyRoot = sys_get_temp_dir() . '/kaly-plan-history-' . bin2hex(random_bytes(5));
+mkdir($historyRoot, 0o777, true);
+SmokeState::$fixtures[] = $historyRoot;
+
+put($historyRoot, 'tests/Pass.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('passes', function (): void {
+        expect(1)->toBe(1);
+    }),
+];
+PHP);
+$historyContent = "{\"sentinel\":true}\n";
+put($historyRoot, 'failed.json', $historyContent);
+
+$result = cli($historyRoot, ['--tests=tests', '--failed-history=failed.json', '--plan', '--json=failed.json']);
+checkSame(2, $result['exit'], 'A plan cannot overwrite the failure history.');
+checkContains('would overwrite the failure history', $result['stderr'], 'The collision is reported as a configuration error.');
+checkSame($historyContent, (string) file_get_contents($historyRoot . '/failed.json'), 'A rejected plan leaves the failure history untouched.');
+
+$result = cli($historyRoot, ['--tests=tests', '--failed-history=failed.json', '--filter=nomatch', '--plan', '--json=failed.json']);
+checkSame(2, $result['exit'], 'An empty plan cannot overwrite the failure history either.');
+
+$result = cli($historyRoot, ['--tests=tests', '--failed-history=failed.json', '--plan', '--json=./failed.json']);
+checkSame(2, $result['exit'], 'The collision check resolves relative path aliases.');
+
+$result = cli($historyRoot, ['--tests=tests', '--failed-history=failed.json', '--plan', '--json=plan.json']);
+checkSame(0, $result['exit'], 'A distinct report path is accepted.');
+checkSame($historyContent, (string) file_get_contents($historyRoot . '/failed.json'), 'A plan with a distinct report path leaves the history untouched.');
+unlink($historyRoot . '/plan.json');
+
+$result = cli($historyRoot, ['--tests=tests', '--failed-history=failed.json', '--junit=failed.json']);
+checkSame(2, $result['exit'], 'A run cannot overwrite the failure history with JUnit either.');
+
 [$fallbackRoot] = repository(true);
 put($fallbackRoot, 'composer.lock', "{\"changed\": true}\n");
 $result = cli($fallbackRoot, ['--tests=tests', '--changed', '--plan', '--json=' . $planPath]);

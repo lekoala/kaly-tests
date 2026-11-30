@@ -36,6 +36,7 @@ use function array_filter;
 use function array_intersect;
 use function array_map;
 use function array_merge;
+use function array_pop;
 use function array_slice;
 use function array_sum;
 use function array_unique;
@@ -180,9 +181,21 @@ final class Application
         ));
 
         $selection = null;
+        $historyPath = $this->historyPath($options['failedHistory'], $resourcesPath);
+
+        // The history is read for selection and written by the run. A report
+        // path that resolves to it would destroy the store, and a plan would
+        // poison it for the next --changed run. Reject before anything is read
+        // or written, whether or not this invocation uses the history.
+        $this->assertOutputsDoNotOverwriteHistory(
+            $options['json'],
+            $options['plan'] ? null : $options['junit'],
+            $historyPath,
+        );
+
         $history = $options['noFailedHistory']
             ? null
-            : new FailedHistory($this->historyPath($options['failedHistory'], $resourcesPath));
+            : new FailedHistory($historyPath);
         $history?->snapshot();
 
         // --plan is a read-only view: it may read the failure history for
@@ -920,6 +933,34 @@ final class Application
     }
 
     /**
+     * Reject a report path that resolves to the failure history.
+     *
+     * A plan would replace the store with a planning document, and the next
+     * --changed run would silently ignore corrupted history. A run would
+     * overwrite the history it just wrote. The check is lexical: it does not
+     * follow symlinks.
+     */
+    private function assertOutputsDoNotOverwriteHistory(
+        ?string $json,
+        ?string $junit,
+        string $historyPath,
+    ): void {
+        $outputs = ['--json' => $json, '--junit' => $junit];
+
+        foreach ($outputs as $option => $path) {
+            if ($path === null || !$this->samePath($this->absolute($path), $historyPath)) {
+                continue;
+            }
+
+            throw new InvalidArgumentException(sprintf(
+                '%s would overwrite the failure history at %s. Choose another report path.',
+                $option,
+                $historyPath,
+            ));
+        }
+    }
+
+    /**
      * A stable, path-derived name for a composition. The content of the file is
      * deliberately not hashed: editing a factory must not orphan the history.
      */
@@ -1221,6 +1262,53 @@ final class Application
         }
 
         return $root . '/' . $path;
+    }
+
+    private function samePath(string $left, string $right): bool
+    {
+        $left = $this->canonicalPath($left);
+        $right = $this->canonicalPath($right);
+
+        return PHP_OS_FAMILY === 'Windows'
+            ? strtolower($left) === strtolower($right)
+            : $left === $right;
+    }
+
+    /**
+     * Collapse `.` and `..` segments without touching the filesystem, so an
+     * output path that does not exist yet can still be compared.
+     */
+    private function canonicalPath(string $path): string
+    {
+        $prefix = '';
+        $rest = $path;
+
+        if (preg_match('/^[A-Za-z]:\//', $path) === 1) {
+            $prefix = substr($path, 0, 3);
+            $rest = substr($path, 3);
+        } elseif (str_starts_with($path, '/')) {
+            $prefix = '/';
+            $rest = substr($path, 1);
+        }
+
+        /** @var list<string> $segments */
+        $segments = [];
+
+        foreach (explode('/', $rest) as $segment) {
+            if ($segment === '' || $segment === '.') {
+                continue;
+            }
+
+            if ($segment === '..') {
+                array_pop($segments);
+
+                continue;
+            }
+
+            $segments[] = $segment;
+        }
+
+        return $prefix . implode('/', $segments);
     }
 
     private function usage(): string

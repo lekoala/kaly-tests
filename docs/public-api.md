@@ -227,6 +227,13 @@ An empty selection writes a plan document too, with `tests: []`, an
 `emptyReason` and the selection that produced it (`no_workspace_changes`,
 `no_relevant_changes`, `excluded_by_filters` or `no_tests_found`).
 
+A `--json` or `--junit` path that resolves to the failure history is rejected
+before anything is read or written, and the CLI exits with `2`. A plan would
+otherwise replace the store with a planning document, and the next `--changed`
+run would silently lose the failures it should reselect. The comparison is
+lexical: relative aliases such as `./failed.json` are detected, symlinks are
+not.
+
 ## Compatibility
 
 - Minimum PHP: 8.3.

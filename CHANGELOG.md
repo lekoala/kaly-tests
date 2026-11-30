@@ -21,6 +21,10 @@
 - `--plan --json` writes a plan document for empty selections too, instead of
   the execution report. The plan document is also written when planning fails,
   with the per-test errors; the exit code stays `1`.
+- A `--json` or `--junit` path that resolves to the failure history is rejected
+  before anything is written, with exit `2`. A plan would otherwise replace the
+  store with a planning document, and the next `--changed` run would silently
+  lose the failures it should reselect.
 
 ## 0.2.0 - 2026-11-30
 
