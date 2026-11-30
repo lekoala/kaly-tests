@@ -1626,6 +1626,90 @@ PHP);
         'Failed file load is cached per worker: no worker required the failing file more than once.',
     );
 
+    // 15f. Worker-side PlanningResult::$errors are cached alongside valid plans without blocking valid definitions
+    $planErrDir = makeTempDir('plan-err-cache-');
+    $tempDirs[] = $planErrDir;
+    $planErrLog = $planErrDir . '/plan-err-loads.log';
+
+    putFile($planErrDir, 'tests/mixed_planning.test.php', sprintf(<<<'PHP'
+<?php
+declare(strict_types=1);
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+$argv = $_SERVER['argv'] ?? [];
+$inWorker = false;
+
+foreach ($argv as $arg) {
+    if (is_string($arg) && str_starts_with($arg, '--worker=')) {
+        $inWorker = true;
+        break;
+    }
+}
+
+if ($inWorker) {
+    file_put_contents(%s, getmypid() . "\n", FILE_APPEND | LOCK_EX);
+}
+
+$workerOnlyBad = $inWorker
+    ? test('worker bad plan', static function (\ArrayObject $missing): void {
+        expect($missing)->toBeInstanceOf(\ArrayObject::class);
+    })
+    : test('worker bad plan', static fn () => expect(true)->toBeTrue());
+
+return [
+    test('valid 01', fn () => expect(1)->toBe(1)),
+    test('valid 02', fn () => expect(2)->toBe(2)),
+    test('valid 03', fn () => expect(3)->toBe(3)),
+    test('valid 04', fn () => expect(4)->toBe(4)),
+    $workerOnlyBad,
+    test('valid 05', fn () => expect(5)->toBe(5)),
+    test('valid 06', fn () => expect(6)->toBe(6)),
+    test('valid 07', fn () => expect(7)->toBe(7)),
+    test('valid 08', fn () => expect(8)->toBe(8)),
+    test('supervisor bad plan', static function (\SplObjectStorage $missing): void {
+        expect($missing)->toBeInstanceOf(\SplObjectStorage::class);
+    }),
+];
+PHP, var_export($planErrLog, true)));
+
+    $planErrJson = $planErrDir . '/plan-err.json';
+    $planErrRun = runCli($planErrDir, ['--workers=2', '--json=' . $planErrJson]);
+    checkSame(1, $planErrRun['exit'], 'Mixed file with worker-side and supervisor-side planning errors exits 1.');
+    $planErrDoc = json_decode((string) file_get_contents($planErrJson), true, 512, JSON_THROW_ON_ERROR);
+    checkSame(8, $planErrDoc['totals']['passed'], 'All 8 valid definitions in the same file still pass.');
+    checkSame(1, $planErrDoc['totals']['error'], 'The worker-only planning error is reported as a case error.');
+    checkSame([], $planErrDoc['missing'] ?? [], 'No cases are left missing when a cached planning error explains reconstruction failure.');
+    checkSame([], $planErrDoc['runtimeErrors'] ?? [], 'No spurious runtime error is emitted for cached planning errors.');
+    checkSame(1, count($planErrDoc['planningErrors'] ?? []), 'Supervisor-known planning error is reported once without worker duplication.');
+
+    $workerBadCase = null;
+
+    foreach ($planErrDoc['tests'] as $case) {
+        if ($case['id'] === 'tests/mixed_planning.test.php::worker bad plan') {
+            $workerBadCase = $case;
+            break;
+        }
+    }
+
+    check($workerBadCase !== null, 'Worker-only planning error case is present in JSON results.');
+    checkSame('error', $workerBadCase['status'] ?? null, 'Worker-only planning error case has status error.');
+    check(
+        str_contains((string) ($workerBadCase['message'] ?? ''), 'not a registered resource'),
+        'Worker-only planning error preserves the real Planner diagnostic message.',
+    );
+
+    $planErrLoadPids = array_values(array_filter(
+        explode("\n", trim((string) file_get_contents($planErrLog))),
+        static fn (string $line): bool => $line !== '',
+    ));
+    check(count($planErrLoadPids) >= 1, 'At least one worker loaded the mixed planning file.');
+    checkSame(
+        count(array_unique($planErrLoadPids)),
+        count($planErrLoadPids),
+        'Mixed planning file is cached per worker: no worker required it more than once.',
+    );
+
     echo 'OK: ' . ParallelCheckCounter::$count . " parallel checks passed.\n";
 } finally {
     $leaked = [];

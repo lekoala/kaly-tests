@@ -34,6 +34,7 @@ use function is_string;
 use function json_decode;
 use function rtrim;
 use function str_replace;
+use function str_starts_with;
 use function usleep;
 
 use const LOCK_EX;
@@ -65,6 +66,7 @@ final class WorkerRunner
      * @var array<string, array{
      *   status: 'loaded'|'failed',
      *   cases: array<string, array{plan: TestPlan, case: CasePlan}>,
+     *   planningErrors: array<string, string>,
      *   error: ?string
      * }>
      */
@@ -208,8 +210,15 @@ final class WorkerRunner
         $expectedIds = $this->stringList($command['expectedIds'] ?? null);
         $startedAt = hrtime(true);
 
-        /** @var array<string, array{plan: TestPlan, case: CasePlan}> $byCaseId */
-        $byCaseId = [];
+        /**
+         * @var list<array{
+         *   status: 'loaded'|'failed',
+         *   cases: array<string, array{plan: TestPlan, case: CasePlan}>,
+         *   planningErrors: array<string, string>,
+         *   error: ?string
+         * }> $loadedEntries
+         */
+        $loadedEntries = [];
         $loadError = null;
 
         foreach ($files as $file) {
@@ -221,9 +230,7 @@ final class WorkerRunner
                 continue;
             }
 
-            foreach ($cached['cases'] as $caseId => $entry) {
-                $byCaseId[$caseId] = $entry;
-            }
+            $loadedEntries[] = $cached;
         }
 
         $executedCases = 0;
@@ -231,24 +238,10 @@ final class WorkerRunner
         if ($loadError !== null) {
             foreach ($expectedIds as $expectedId) {
                 $executedCases++;
-                NdjsonChannel::append($eventsPath, [
-                    'v' => self::PROTOCOL_VERSION,
-                    'type' => 'case:result',
-                    'unitId' => $unitId,
-                    'id' => $expectedId,
-                    'status' => TestStatus::Error->value,
-                    'message' => $loadError,
-                    'location' => null,
-                    'assertions' => 0,
-                    'durationMs' => 0.0,
-                    'acquisitionMs' => 0.0,
-                    'testMs' => 0.0,
-                    'cleanupMs' => 0.0,
-                    'resources' => [],
-                ]);
+                $this->emitErrorCaseResult($eventsPath, $unitId, $expectedId, $loadError);
             }
         } else {
-            $unitPlans = $this->reconstructPlans($byCaseId, $expectedIds, $eventsPath);
+            $unitPlans = $this->reconstructPlans($loadedEntries, $expectedIds, $unitId, $eventsPath, $executedCases);
 
             $session->runPlans(
                 $unitPlans,
@@ -298,6 +291,7 @@ final class WorkerRunner
      * @return array{
      *   status: 'loaded'|'failed',
      *   cases: array<string, array{plan: TestPlan, case: CasePlan}>,
+     *   planningErrors: array<string, string>,
      *   error: ?string
      * }
      */
@@ -314,6 +308,7 @@ final class WorkerRunner
             return $this->fileCache[$file] = [
                 'status' => 'failed',
                 'cases' => [],
+                'planningErrors' => [],
                 'error' => $exception::class . ': ' . $exception->getMessage(),
             ];
         }
@@ -327,27 +322,69 @@ final class WorkerRunner
             }
         }
 
+        /** @var array<string, string> $planningErrors */
+        $planningErrors = [];
+
+        foreach ($planning->errors as $error) {
+            $planningErrors[$error['id']] = $error['message'];
+        }
+
         return $this->fileCache[$file] = [
             'status' => 'loaded',
             'cases' => $byCaseId,
+            'planningErrors' => $planningErrors,
             'error' => null,
         ];
     }
 
     /**
-     * Keeps only the expected case ids from the locally reconstructed plans,
-     * preserving the supervisor's order and flagging any missing id.
+     * Keeps only the expected case ids from the cached per-file plans without
+     * copying the full file index, preserving the supervisor's order and
+     * reporting cached planning errors or missing ids.
      *
-     * @param array<string, array{plan: TestPlan, case: CasePlan}> $byCaseId
+     * @param list<array{
+     *   status: 'loaded'|'failed',
+     *   cases: array<string, array{plan: TestPlan, case: CasePlan}>,
+     *   planningErrors: array<string, string>,
+     *   error: ?string
+     * }> $loadedEntries
      * @param list<string> $expectedIds
      * @return list<TestPlan>
      */
-    private function reconstructPlans(array $byCaseId, array $expectedIds, string $eventsPath): array
-    {
+    private function reconstructPlans(
+        array $loadedEntries,
+        array $expectedIds,
+        int $unitId,
+        string $eventsPath,
+        int &$executedCases,
+    ): array {
         $selected = [];
 
         foreach ($expectedIds as $id) {
-            if (!isset($byCaseId[$id])) {
+            $entry = null;
+
+            foreach ($loadedEntries as $cached) {
+                if (isset($cached['cases'][$id])) {
+                    $entry = $cached['cases'][$id];
+                    break;
+                }
+            }
+
+            if ($entry === null) {
+                $planningError = $this->planningErrorFor($loadedEntries, $id);
+
+                if ($planningError !== null) {
+                    $executedCases++;
+                    $this->emitErrorCaseResult(
+                        $eventsPath,
+                        $unitId,
+                        $id,
+                        'Worker planning error for "' . $id . '": ' . $planningError,
+                    );
+
+                    continue;
+                }
+
                 NdjsonChannel::append($eventsPath, [
                     'v' => self::PROTOCOL_VERSION,
                     'type' => 'runtime:error',
@@ -358,7 +395,6 @@ final class WorkerRunner
                 continue;
             }
 
-            $entry = $byCaseId[$id];
             $plan = $entry['plan'];
             $selected[] = new TestPlan(
                 $plan->id,
@@ -370,6 +406,50 @@ final class WorkerRunner
         }
 
         return $selected;
+    }
+
+    /**
+     * @param list<array{
+     *   status: 'loaded'|'failed',
+     *   cases: array<string, array{plan: TestPlan, case: CasePlan}>,
+     *   planningErrors: array<string, string>,
+     *   error: ?string
+     * }> $loadedEntries
+     */
+    private function planningErrorFor(array $loadedEntries, string $caseId): ?string
+    {
+        foreach ($loadedEntries as $cached) {
+            if (isset($cached['planningErrors'][$caseId])) {
+                return $cached['planningErrors'][$caseId];
+            }
+
+            foreach ($cached['planningErrors'] as $errorId => $message) {
+                if (str_starts_with($caseId, $errorId . '::')) {
+                    return $message;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function emitErrorCaseResult(string $eventsPath, int $unitId, string $caseId, string $message): void
+    {
+        NdjsonChannel::append($eventsPath, [
+            'v' => self::PROTOCOL_VERSION,
+            'type' => 'case:result',
+            'unitId' => $unitId,
+            'id' => $caseId,
+            'status' => TestStatus::Error->value,
+            'message' => $message,
+            'location' => null,
+            'assertions' => 0,
+            'durationMs' => 0.0,
+            'acquisitionMs' => 0.0,
+            'testMs' => 0.0,
+            'cleanupMs' => 0.0,
+            'resources' => [],
+        ]);
     }
 
     /**
