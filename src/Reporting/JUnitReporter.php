@@ -60,7 +60,7 @@ final class JUnitReporter
                 $caseName = $parts[1] ?? $case->id;
 
                 $attributes = sprintf(
-                    'name="%s" classname="%s" assertions="%d" time="%.6f"',
+                    'name="%s" classname="%s" assertions="%d" time="%.6F"',
                     $this->escape($caseName),
                     $this->escape($file),
                     $case->assertions,
@@ -119,7 +119,7 @@ final class JUnitReporter
             }
 
             $suitesXml[] = sprintf(
-                '  <testsuite name="%s" tests="%d" failures="%d" errors="%d" skipped="%d" time="%.6f">',
+                '  <testsuite name="%s" tests="%d" failures="%d" errors="%d" skipped="%d" time="%.6F">',
                 $this->escape($file),
                 count($cases),
                 $suiteFailures,
@@ -145,7 +145,7 @@ final class JUnitReporter
 
         $header = sprintf(
             '<?xml version="1.0" encoding="UTF-8"?>' . "\n"
-            . '<testsuites name="%s" tests="%d" failures="%d" errors="%d" skipped="%d" time="%.6f">',
+            . '<testsuites name="%s" tests="%d" failures="%d" errors="%d" skipped="%d" time="%.6F">',
             $this->escape($composition),
             $totalTests,
             $totalFailures,
