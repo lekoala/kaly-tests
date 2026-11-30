@@ -112,6 +112,27 @@ publication. This repository contains no automatic release workflow.
 After publication, verify a clean installation from the published distribution.
 Record actual results. Do not rewrite or silently replace a published tag.
 
+## 0.3 gate
+
+- [x] `--plan --json` covered by the selection contract harness: `kind: "plan"`,
+      empty selections write a plan, planning errors keep the document and exit
+      `1`, the run report carries `kind: "run"`, dataset `::#N` ids, tags, skip
+      reasons, transitive resources and resource lifetimes.
+- [x] A plan provably acquires no resource: a factory that writes a marker is
+      never reached, and no failure history or JUnit report is produced.
+- [x] `resourceScopes` covers the filtered plan, transitive dependencies
+      included, writes `{}` for an empty plan and excludes runtime contexts.
+- [x] Contract suite: 220 engine, 266 selection and 180 parallel checks with
+      assertions enabled and with `zend.assertions=-1`.
+- [x] `composer lint`, `composer analyze` and
+      `composer validate --no-check-publish` exit with zero errors; remaining
+      Mago findings are pre-existing warnings.
+- [x] Adoption documentation reviewed: container composition with both
+      environment resources in Worker scope, the Test scope caveat for
+      container-held state, probe locations and the real plan example.
+- [ ] CI matrix for 0.3.0 after the release commit is pushed.
+- [ ] Maintainer approval and tag `0.3.0`.
+
 ## Follow-up
 
 Use a focused real application tranche to evaluate larger resources and
