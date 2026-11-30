@@ -34,6 +34,7 @@ use function min;
 use function mkdir;
 use function pcntl_async_signals;
 use function pcntl_signal;
+use function php_ini_loaded_file;
 use function random_bytes;
 use function restore_error_handler;
 use function rmdir;
@@ -700,14 +701,22 @@ final class WorkerPool
         }
 
         $assertions = (string) ini_get('zend.assertions');
+        $iniFile = php_ini_loaded_file();
+        $command = [PHP_BINARY];
 
-        return [
-            PHP_BINARY,
-            '-d',
-            'zend.assertions=' . $assertions,
-            $this->binaryPath,
-            '--worker=' . $workerDirectory,
-        ];
+        if (is_string($iniFile) && $iniFile !== '') {
+            $command[] = '-c';
+            $command[] = $iniFile;
+        } elseif ($iniFile === false) {
+            $command[] = '-n';
+        }
+
+        $command[] = '-d';
+        $command[] = 'zend.assertions=' . $assertions;
+        $command[] = $this->binaryPath;
+        $command[] = '--worker=' . $workerDirectory;
+
+        return $command;
     }
 
     private function createRunDirectory(): string
