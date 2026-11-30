@@ -122,11 +122,17 @@ Record actual results. Do not rewrite or silently replace a published tag.
       never reached, and no failure history or JUnit report is produced.
 - [x] `resourceScopes` covers the filtered plan, transitive dependencies
       included, writes `{}` for an empty plan and excludes runtime contexts.
-- [x] Contract suite: 220 engine, 266 selection and 180 parallel checks with
+- [x] Contract suite: 220 engine, 274 selection and 180 parallel checks with
       assertions enabled and with `zend.assertions=-1`.
 - [x] `composer lint`, `composer analyze` and
-      `composer validate --no-check-publish` exit with zero errors; remaining
-      Mago findings are pre-existing warnings.
+      `composer validate --no-check-publish` exit with zero errors. Mago still
+      reports style warnings in the new plan code (literal positional
+      arguments, `elseif`) and `excessive-parameter-list` on
+      `JsonPlanReporter::document()`; the explicit signature is kept for
+      clarity. No error-level diagnostic remains.
+- [x] A `--json` or `--junit` path that resolves to the failure history is
+      rejected with exit `2` before anything is written, so a plan cannot
+      replace the store and lose the failures reselected by `--changed`.
 - [x] Adoption documentation reviewed: container composition with both
       environment resources in Worker scope, the Test scope caveat for
       container-held state, probe locations and the real plan example.
