@@ -862,6 +862,43 @@ PHP);
         '--changed --workers=2 runs only the affected test file.',
     );
 
+    // -------------------------------------------------------------------------
+    // 14. Non-UTF-8 / XML-forbidden failure messages and no_tests_found JUnit
+    // -------------------------------------------------------------------------
+    $utf8Dir = makeTempDir('utf8-');
+    $tempDirs[] = $utf8Dir;
+    putFile($utf8Dir, 'tests/badbytes.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+return [
+    test('fails with binary and fffe', function (): void {
+        throw new RuntimeException("prefix-\xFF\xFE-mid-\u{FFFE}-suffix");
+    }),
+    test('still runs after bad bytes', fn () => expect(true)->toBe(true)),
+];
+PHP);
+    $utf8Junit = $utf8Dir . '/junit.xml';
+    $utf8Run = runCli($utf8Dir, ['--workers=2', '--no-failed-history', '--junit=' . $utf8Junit]);
+    checkSame(1, $utf8Run['exit'], 'Parallel run with non-UTF-8 failure exits 1.');
+    $utf8XmlRaw = (string) file_get_contents($utf8Junit);
+    $utf8Xml = simplexml_load_string($utf8XmlRaw);
+    check($utf8Xml !== false, 'JUnit XML remains valid with invalid UTF-8 and U+FFFE in messages.');
+    check(str_contains($utf8XmlRaw, 'prefix-') && str_contains($utf8XmlRaw, '-suffix'), 'Non-UTF-8 message is preserved instead of disappearing.');
+    checkSame('2', (string) $utf8Xml['tests'], 'Subsequent test in same file still ran after non-UTF-8 failure.');
+    checkSame('1', (string) $utf8Xml['errors'], 'Exactly one error recorded in JUnit.');
+
+    $emptyDir = makeTempDir('empty-');
+    $tempDirs[] = $emptyDir;
+    mkdir($emptyDir . '/tests', 0o777, true);
+    $emptyJunit = $emptyDir . '/empty-junit.xml';
+    $emptyRun = runCli($emptyDir, ['--no-failed-history', '--junit=' . $emptyJunit]);
+    checkSame(1, $emptyRun['exit'], 'no_tests_found exits 1.');
+    $emptyXml = simplexml_load_string((string) file_get_contents($emptyJunit));
+    check($emptyXml !== false, 'no_tests_found writes valid JUnit XML.');
+    checkSame('1', (string) $emptyXml['errors'], 'no_tests_found records errors=1 in JUnit XML.');
+
     echo 'OK: ' . ParallelCheckCounter::$count . " parallel checks passed.\n";
 } finally {
     foreach ($tempDirs as $dir) {

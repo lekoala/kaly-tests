@@ -1054,8 +1054,8 @@ final class Application
                     [],
                     [],
                     0.0,
-                    [['id' => '<discovery>', 'message' => 'No tests found in configured test directories.']],
                     [],
+                    [['id' => '<discovery>', 'message' => 'No tests found in configured test directories.']],
                     [],
                     $runContext,
                 )
