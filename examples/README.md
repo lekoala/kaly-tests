@@ -9,6 +9,13 @@ dependency. A consuming project defines its own resources and test classes.
 ```sh
 composer install
 
+# The invitation domain used by the README: a real service, explicit
+# composition, test-scoped storage and worker-scoped immutable state.
+php bin/kaly-tests --tests=examples/invitations
+php bin/kaly-tests --tests=examples/invitations --workers=4
+php bin/kaly-tests --tests=examples/invitations --changed --plan
+php examples/exploration/invitations.php
+
 # A test file with no external dependency.
 php bin/kaly-tests --tests=examples/basic
 

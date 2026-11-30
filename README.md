@@ -31,91 +31,172 @@ choose candidate files before loading test definitions.
 
 ## What it looks like
 
-A plain test needs no application or database. A test file returns definitions:
+The runnable example is a small invitation domain. The classes live in
+`examples/src`, the tests and composition in `examples/invitations`. They use
+the `Kaly\Tests\Examples` namespace because they ship with this repository; an
+application uses its own namespace and the same shape.
+
+### 1. Test a real service
+
+A test file returns definitions. This one exercises a real domain rule and needs
+no environment:
 
 ```php
 <?php
 
 declare(strict_types=1);
+
+use Kaly\Tests\Examples\Invitation;
 
 use function Kaly\Tests\expect;
 use function Kaly\Tests\test;
 
 return [
-    test('VAT is included in the total', function (): void {
-        expect(100 + 21)->toBe(121);
+    test('an invitation expires at its deadline', function (): void {
+        $invitation = new Invitation(
+            'inv-1',
+            'ada@example.com',
+            new DateTimeImmutable('2026-01-01T00:00:00+00:00'),
+        );
+
+        expect($invitation->isExpiredAt(new DateTimeImmutable('2026-01-01T00:00:00+00:00')))->toBeTrue();
     }),
 ];
 ```
 
-Resource types express isolation requirements. They are application-owned PHP
-composition, not built-in adapters. A complete example starts with an
-application component, `src/FrozenClock.php`:
+`examples/invitations/expiry.test.php` contains the full version.
+
+### 2. Compose the environment
+
+An invitation service needs a clock and a repository. The test asks for the
+service and does not build it:
 
 ```php
-<?php
+use Kaly\Tests\Examples\InvitationService;
 
-declare(strict_types=1);
+return [
+    test('an expired invitation cannot be accepted', function (InvitationService $invitations): void {
+        $invitation = $invitations->create(
+            'ada@example.com',
+            expiresAt: new DateTimeImmutable('2026-01-01T00:00:00+00:00'),
+        );
 
-namespace App;
-
-final class FrozenClock
-{
-    public function now(): string
-    {
-        return '2026-01-01 12:00:00';
-    }
-}
+        expect($invitations->accept($invitation->id))->toBeFalse();
+    }),
+];
 ```
 
-Declare its factory in `tests/resources.php`:
+The composition in `examples/invitations/resources.php` provides it:
 
 ```php
-<?php
-
-declare(strict_types=1);
-
-use App\FrozenClock;
+use Kaly\Tests\Examples\Clock;
+use Kaly\Tests\Examples\FixedClock;
+use Kaly\Tests\Examples\InvitationRepository;
+use Kaly\Tests\Examples\InvitationService;
 use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\Scope;
 
 return ResourceDefinitions::create()
-    ->factory(FrozenClock::class, static fn (): FrozenClock => new FrozenClock());
+    ->factory(
+        Clock::class,
+        static fn (): Clock => new FixedClock(new DateTimeImmutable('2026-01-02T12:00:00+00:00')),
+        scope: Scope::Worker,
+    )
+    ->factory(
+        InvitationRepository::class,
+        static fn (): InvitationRepository => new InvitationRepository(),
+    )
+    ->factory(
+        InvitationService::class,
+        static fn (InvitationRepository $repository, Clock $clock): InvitationService => new InvitationService(
+            $repository,
+            $clock,
+        ),
+    );
 ```
 
-Then request it by type and assert the observable result in
-`tests/Invoice.test.php`:
+The test expresses the behaviour; the composition provides the environment.
+
+### 3. Isolate mutable state
+
+`Clock` is Worker scope: it is immutable and shared by the cases of a worker.
+`InvitationRepository` and `InvitationService` are Test scope: every case gets a
+fresh repository. The isolation is visible in a test:
 
 ```php
-<?php
-
-declare(strict_types=1);
-
-use App\FrozenClock;
-
-use function Kaly\Tests\expect;
-use function Kaly\Tests\test;
-
-return [
-    test('Frozen clock returns the fixed timestamp', function (FrozenClock $clock): void {
-        expect($clock->now())->toBe('2026-01-01 12:00:00');
-    }),
-];
+test('each scenario starts with an empty invitation store', function (InvitationService $invitations): void {
+    expect($invitations->all())->toBe([]);
+}),
 ```
 
-Map `App\` to `src/` under `autoload.psr-4` in the application's `composer.json`
-(see [Getting started](docs/getting-started.md)); run `composer dump-autoload` if
-you add the mapping after installing. The test file only declares definitions.
+A `setUp`/`tearDown` pair usually hides this. Here the scope is declared next to
+the factory, and the test body stays about invitations.
 
-The local workflow:
+### 4. Select the tests for a change
+
+`examples/invitations/selection.php` maps the example sources to its tests:
+
+```php
+use Kaly\Tests\Selection\SelectionConfig;
+
+return SelectionConfig::create()
+    ->tests('examples/invitations')
+    ->map('examples/src', 'examples/invitations');
+```
 
 ```sh
-vendor/bin/kaly-tests
-vendor/bin/kaly-tests --changed
-vendor/bin/kaly-tests --changed --plan
+php bin/kaly-tests --tests=examples/invitations --changed --plan
+php bin/kaly-tests --tests=examples/invitations --changed
 ```
 
-Run the full suite before integration. `--changed` is a conservative,
-convention-based aid, not a proof that unselected code is unaffected.
+In an application, map source directories or exact files to test directories and
+declare module dependencies. `--changed` is a conservative local aid; run the
+full suite before integration.
+
+### 5. Explore outside the runner
+
+The same composition is available through `Runtime`:
+
+```php
+$runtime = new Runtime($resources);
+
+$expired = $runtime->invoke(static function (InvitationService $invitations): array {
+    $invitations->create(
+        'ada@example.com',
+        expiresAt: new DateTimeImmutable('2026-01-01T00:00:00+00:00'),
+    );
+
+    return $invitations->findExpired();
+});
+```
+
+Run `php examples/exploration/invitations.php`. This is a temporary probe with no
+test file and no report; it uses the same clock and repository lifecycle.
+
+### 6. Use more workers
+
+```sh
+php bin/kaly-tests --tests=examples/invitations --workers=4
+```
+
+Definitions are scheduled dynamically in plan order. Test resources are rebuilt
+per case, Worker resources stay per process, and the report keeps the same case
+ids and statuses as a sequential run. The default remains `--workers=1`.
+
+### Local workflow
+
+```sh
+composer install
+php bin/kaly-tests --tests=examples/invitations
+php bin/kaly-tests --tests=examples/invitations --workers=4
+php bin/kaly-tests --tests=examples/invitations --changed --plan
+php bin/kaly-tests --tests=examples/invitations --changed
+```
+
+These commands run from this development checkout. In an installed application,
+use `vendor/bin/kaly-tests` and replace `examples/invitations` with `tests`. Run
+the full suite before integration; a green changed-only run is not proof that
+unselected code is unaffected.
 
 ## Documentation
 
@@ -131,9 +212,9 @@ convention-based aid, not a proof that unselected code is unaffected.
 ## Scope
 
 Kaly Tests is not a PHPUnit compatibility layer, a mocking framework, a
-coverage engine, a database framework or a static analyzer. The initial release
-is experimental. Parallel execution, success caching and finer-grained impact
-analysis are intentionally not part of the initial contract.
+coverage engine, a database framework or a static analyzer. The 0.2 line is
+experimental. Success caching, coverage, native mocking, PHPUnit compatibility,
+sharding and a plugin system are not part of 0.2.
 
 ## Requirements
 
@@ -141,16 +222,17 @@ PHP 8.3 or later, Composer, and Git for workspace selection. Kaly DI is used for
 the invocation contract. External services are needed only by resources that
 request them.
 
-The package has not been published on Packagist yet. Until the first release,
-install it from a checkout through a Composer path repository. The installation
-command and examples are verified against a clean consumer before tagging. See
-[Getting started](docs/getting-started.md).
+The package is published as GitHub tags; Packagist is not configured yet. Install
+a tagged release through a Composer VCS repository, or use a checkout through a
+path repository. See [Getting started](docs/getting-started.md).
 
 ## Examples
 
 The [`examples/`](examples/README.md) directory contains runnable examples for a
-development checkout. Its support classes are loaded through `autoload-dev`, so
-they are not executable from an installed dependency.
+development checkout: the invitation domain used above, the basic and resource
+examples, the exploration script, and the PostgreSQL composition. Its support
+classes are loaded through `autoload-dev`, so they are not executable from an
+installed dependency.
 
 ## Contributing
 
