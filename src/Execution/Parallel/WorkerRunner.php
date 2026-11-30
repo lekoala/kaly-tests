@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use Kaly\Tests\Definition\Discovery;
 use Kaly\Tests\Execution\TestResult;
 use Kaly\Tests\Execution\WorkerSession;
+use Kaly\Tests\Planning\CasePlan;
 use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Planning\TestPlan;
 use Kaly\Tests\Resource\ResourceDefinitions;
@@ -15,6 +16,7 @@ use Kaly\Tests\Resource\RunContext;
 use Kaly\Tests\Resource\WorkerContext;
 use Throwable;
 
+use function array_key_exists;
 use function count;
 use function fclose;
 use function file_get_contents;
@@ -52,6 +54,20 @@ final class WorkerRunner
     public const int PROTOCOL_VERSION = 1;
 
     private const int POLL_INTERVAL_US = 2_000;
+
+    /**
+     * Per-file discovery and planning cache scoped to this worker process.
+     *
+     * Entries are never evicted so a test file is never required twice inside
+     * the same worker, even when loading or planning fails.
+     *
+     * @var array<string, array{
+     *   status: 'loaded'|'failed',
+     *   cases: array<string, array{plan: TestPlan, case: CasePlan}>,
+     *   error: ?string
+     * }>
+     */
+    private array $fileCache = [];
 
     public function run(string $workerDirectory): int
     {
@@ -191,9 +207,31 @@ final class WorkerRunner
         $expectedIds = $this->stringList($command['expectedIds'] ?? null);
         $startedAt = hrtime(true);
 
-        $tests = (new Discovery())->discover($files, $root, true);
-        $planning = (new Planner($resources))->planAll($tests);
-        $unitPlans = $this->reconstructPlans($planning->plans, $expectedIds, $eventsPath);
+        /** @var array<string, array{plan: TestPlan, case: CasePlan}> $byCaseId */
+        $byCaseId = [];
+        $loadFailed = false;
+
+        foreach ($files as $file) {
+            $cached = $this->plansForFile($file, $root, $resources);
+
+            if ($cached['status'] === 'failed') {
+                $loadFailed = true;
+                NdjsonChannel::append($eventsPath, [
+                    'v' => self::PROTOCOL_VERSION,
+                    'type' => 'runtime:error',
+                    'id' => $file,
+                    'message' => 'Worker failed to load test file "' . $file . '": ' . ($cached['error'] ?? 'Unknown error.'),
+                ]);
+
+                continue;
+            }
+
+            foreach ($cached['cases'] as $caseId => $entry) {
+                $byCaseId[$caseId] = $entry;
+            }
+        }
+
+        $unitPlans = $loadFailed ? [] : $this->reconstructPlans($byCaseId, $expectedIds, $eventsPath);
         $executedCases = 0;
 
         $session->runPlans(
@@ -238,24 +276,57 @@ final class WorkerRunner
     }
 
     /**
-     * Keeps only the expected case ids from the locally reconstructed plans,
-     * preserving the supervisor's order and flagging any missing id.
+     * Discovers and plans a test file at most once per worker process.
      *
-     * @param list<TestPlan> $plans
-     * @param list<string> $expectedIds
-     * @return list<TestPlan>
+     * @return array{
+     *   status: 'loaded'|'failed',
+     *   cases: array<string, array{plan: TestPlan, case: CasePlan}>,
+     *   error: ?string
+     * }
      */
-    private function reconstructPlans(array $plans, array $expectedIds, string $eventsPath): array
+    private function plansForFile(string $file, string $root, ResourceDefinitions $resources): array
     {
-        /** @var array<string, array{plan: TestPlan, case: \Kaly\Tests\Planning\CasePlan}> $byCaseId */
+        if (array_key_exists($file, $this->fileCache)) {
+            return $this->fileCache[$file];
+        }
+
+        try {
+            $tests = (new Discovery())->discover([$file], $root, true);
+            $planning = (new Planner($resources))->planAll($tests);
+        } catch (Throwable $exception) {
+            return $this->fileCache[$file] = [
+                'status' => 'failed',
+                'cases' => [],
+                'error' => $exception::class . ': ' . $exception->getMessage(),
+            ];
+        }
+
+        /** @var array<string, array{plan: TestPlan, case: CasePlan}> $byCaseId */
         $byCaseId = [];
 
-        foreach ($plans as $plan) {
+        foreach ($planning->plans as $plan) {
             foreach ($plan->cases as $case) {
                 $byCaseId[$case->id] = ['plan' => $plan, 'case' => $case];
             }
         }
 
+        return $this->fileCache[$file] = [
+            'status' => 'loaded',
+            'cases' => $byCaseId,
+            'error' => null,
+        ];
+    }
+
+    /**
+     * Keeps only the expected case ids from the locally reconstructed plans,
+     * preserving the supervisor's order and flagging any missing id.
+     *
+     * @param array<string, array{plan: TestPlan, case: CasePlan}> $byCaseId
+     * @param list<string> $expectedIds
+     * @return list<TestPlan>
+     */
+    private function reconstructPlans(array $byCaseId, array $expectedIds, string $eventsPath): array
+    {
         $selected = [];
 
         foreach ($expectedIds as $id) {
