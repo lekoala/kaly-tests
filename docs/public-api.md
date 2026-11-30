@@ -149,9 +149,14 @@ are recorded in the changelog.
   callable signatures. The engine uses only `Kaly\Di\Injector`.
 - Default execution is sequential (`--workers=1`). Explicit parallelism via
   `--workers=N` uses a supervisor and persistent child workers communicating
-  over per-run NDJSON files. There is no automatic retry and no fail-fast:
-  crashes, timeouts and protocol violations fail the run explicitly, while
-  unaffected workers finish their assigned units.
+  over per-run NDJSON files. Under `--workers > 1`, each test case is treated
+  as independent: definitions from the same file may execute in different worker
+  processes, execution order is not guaranteed (report order remains
+  deterministic), and `Scope::Worker` resources belong to each worker process
+  rather than to a test file. Unit granularity and batching are internal
+  scheduling details and are not part of the public contract. There is no
+  automatic retry and no fail-fast: crashes, timeouts and protocol violations
+  fail the run explicitly, while unaffected workers finish their assigned units.
 - Cleanup guarantees: on normal completion and cooperative shutdown, worker
   resources are released in reverse acquisition order and the engine removes its
   IPC temp directory. On a hard kill (`SIGKILL`, crash, timeout kill), the

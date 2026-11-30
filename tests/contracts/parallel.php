@@ -1319,6 +1319,397 @@ PHP);
     check($emptyXml !== false, 'no_tests_found writes valid JUnit XML.');
     checkSame('1', (string) $emptyXml['errors'], 'no_tests_found records errors=1 in JUnit XML.');
 
+    // -------------------------------------------------------------------------
+    // 15. Definition-level units, per-file worker cache, datasets, and crash
+    // -------------------------------------------------------------------------
+    $splitDir = makeTempDir('split-');
+    $tempDirs[] = $splitDir;
+    $loadLog = $splitDir . '/loads.log';
+    $resourceLog = $splitDir . '/resources.log';
+    putFile($splitDir, 'tests/resources.php', sprintf(<<<'PHP'
+<?php
+declare(strict_types=1);
+use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\Scope;
+use Kaly\Tests\Resource\WorkerContext;
+
+final class SplitWorkerResource
+{
+    public function __construct(public readonly int $workerId) {}
+}
+
+$logFile = %s;
+
+return ResourceDefinitions::create()
+    ->factory(
+        SplitWorkerResource::class,
+        static function (WorkerContext $context) use ($logFile): SplitWorkerResource {
+            file_put_contents($logFile, 'acquire:' . $context->id . "\n", FILE_APPEND | LOCK_EX);
+
+            return new SplitWorkerResource($context->id);
+        },
+        static function (SplitWorkerResource $resource) use ($logFile): void {
+            file_put_contents($logFile, 'release:' . $resource->workerId . "\n", FILE_APPEND | LOCK_EX);
+        },
+        Scope::Worker,
+    );
+PHP, var_export($resourceLog, true)));
+
+    $splitCasesCode = [];
+
+    for ($i = 1; $i <= 32; $i++) {
+        $splitCasesCode[] = sprintf(
+            "    test('case %02d', function (SplitWorkerResource \$res): void { usleep(8_000); expect(kaly_cache_guard_helper())->toBe(42); expect(\$res->workerId > 0)->toBeTrue(); }),",
+            $i,
+        );
+    }
+
+    putFile($splitDir, 'tests/single.test.php', sprintf(<<<'PHP'
+<?php
+declare(strict_types=1);
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+function kaly_cache_guard_helper(): int
+{
+    return 42;
+}
+
+file_put_contents(%s, (string) getmypid() . "\n", FILE_APPEND | LOCK_EX);
+
+return [
+%s
+];
+PHP, var_export($loadLog, true), implode("\n", $splitCasesCode)));
+
+    $splitJson = $splitDir . '/split.json';
+    $splitRun = runCli($splitDir, ['--workers=2', '--no-failed-history', '--json=' . $splitJson]);
+    checkSame(0, $splitRun['exit'], 'Single file with 32 definitions and top-level named function passes under --workers=2.');
+    $splitDoc = json_decode((string) file_get_contents($splitJson), true, 512, JSON_THROW_ON_ERROR);
+    checkSame(32, count($splitDoc['tests']), 'All 32 cases in single split file ran.');
+
+    $splitWorkerIds = array_values(array_unique(array_map(
+        static fn (array $c): int => (int) $c['workerId'],
+        $splitDoc['tests'],
+    )));
+    check(count($splitWorkerIds) >= 2, 'Single file with 32 definitions is split across at least 2 workers.');
+
+    $loadPids = array_values(array_filter(explode("\n", trim((string) file_get_contents($loadLog)))));
+    $workerPids = array_map(static fn (array $w): string => (string) $w['pid'], $splitDoc['workers']);
+    $workerLoadCounts = [];
+
+    foreach ($loadPids as $pidLine) {
+        if (in_array($pidLine, $workerPids, true)) {
+            $workerLoadCounts[$pidLine] = ($workerLoadCounts[$pidLine] ?? 0) + 1;
+        }
+    }
+
+    check(count($workerLoadCounts) >= 2, 'Each participating worker loaded the split file.');
+
+    foreach ($workerLoadCounts as $pidKey => $loadCount) {
+        checkSame(1, $loadCount, 'Worker process ' . $pidKey . ' required the split file exactly once (per-file cache).');
+    }
+
+    $resourceLines = array_values(array_filter(explode("\n", trim((string) file_get_contents($resourceLog)))));
+    $acquires = [];
+    $releases = [];
+
+    foreach ($resourceLines as $line) {
+        if (str_starts_with($line, 'acquire:')) {
+            $wid = (int) substr($line, 8);
+            $acquires[$wid] = ($acquires[$wid] ?? 0) + 1;
+        } elseif (str_starts_with($line, 'release:')) {
+            $wid = (int) substr($line, 8);
+            $releases[$wid] = ($releases[$wid] ?? 0) + 1;
+        }
+    }
+
+    foreach ($splitWorkerIds as $wid) {
+        checkSame(1, $acquires[$wid] ?? 0, 'Worker #' . $wid . ' acquired SplitWorkerResource exactly once.');
+        checkSame(1, $releases[$wid] ?? 0, 'Worker #' . $wid . ' released SplitWorkerResource exactly once.');
+    }
+
+    // 15b. Dataset grouping (internal strategy) & filtered dataset reconstruction
+    $datasetDir = makeTempDir('dataset-');
+    $tempDirs[] = $datasetDir;
+    putFile($datasetDir, 'tests/grouped.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('lead one', function (): void { usleep(15_000); expect(1)->toBe(1); }),
+    test('lead two', function (): void { usleep(15_000); expect(2)->toBe(2); }),
+    test('rows', function (int $v): void { usleep(10_000); expect($v > 0)->toBeTrue(); })
+        ->withNamed('r1', ['v' => 1])
+        ->withNamed('r2', ['v' => 2])
+        ->withNamed('r3', ['v' => 3])
+        ->withNamed('r4', ['v' => 4])
+        ->withNamed('r5', ['v' => 5])
+        ->withNamed('r6', ['v' => 6]),
+    test('tail one', function (): void { usleep(15_000); expect(3)->toBe(3); }),
+    test('tail two', function (): void { usleep(15_000); expect(4)->toBe(4); }),
+];
+PHP);
+    $dsJson = $datasetDir . '/ds.json';
+    $dsRun = runCli($datasetDir, ['--workers=2', '--no-failed-history', '--json=' . $dsJson]);
+    checkSame(0, $dsRun['exit'], 'Dataset file passes under --workers=2.');
+    $dsDoc = json_decode((string) file_get_contents($dsJson), true, 512, JSON_THROW_ON_ERROR);
+    $rowWorkers = [];
+
+    foreach ($dsDoc['tests'] as $case) {
+        if (str_contains((string) $case['id'], '::rows::')) {
+            $rowWorkers[(int) $case['workerId']] = true;
+        }
+    }
+
+    checkSame(1, count($rowWorkers), 'All 6 dataset rows of one definition execute in the same worker unit.');
+
+    $filterSeqJson = $datasetDir . '/filter-seq.json';
+    $filterParJson = $datasetDir . '/filter-par.json';
+    $filterSeq = runCli($datasetDir, ['--workers=1', '--filter=::rows::r3', '--no-failed-history', '--json=' . $filterSeqJson]);
+    $filterPar = runCli($datasetDir, ['--workers=2', '--filter=::rows::r3', '--no-failed-history', '--json=' . $filterParJson]);
+    checkSame(0, $filterSeq['exit'], 'Filtered dataset sequential run exits 0.');
+    checkSame(0, $filterPar['exit'], 'Filtered dataset parallel run exits 0.');
+    $filterSeqDoc = json_decode((string) file_get_contents($filterSeqJson), true, 512, JSON_THROW_ON_ERROR);
+    $filterParDoc = json_decode((string) file_get_contents($filterParJson), true, 512, JSON_THROW_ON_ERROR);
+    checkSame(
+        array_map(static fn (array $c): array => ['id' => $c['id'], 'status' => $c['status']], $filterSeqDoc['tests']),
+        array_map(static fn (array $c): array => ['id' => $c['id'], 'status' => $c['status']], $filterParDoc['tests']),
+        'Filtered dataset reconstruction matches sequential output exactly.',
+    );
+    checkSame(1, count($filterParDoc['tests']), 'Filtered dataset parallel run executes only the 1 matching row.');
+
+    // 15c. Mid-unit crash on a split single file: other units of same file still complete
+    $crashSplitDir = makeTempDir('crash-split-');
+    $tempDirs[] = $crashSplitDir;
+    $crashCases = [];
+
+    for ($i = 1; $i <= 16; $i++) {
+        if ($i === 6) {
+            $crashCases[] = "    test('case 06', function (): void { fwrite(STDERR, \"simulated split crash\\n\"); exit(139); }),";
+        } else {
+            $crashCases[] = sprintf("    test('case %02d', function (): void { usleep(5_000); expect(%d)->toBe(%d); }),", $i, $i, $i);
+        }
+    }
+
+    putFile($crashSplitDir, 'tests/many.test.php', "<?php\ndeclare(strict_types=1);\nuse function Kaly\\Tests\\expect;\nuse function Kaly\\Tests\\test;\nreturn [\n" . implode("\n", $crashCases) . "\n];\n");
+    $crashSplitJson = $crashSplitDir . '/crash.json';
+    $crashSplitRun = runCli($crashSplitDir, ['--workers=2', '--no-failed-history', '--json=' . $crashSplitJson]);
+    checkSame(1, $crashSplitRun['exit'], 'Mid-unit crash on split single file exits 1.');
+    $crashSplitDoc = json_decode((string) file_get_contents($crashSplitJson), true, 512, JSON_THROW_ON_ERROR);
+    $crashStatuses = [];
+
+    foreach ($crashSplitDoc['tests'] as $case) {
+        $crashStatuses[$case['id']] = $case['status'];
+    }
+
+    checkSame('passed', $crashStatuses['tests/many.test.php::case 05'] ?? null, 'Case before crash in crashed unit is preserved as passed.');
+    checkSame('error', $crashStatuses['tests/many.test.php::case 06'] ?? null, 'Crashing case becomes Error.');
+    checkSame('error', $crashStatuses['tests/many.test.php::case 07'] ?? null, 'Remaining case in crashed unit becomes Error.');
+    checkSame('error', $crashStatuses['tests/many.test.php::case 08'] ?? null, 'Last case in crashed unit becomes Error.');
+    checkSame('passed', $crashStatuses['tests/many.test.php::case 01'] ?? null, 'Other unit (unit 1) of same split file completed normally.');
+    checkSame('passed', $crashStatuses['tests/many.test.php::case 16'] ?? null, 'Remaining units of same split file completed on surviving worker.');
+
+    // 15d. --changed --workers=4 with split file never pulls in excluded files
+    $changedSplitDir = makeTempDir('changed-split-');
+    $tempDirs[] = $changedSplitDir;
+    putFile($changedSplitDir, 'src/Alpha/Service.php', "<?php\nfinal class AlphaSplitService { public int \$v = 1; }\n");
+    putFile($changedSplitDir, 'src/Beta/Other.php', "<?php\nfinal class BetaSplitService { public int \$v = 1; }\n");
+    $alphaCases = [];
+
+    for ($i = 1; $i <= 12; $i++) {
+        $alphaCases[] = sprintf("    test('alpha %02d', fn () => expect(%d)->toBe(%d)),", $i, $i, $i);
+    }
+
+    putFile($changedSplitDir, 'tests/Alpha/Service.test.php', "<?php\ndeclare(strict_types=1);\nuse function Kaly\\Tests\\expect;\nuse function Kaly\\Tests\\test;\nreturn [\n" . implode("\n", $alphaCases) . "\n];\n");
+    putFile($changedSplitDir, 'tests/Beta/Other.test.php', "<?php\ndeclare(strict_types=1);\nuse function Kaly\\Tests\\expect;\nuse function Kaly\\Tests\\test;\nreturn [\n    test('beta excluded', fn () => expect(1)->toBe(2)),\n];\n");
+
+    foreach ($gitCommands as $cmd) {
+        $gp = [];
+        $gproc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $gp, $changedSplitDir);
+        check(is_resource($gproc), 'Git setup command started for --changed --workers=4.');
+        fclose($gp[0]);
+        stream_get_contents($gp[1]);
+        stream_get_contents($gp[2]);
+        fclose($gp[1]);
+        fclose($gp[2]);
+        checkSame(0, proc_close($gproc), 'Git setup command succeeded for --changed --workers=4.');
+    }
+
+    putFile($changedSplitDir, 'src/Alpha/Service.php', "<?php\nfinal class AlphaSplitService { public int \$v = 2; }\n");
+    $changedSplitJson = $changedSplitDir . '/changed4.json';
+    $changedSplitRun = runCli($changedSplitDir, ['--changed', '--workers=4', '--no-failed-history', '--json=' . $changedSplitJson]);
+    checkSame(0, $changedSplitRun['exit'], '--changed --workers=4 on split file exits 0 without running excluded Beta tests.');
+    $changedSplitDoc = json_decode((string) file_get_contents($changedSplitJson), true, 512, JSON_THROW_ON_ERROR);
+    checkSame(12, count($changedSplitDoc['tests']), '--changed --workers=4 ran all 12 Alpha cases and zero Beta cases.');
+
+    // 15e. Worker-side load failure caches the failure and emits case errors (no protocol violation / missing cases)
+    $loadFailDir = makeTempDir('load-fail-cache-');
+    $tempDirs[] = $loadFailDir;
+    $loadFailLog = $loadFailDir . '/broken-loads.log';
+    $brokenCases = [];
+
+    for ($i = 1; $i <= 12; $i++) {
+        $brokenCases[] = sprintf("    test('broken %02d', fn () => expect(true)->toBeTrue()),", $i);
+    }
+
+    putFile($loadFailDir, 'tests/broken_in_worker.test.php', sprintf(<<<'PHP'
+<?php
+declare(strict_types=1);
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+$argv = $_SERVER['argv'] ?? [];
+$inWorker = false;
+
+foreach ($argv as $arg) {
+    if (is_string($arg) && str_starts_with($arg, '--worker=')) {
+        $inWorker = true;
+        break;
+    }
+}
+
+if ($inWorker) {
+    file_put_contents(%s, getmypid() . "\n", FILE_APPEND | LOCK_EX);
+    throw new RuntimeException('worker load boom');
+}
+
+return [
+%s
+];
+PHP, var_export($loadFailLog, true), implode("\n", $brokenCases)));
+
+    putFile($loadFailDir, 'tests/healthy.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('healthy 01', fn () => expect(1)->toBe(1)),
+    test('healthy 02', fn () => expect(2)->toBe(2)),
+    test('healthy 03', fn () => expect(3)->toBe(3)),
+    test('healthy 04', fn () => expect(4)->toBe(4)),
+];
+PHP);
+
+    $loadFailJson = $loadFailDir . '/load-fail.json';
+    $loadFailRun = runCli($loadFailDir, ['--workers=2', '--json=' . $loadFailJson]);
+    checkSame(1, $loadFailRun['exit'], 'Worker-side file load failure exits 1.');
+    $loadFailDoc = json_decode((string) file_get_contents($loadFailJson), true, 512, JSON_THROW_ON_ERROR);
+    checkSame(16, count($loadFailDoc['tests']), 'All 16 cases (12 errored + 4 healthy) are accounted for in results.');
+    checkSame(12, $loadFailDoc['totals']['error'], 'All 12 cases from the failed file are recorded as errors.');
+    checkSame(4, $loadFailDoc['totals']['passed'], 'Healthy file cases still pass on the same workers.');
+    checkSame([], $loadFailDoc['missing'] ?? [], 'No cases are left missing after a cached worker load failure.');
+    checkSame([], $loadFailDoc['runtimeErrors'] ?? [], 'No spurious protocol-violation runtime error is emitted on load failure.');
+
+    foreach ($loadFailDoc['tests'] as $case) {
+        if (str_starts_with($case['id'], 'tests/broken_in_worker.test.php::')) {
+            checkSame('error', $case['status'], 'Failed file case ' . $case['id'] . ' has status error.');
+            check(
+                str_contains((string) ($case['message'] ?? ''), 'worker load boom'),
+                'Failed file case ' . $case['id'] . ' carries the load failure message.',
+            );
+        }
+    }
+
+    $brokenLoadPids = array_values(array_filter(
+        explode("\n", trim((string) file_get_contents($loadFailLog))),
+        static fn (string $line): bool => $line !== '',
+    ));
+    check(count($brokenLoadPids) >= 1, 'At least one worker attempted to load the failing file.');
+    checkSame(
+        count(array_unique($brokenLoadPids)),
+        count($brokenLoadPids),
+        'Failed file load is cached per worker: no worker required the failing file more than once.',
+    );
+
+    // 15f. Worker-side PlanningResult::$errors are cached alongside valid plans without blocking valid definitions
+    $planErrDir = makeTempDir('plan-err-cache-');
+    $tempDirs[] = $planErrDir;
+    $planErrLog = $planErrDir . '/plan-err-loads.log';
+
+    putFile($planErrDir, 'tests/mixed_planning.test.php', sprintf(<<<'PHP'
+<?php
+declare(strict_types=1);
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+$argv = $_SERVER['argv'] ?? [];
+$inWorker = false;
+
+foreach ($argv as $arg) {
+    if (is_string($arg) && str_starts_with($arg, '--worker=')) {
+        $inWorker = true;
+        break;
+    }
+}
+
+if ($inWorker) {
+    file_put_contents(%s, getmypid() . "\n", FILE_APPEND | LOCK_EX);
+}
+
+$workerOnlyBad = $inWorker
+    ? test('worker bad plan', static function (\ArrayObject $missing): void {
+        expect($missing)->toBeInstanceOf(\ArrayObject::class);
+    })
+    : test('worker bad plan', static fn () => expect(true)->toBeTrue());
+
+return [
+    test('valid 01', fn () => expect(1)->toBe(1)),
+    test('valid 02', fn () => expect(2)->toBe(2)),
+    test('valid 03', fn () => expect(3)->toBe(3)),
+    test('valid 04', fn () => expect(4)->toBe(4)),
+    $workerOnlyBad,
+    test('valid 05', fn () => expect(5)->toBe(5)),
+    test('valid 06', fn () => expect(6)->toBe(6)),
+    test('valid 07', fn () => expect(7)->toBe(7)),
+    test('valid 08', fn () => expect(8)->toBe(8)),
+    test('supervisor bad plan', static function (\SplObjectStorage $missing): void {
+        expect($missing)->toBeInstanceOf(\SplObjectStorage::class);
+    }),
+];
+PHP, var_export($planErrLog, true)));
+
+    $planErrJson = $planErrDir . '/plan-err.json';
+    $planErrRun = runCli($planErrDir, ['--workers=2', '--json=' . $planErrJson]);
+    checkSame(1, $planErrRun['exit'], 'Mixed file with worker-side and supervisor-side planning errors exits 1.');
+    $planErrDoc = json_decode((string) file_get_contents($planErrJson), true, 512, JSON_THROW_ON_ERROR);
+    checkSame(8, $planErrDoc['totals']['passed'], 'All 8 valid definitions in the same file still pass.');
+    checkSame(1, $planErrDoc['totals']['error'], 'The worker-only planning error is reported as a case error.');
+    checkSame([], $planErrDoc['missing'] ?? [], 'No cases are left missing when a cached planning error explains reconstruction failure.');
+    checkSame([], $planErrDoc['runtimeErrors'] ?? [], 'No spurious runtime error is emitted for cached planning errors.');
+    checkSame(1, count($planErrDoc['planningErrors'] ?? []), 'Supervisor-known planning error is reported once without worker duplication.');
+
+    $workerBadCase = null;
+
+    foreach ($planErrDoc['tests'] as $case) {
+        if ($case['id'] === 'tests/mixed_planning.test.php::worker bad plan') {
+            $workerBadCase = $case;
+            break;
+        }
+    }
+
+    check($workerBadCase !== null, 'Worker-only planning error case is present in JSON results.');
+    checkSame('error', $workerBadCase['status'] ?? null, 'Worker-only planning error case has status error.');
+    check(
+        str_contains((string) ($workerBadCase['message'] ?? ''), 'not a registered resource'),
+        'Worker-only planning error preserves the real Planner diagnostic message.',
+    );
+
+    $planErrLoadPids = array_values(array_filter(
+        explode("\n", trim((string) file_get_contents($planErrLog))),
+        static fn (string $line): bool => $line !== '',
+    ));
+    check(count($planErrLoadPids) >= 1, 'At least one worker loaded the mixed planning file.');
+    checkSame(
+        count(array_unique($planErrLoadPids)),
+        count($planErrLoadPids),
+        'Mixed planning file is cached per worker: no worker required it more than once.',
+    );
+
     echo 'OK: ' . ParallelCheckCounter::$count . " parallel checks passed.\n";
 } finally {
     $leaked = [];

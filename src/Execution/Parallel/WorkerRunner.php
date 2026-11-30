@@ -7,7 +7,9 @@ namespace Kaly\Tests\Execution\Parallel;
 use InvalidArgumentException;
 use Kaly\Tests\Definition\Discovery;
 use Kaly\Tests\Execution\TestResult;
+use Kaly\Tests\Execution\TestStatus;
 use Kaly\Tests\Execution\WorkerSession;
+use Kaly\Tests\Planning\CasePlan;
 use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Planning\TestPlan;
 use Kaly\Tests\Resource\ResourceDefinitions;
@@ -15,6 +17,7 @@ use Kaly\Tests\Resource\RunContext;
 use Kaly\Tests\Resource\WorkerContext;
 use Throwable;
 
+use function array_key_exists;
 use function count;
 use function fclose;
 use function file_get_contents;
@@ -31,6 +34,7 @@ use function is_string;
 use function json_decode;
 use function rtrim;
 use function str_replace;
+use function str_starts_with;
 use function usleep;
 
 use const LOCK_EX;
@@ -52,6 +56,21 @@ final class WorkerRunner
     public const int PROTOCOL_VERSION = 1;
 
     private const int POLL_INTERVAL_US = 2_000;
+
+    /**
+     * Per-file discovery and planning cache scoped to this worker process.
+     *
+     * Entries are never evicted so a test file is never required twice inside
+     * the same worker, even when loading or planning fails.
+     *
+     * @var array<string, array{
+     *   status: 'loaded'|'failed',
+     *   cases: array<string, array{plan: TestPlan, case: CasePlan}>,
+     *   planningErrors: array<string, string>,
+     *   error: ?string
+     * }>
+     */
+    private array $fileCache = [];
 
     public function run(string $workerDirectory): int
     {
@@ -191,40 +210,69 @@ final class WorkerRunner
         $expectedIds = $this->stringList($command['expectedIds'] ?? null);
         $startedAt = hrtime(true);
 
-        $tests = (new Discovery())->discover($files, $root, true);
-        $planning = (new Planner($resources))->planAll($tests);
-        $unitPlans = $this->reconstructPlans($planning->plans, $expectedIds, $eventsPath);
+        /**
+         * @var list<array{
+         *   status: 'loaded'|'failed',
+         *   cases: array<string, array{plan: TestPlan, case: CasePlan}>,
+         *   planningErrors: array<string, string>,
+         *   error: ?string
+         * }> $loadedEntries
+         */
+        $loadedEntries = [];
+        $loadError = null;
+
+        foreach ($files as $file) {
+            $cached = $this->plansForFile($file, $root, $resources);
+
+            if ($cached['status'] === 'failed') {
+                $loadError ??= 'Worker failed to load test file "' . $file . '": ' . ($cached['error'] ?? 'Unknown error.');
+
+                continue;
+            }
+
+            $loadedEntries[] = $cached;
+        }
+
         $executedCases = 0;
 
-        $session->runPlans(
-            $unitPlans,
-            static function (string $caseId) use ($eventsPath, $unitId): void {
-                NdjsonChannel::append($eventsPath, [
-                    'v' => self::PROTOCOL_VERSION,
-                    'type' => 'case:start',
-                    'unitId' => $unitId,
-                    'id' => $caseId,
-                ]);
-            },
-            static function (TestResult $result) use ($eventsPath, $unitId, &$executedCases): void {
+        if ($loadError !== null) {
+            foreach ($expectedIds as $expectedId) {
                 $executedCases++;
-                NdjsonChannel::append($eventsPath, [
-                    'v' => self::PROTOCOL_VERSION,
-                    'type' => 'case:result',
-                    'unitId' => $unitId,
-                    'id' => $result->id,
-                    'status' => $result->status->value,
-                    'message' => $result->message,
-                    'location' => $result->location,
-                    'assertions' => $result->assertions,
-                    'durationMs' => $result->durationMs,
-                    'acquisitionMs' => $result->acquisitionMs,
-                    'testMs' => $result->testMs,
-                    'cleanupMs' => $result->cleanupMs,
-                    'resources' => $result->resources,
-                ]);
-            },
-        );
+                $this->emitErrorCaseResult($eventsPath, $unitId, $expectedId, $loadError);
+            }
+        } else {
+            $unitPlans = $this->reconstructPlans($loadedEntries, $expectedIds, $unitId, $eventsPath, $executedCases);
+
+            $session->runPlans(
+                $unitPlans,
+                static function (string $caseId) use ($eventsPath, $unitId): void {
+                    NdjsonChannel::append($eventsPath, [
+                        'v' => self::PROTOCOL_VERSION,
+                        'type' => 'case:start',
+                        'unitId' => $unitId,
+                        'id' => $caseId,
+                    ]);
+                },
+                static function (TestResult $result) use ($eventsPath, $unitId, &$executedCases): void {
+                    $executedCases++;
+                    NdjsonChannel::append($eventsPath, [
+                        'v' => self::PROTOCOL_VERSION,
+                        'type' => 'case:result',
+                        'unitId' => $unitId,
+                        'id' => $result->id,
+                        'status' => $result->status->value,
+                        'message' => $result->message,
+                        'location' => $result->location,
+                        'assertions' => $result->assertions,
+                        'durationMs' => $result->durationMs,
+                        'acquisitionMs' => $result->acquisitionMs,
+                        'testMs' => $result->testMs,
+                        'cleanupMs' => $result->cleanupMs,
+                        'resources' => $result->resources,
+                    ]);
+                },
+            );
+        }
 
         $busyMs = (hrtime(true) - $startedAt) / 1_000_000;
 
@@ -238,28 +286,105 @@ final class WorkerRunner
     }
 
     /**
-     * Keeps only the expected case ids from the locally reconstructed plans,
-     * preserving the supervisor's order and flagging any missing id.
+     * Discovers and plans a test file at most once per worker process.
      *
-     * @param list<TestPlan> $plans
-     * @param list<string> $expectedIds
-     * @return list<TestPlan>
+     * @return array{
+     *   status: 'loaded'|'failed',
+     *   cases: array<string, array{plan: TestPlan, case: CasePlan}>,
+     *   planningErrors: array<string, string>,
+     *   error: ?string
+     * }
      */
-    private function reconstructPlans(array $plans, array $expectedIds, string $eventsPath): array
+    private function plansForFile(string $file, string $root, ResourceDefinitions $resources): array
     {
-        /** @var array<string, array{plan: TestPlan, case: \Kaly\Tests\Planning\CasePlan}> $byCaseId */
+        if (array_key_exists($file, $this->fileCache)) {
+            return $this->fileCache[$file];
+        }
+
+        try {
+            $tests = (new Discovery())->discover([$file], $root, true);
+            $planning = (new Planner($resources))->planAll($tests);
+        } catch (Throwable $exception) {
+            return $this->fileCache[$file] = [
+                'status' => 'failed',
+                'cases' => [],
+                'planningErrors' => [],
+                'error' => $exception::class . ': ' . $exception->getMessage(),
+            ];
+        }
+
+        /** @var array<string, array{plan: TestPlan, case: CasePlan}> $byCaseId */
         $byCaseId = [];
 
-        foreach ($plans as $plan) {
+        foreach ($planning->plans as $plan) {
             foreach ($plan->cases as $case) {
                 $byCaseId[$case->id] = ['plan' => $plan, 'case' => $case];
             }
         }
 
+        /** @var array<string, string> $planningErrors */
+        $planningErrors = [];
+
+        foreach ($planning->errors as $error) {
+            $planningErrors[$error['id']] = $error['message'];
+        }
+
+        return $this->fileCache[$file] = [
+            'status' => 'loaded',
+            'cases' => $byCaseId,
+            'planningErrors' => $planningErrors,
+            'error' => null,
+        ];
+    }
+
+    /**
+     * Keeps only the expected case ids from the cached per-file plans without
+     * copying the full file index, preserving the supervisor's order and
+     * reporting cached planning errors or missing ids.
+     *
+     * @param list<array{
+     *   status: 'loaded'|'failed',
+     *   cases: array<string, array{plan: TestPlan, case: CasePlan}>,
+     *   planningErrors: array<string, string>,
+     *   error: ?string
+     * }> $loadedEntries
+     * @param list<string> $expectedIds
+     * @return list<TestPlan>
+     */
+    private function reconstructPlans(
+        array $loadedEntries,
+        array $expectedIds,
+        int $unitId,
+        string $eventsPath,
+        int &$executedCases,
+    ): array {
         $selected = [];
 
         foreach ($expectedIds as $id) {
-            if (!isset($byCaseId[$id])) {
+            $entry = null;
+
+            foreach ($loadedEntries as $cached) {
+                if (isset($cached['cases'][$id])) {
+                    $entry = $cached['cases'][$id];
+                    break;
+                }
+            }
+
+            if ($entry === null) {
+                $planningError = $this->planningErrorFor($loadedEntries, $id);
+
+                if ($planningError !== null) {
+                    $executedCases++;
+                    $this->emitErrorCaseResult(
+                        $eventsPath,
+                        $unitId,
+                        $id,
+                        'Worker planning error for "' . $id . '": ' . $planningError,
+                    );
+
+                    continue;
+                }
+
                 NdjsonChannel::append($eventsPath, [
                     'v' => self::PROTOCOL_VERSION,
                     'type' => 'runtime:error',
@@ -270,7 +395,6 @@ final class WorkerRunner
                 continue;
             }
 
-            $entry = $byCaseId[$id];
             $plan = $entry['plan'];
             $selected[] = new TestPlan(
                 $plan->id,
@@ -282,6 +406,50 @@ final class WorkerRunner
         }
 
         return $selected;
+    }
+
+    /**
+     * @param list<array{
+     *   status: 'loaded'|'failed',
+     *   cases: array<string, array{plan: TestPlan, case: CasePlan}>,
+     *   planningErrors: array<string, string>,
+     *   error: ?string
+     * }> $loadedEntries
+     */
+    private function planningErrorFor(array $loadedEntries, string $caseId): ?string
+    {
+        foreach ($loadedEntries as $cached) {
+            if (isset($cached['planningErrors'][$caseId])) {
+                return $cached['planningErrors'][$caseId];
+            }
+
+            foreach ($cached['planningErrors'] as $errorId => $message) {
+                if (str_starts_with($caseId, $errorId . '::')) {
+                    return $message;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function emitErrorCaseResult(string $eventsPath, int $unitId, string $caseId, string $message): void
+    {
+        NdjsonChannel::append($eventsPath, [
+            'v' => self::PROTOCOL_VERSION,
+            'type' => 'case:result',
+            'unitId' => $unitId,
+            'id' => $caseId,
+            'status' => TestStatus::Error->value,
+            'message' => $message,
+            'location' => null,
+            'assertions' => 0,
+            'durationMs' => 0.0,
+            'acquisitionMs' => 0.0,
+            'testMs' => 0.0,
+            'cleanupMs' => 0.0,
+            'resources' => [],
+        ]);
     }
 
     /**
