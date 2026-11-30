@@ -143,15 +143,27 @@ final class PostgresSchema
     public static function prepare(string $runId, int $workerId): self
     {
         $safeRun = preg_replace('/[^a-z0-9_]/', '', strtolower($runId));
-        $schema = 'kaly_' . $safeRun . '_w' . $workerId;
         $dsn = getenv('KALY_TEST_POSTGRES_DSN');
+
+        if (!is_string($safeRun) || $safeRun === '' || !is_string($dsn) || $dsn === '') {
+            throw new RuntimeException('KALY_TEST_POSTGRES_DSN and a safe run id are required.');
+        }
+
+        $schema = 'kaly_' . $safeRun . '_w' . $workerId;
         $admin = new PDO($dsn);
         $admin->exec('CREATE SCHEMA ' . $schema);
-        $pdo = new PDO($dsn);
-        $pdo->exec('SET search_path TO ' . $schema);
-        // Run migrations here, once per worker.
 
-        return new self($pdo, $admin, $schema);
+        try {
+            $pdo = new PDO($dsn);
+            $pdo->exec('SET search_path TO ' . $schema);
+            // Run migrations here, once per worker.
+
+            return new self($pdo, $admin, $schema);
+        } catch (Throwable $exception) {
+            $admin->exec('DROP SCHEMA IF EXISTS ' . $schema . ' CASCADE');
+
+            throw $exception;
+        }
     }
 
     public function drop(): void
