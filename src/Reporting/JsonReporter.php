@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Kaly\Tests\Reporting;
 
 use Kaly\Tests\Execution\RunResult;
-use Kaly\Tests\Selection\Change;
 use Kaly\Tests\Selection\Selection;
 
 use function array_map;
@@ -33,6 +32,7 @@ final class JsonReporter
 
         return [
             'schemaVersion' => 1,
+            'kind' => 'run',
             'runId' => $result->runContext?->id,
             'composition' => $result->runContext?->composition,
             'workerCount' => $result->runContext?->workerCount ?? 1,
@@ -46,19 +46,7 @@ final class JsonReporter
             'workerResources' => $result->workerResources,
             'workers' => $result->workers,
             'resourceStats' => $result->resourceStats,
-            'selection' => $selection === null ? null : [
-                'fullRun' => $selection->fullRun,
-                'changed' => array_map(static fn (Change $change): array => [
-                    'status' => $change->status,
-                    'path' => $change->path,
-                    'oldPath' => $change->oldPath,
-                ], $selection->changes),
-                'files' => $selection->files,
-                'reasons' => $selection->reasons,
-                'fullReasons' => $selection->fullReasons,
-                'warnings' => $selection->warnings,
-                'unclassified' => $selection->unclassified,
-            ],
+            'selection' => SelectionDocument::from($selection),
             'tests' => array_map(static fn ($case): array => [
                 'id' => $case->id,
                 'status' => $case->status->value,

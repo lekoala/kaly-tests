@@ -1009,6 +1009,15 @@ $planningId = 'tests/Booking/ArrayObject.test.php::needs array object';
 check(in_array($planningId, planningIds($root), true), 'A planning error is retained in the history.');
 check(!in_array($planningId, failedIds($root), true), 'A planning error is kept apart from ordinary failures.');
 
+$errorPlanPath = sys_get_temp_dir() . '/kaly-plan-error-' . bin2hex(random_bytes(5)) . '.json';
+$result = cli($root, ['--tests=tests', '--plan', '--json=' . $errorPlanPath]);
+checkSame(1, $result['exit'], 'A plan with a planning error exits with 1.');
+$document = json_decode((string) file_get_contents($errorPlanPath), true);
+checkSame('plan', $document['kind'] ?? null, 'A planning error still writes a plan document.');
+checkSame(1, $document['totals']['planningErrors'] ?? null, 'The plan counts the planning error.');
+checkSame($planningId, $document['planningErrors'][0]['id'] ?? null, 'The plan exposes the planning error id.');
+unlink($errorPlanPath);
+
 $result = cli($root, ['--tests=tests', '--changed', '--plan']);
 checkSame(1, $result['exit'], 'A clean --changed run reintegrates a planning failure.');
 checkContains('ArrayObject.test.php', $result['stdout'], 'The planning failure is selected from history.');
@@ -1183,21 +1192,174 @@ $reportPath = sys_get_temp_dir() . '/kaly-selection-report-' . bin2hex(random_by
 
 $result = cli($root, ['--tests=tests', '--changed', '--plan', '--json=' . $reportPath]);
 checkSame(0, $result['exit'], 'An empty --changed plan exits successfully.');
-$document = json_decode((string) file_get_contents($reportPath), true);
+$emptyPlan = (string) file_get_contents($reportPath);
+$document = json_decode($emptyPlan, true);
+checkSame('plan', $document['kind'] ?? null, 'An empty plan is a plan document, not an execution report.');
+checkSame(0, $document['totals']['definitions'] ?? null, 'An empty plan has no definition.');
+checkSame([], $document['tests'] ?? null, 'An empty plan lists no test.');
+checkContains('"resourceScopes": {}', $emptyPlan, 'An empty plan writes an empty resource scope table.');
+checkSame(false, $document['selection']['fullRun'] ?? null, 'An empty changed plan is not a full run.');
 checkSame('no_workspace_changes', $document['emptyReason'] ?? null, 'An empty changed plan reports no_workspace_changes.');
 checkSame('changed', $document['scope']['selection'] ?? null, 'The empty report exposes the changed scope.');
 checkSame(false, $document['scope']['inventoryRestricted'] ?? null, 'The empty report exposes an unrestricted inventory.');
 checkSame(false, $document['scope']['filtered'] ?? null, 'The empty report exposes no filters.');
 
+$planPath = sys_get_temp_dir() . '/kaly-plan-' . bin2hex(random_bytes(5)) . '.json';
+$result = cli($root, ['--tests=tests', '--plan', '--json=' . $planPath]);
+checkSame(0, $result['exit'], 'A full plan writes a plan document.');
+$plan = json_decode((string) file_get_contents($planPath), true);
+checkSame('plan', $plan['kind'] ?? null, 'A plan document is distinct from a run report.');
+checkSame(1, $plan['schemaVersion'] ?? null, 'The plan document carries the schema version.');
+checkSame(2, $plan['totals']['definitions'] ?? null, 'The plan counts the discovered definitions.');
+checkSame(2, $plan['totals']['cases'] ?? null, 'The plan counts the planned cases.');
+checkSame(0, $plan['totals']['planningErrors'] ?? null, 'A clean plan has no planning error.');
+checkSame(null, $plan['emptyReason'] ?? null, 'A non-empty plan has no empty reason.');
+checkSame(null, $plan['selection'] ?? null, 'A full plan has no changed selection.');
+checkSame('full', $plan['scope']['selection'] ?? null, 'The plan exposes the full scope.');
+checkSame(2, count($plan['tests'] ?? []), 'The plan lists every planned test.');
+$plannedFiles = array_column($plan['tests'] ?? [], 'file');
+check(in_array('tests/Booking/Service.test.php', $plannedFiles, true), 'The plan lists the Booking test.');
+check(in_array('tests/Billing/Invoice.test.php', $plannedFiles, true), 'The plan lists the Billing test.');
+check(isset($plan['phases']['selectionMs'], $plan['phases']['discoveryMs'], $plan['phases']['planningMs']), 'The plan exposes its phases.');
+check(!is_file($root . '/.kaly-tests/failed.json'), '--plan does not create the failure history.');
+
+$result = cli($root, ['--tests=tests', '--requires=missing', '--plan', '--json=' . $planPath]);
+checkSame(0, $result['exit'], 'A filtered empty plan exits successfully.');
+$plan = json_decode((string) file_get_contents($planPath), true);
+checkSame('plan', $plan['kind'] ?? null, 'A filtered plan is still a plan document.');
+checkSame([], $plan['tests'] ?? null, 'A filtered plan lists no test.');
+checkSame('excluded_by_filters', $plan['emptyReason'] ?? null, 'A filtered plan reports the exclusion.');
+
+// One CLI scenario locks the plan document contract: datasets, tags, skips,
+// transitive resources and the guarantee that planning acquires nothing.
+$planRoot = sys_get_temp_dir() . '/kaly-plan-shape-' . bin2hex(random_bytes(5));
+mkdir($planRoot, 0o777, true);
+SmokeState::$fixtures[] = $planRoot;
+
+put($planRoot, 'tests/resources.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\Scope;
+
+final class PlanStorage {}
+
+final class PlanMarker
+{
+    public function __construct(public readonly PlanStorage $storage) {}
+}
+
+final class PlanWorkerClock {}
+
+return ResourceDefinitions::create()
+    ->factory(PlanStorage::class, static fn (): PlanStorage => new PlanStorage())
+    ->factory(
+        PlanMarker::class,
+        static function (PlanStorage $storage): PlanMarker {
+            // A plan must never reach this factory.
+            file_put_contents(dirname(__DIR__) . '/plan-acquired.txt', 'acquired');
+
+            return new PlanMarker($storage);
+        },
+    )
+    ->tag(PlanMarker::class, 'storage')
+    ->factory(
+        PlanWorkerClock::class,
+        static fn (): PlanWorkerClock => new PlanWorkerClock(),
+        scope: Scope::Worker,
+    );
+PHP);
+
+put($planRoot, 'tests/Plan/Marker.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('marks a set of invitations', function (PlanMarker $marker, PlanWorkerClock $clock, string $email): void {
+        expect($marker->storage instanceof PlanStorage)->toBeTrue();
+        expect($clock instanceof PlanWorkerClock)->toBeTrue();
+        expect(str_contains($email, '@'))->toBeTrue();
+    })->with(['email' => 'ada@example.com'], ['email' => 'grace@example.com']),
+
+    test('needs an external service', function (): void {
+        expect(true)->toBeTrue();
+    })->skip('Requires an external service.'),
+];
+PHP);
+
+$shapePath = sys_get_temp_dir() . '/kaly-plan-shape-' . bin2hex(random_bytes(5)) . '.json';
+$shapeJunit = $planRoot . '/plan.xml';
+$result = cli($planRoot, ['--tests=tests', '--plan', '--json=' . $shapePath, '--junit=' . $shapeJunit]);
+checkSame(0, $result['exit'], 'A plan with a dataset, a tagged resource and a skipped definition exits successfully.');
+check(!is_file($planRoot . '/plan-acquired.txt'), 'A plan does not acquire resources: the factory marker is absent.');
+check(!is_file($shapeJunit), 'A plan does not write a JUnit report.');
+
+$shapeRaw = (string) file_get_contents($shapePath);
+$shape = json_decode($shapeRaw, true);
+checkSame('plan', $shape['kind'] ?? null, 'The shape scenario writes a plan document.');
+checkSame(2, $shape['totals']['definitions'] ?? null, 'The plan counts the dataset and skipped definitions.');
+checkSame(3, $shape['totals']['cases'] ?? null, 'The plan counts the dataset cases and the skipped case.');
+
+$byId = [];
+
+foreach ($shape['tests'] ?? [] as $entry) {
+    $byId[$entry['id']] = $entry;
+}
+
+$datasetId = 'tests/Plan/Marker.test.php::marks a set of invitations';
+$skippedId = 'tests/Plan/Marker.test.php::needs an external service';
+check(isset($byId[$datasetId], $byId[$skippedId]), 'The plan lists the dataset and skipped definitions.');
+
+checkSame(
+    [$datasetId . '::#1', $datasetId . '::#2'],
+    $byId[$datasetId]['caseIds'] ?? null,
+    'Unnamed dataset cases keep stable positional ids.',
+);
+checkSame(2, $byId[$datasetId]['cases'] ?? null, 'The plan counts the dataset cases.');
+checkSame(
+    ['PlanStorage', 'PlanMarker', 'PlanWorkerClock'],
+    $byId[$datasetId]['resources'] ?? null,
+    'The plan lists the transitive resources of a case.',
+);
+checkSame(['storage'], $byId[$datasetId]['tags'] ?? null, 'The plan lists the tags of a planned case.');
+checkSame(null, $byId[$datasetId]['skip'], 'A planned definition has no skip reason.');
+checkSame('Requires an external service.', $byId[$skippedId]['skip'], 'A skipped definition keeps its reason.');
+
+$resourceScopes = $shape['resourceScopes'] ?? [];
+ksort($resourceScopes);
+checkSame(
+    ['PlanMarker' => 'test', 'PlanStorage' => 'test', 'PlanWorkerClock' => 'worker'],
+    $resourceScopes,
+    'The plan exposes the lifetime of every registered resource, transitive dependencies included.',
+);
+unlink($shapePath);
+
+[$fallbackRoot] = repository(true);
+put($fallbackRoot, 'composer.lock', "{\"changed\": true}\n");
+$result = cli($fallbackRoot, ['--tests=tests', '--changed', '--plan', '--json=' . $planPath]);
+checkSame(0, $result['exit'], 'A full fallback plan exits successfully.');
+$plan = json_decode((string) file_get_contents($planPath), true);
+checkSame(true, $plan['selection']['fullRun'] ?? null, 'A full fallback plan exposes the widened selection.');
+checkContains('invalidated by composer.lock', implode("\n", $plan['selection']['fullReasons'] ?? []), 'The plan exposes why the selection widened.');
+checkSame('changed', $plan['scope']['selection'] ?? null, 'A full fallback plan keeps the changed scope.');
+checkSame(2, $plan['totals']['definitions'] ?? null, 'A full fallback plan lists the whole inventory.');
+unlink($planPath);
+
 put($root, 'README.md', "# Changed\n");
 $result = cli($root, ['--tests=tests', '--changed', '--json=' . $reportPath]);
 checkSame(0, $result['exit'], 'A documentation-only change exits successfully.');
 $document = json_decode((string) file_get_contents($reportPath), true);
+checkSame('run', $document['kind'] ?? null, 'An execution report is a run document.');
 checkSame('no_relevant_changes', $document['emptyReason'] ?? null, 'A documentation-only change reports no_relevant_changes.');
 
 $result = cli($root, ['--tests=tests/Booking', '--json=' . $reportPath]);
 checkSame(0, $result['exit'], 'A restricted run writes a report.');
 $document = json_decode((string) file_get_contents($reportPath), true);
+checkSame('run', $document['kind'] ?? null, 'An execution report is a run document.');
 checkSame(true, $document['scope']['inventoryRestricted'] ?? null, 'The report exposes a restricted inventory.');
 checkSame(null, $document['emptyReason'] ?? null, 'A non-empty run has no empty reason.');
 

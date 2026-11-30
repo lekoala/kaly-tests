@@ -14,6 +14,7 @@ use Kaly\Tests\Execution\TestResult;
 use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Planning\PlanningResult;
 use Kaly\Tests\Planning\TestPlan;
+use Kaly\Tests\Reporting\JsonPlanReporter;
 use Kaly\Tests\Reporting\JsonReporter;
 use Kaly\Tests\Reporting\JUnitReporter;
 use Kaly\Tests\Reporting\PlanReporter;
@@ -243,10 +244,12 @@ final class Application
                     $selection->changes === [] ? 'no_workspace_changes' : 'no_relevant_changes',
                     $options['json'],
                     $options['junit'],
-                    $this->emptyPhases($selectionMs, 0.0, 0.0),
+                    $this->phases($selectionMs, 0.0, 0.0),
                     $selection,
                     $scope,
                     $runContext,
+                    $resources,
+                    $options['plan'],
                 );
 
                 return 0;
@@ -270,10 +273,12 @@ final class Application
                 'no_tests_found',
                 $options['json'],
                 $options['junit'],
-                $this->emptyPhases($selectionMs, $discoveryMs, 0.0),
+                $this->phases($selectionMs, $discoveryMs, 0.0),
                 $selection,
                 $scope,
                 $runContext,
+                $resources,
+                $options['plan'],
             );
 
             return 1;
@@ -307,10 +312,12 @@ final class Application
                 $emptyReason,
                 $options['json'],
                 $options['junit'],
-                $this->emptyPhases($selectionMs, $discoveryMs, $planningMs),
+                $this->phases($selectionMs, $discoveryMs, $planningMs),
                 $selection,
                 $scope,
                 $runContext,
+                $resources,
+                $options['plan'],
             );
 
             return $emptyReason === 'no_tests_found' ? 1 : 0;
@@ -318,6 +325,21 @@ final class Application
 
         if ($options['plan']) {
             fwrite(STDOUT, (new PlanReporter())->report($effective));
+
+            if ($options['json'] !== null) {
+                $this->writeJson(
+                    $options['json'],
+                    (new JsonPlanReporter())->document(
+                        $effective,
+                        $this->phases($selectionMs, $discoveryMs, $planningMs),
+                        $selection,
+                        $scope,
+                        $runContext,
+                        $resources,
+                    ),
+                    'JSON plan',
+                );
+            }
 
             return $planning->errors === [] ? 0 : 1;
         }
@@ -1020,7 +1042,8 @@ final class Application
     }
 
     /**
-     * Reports a run that selected no case, in text and optionally JSON/JUnit.
+     * Reports a selection that planned no case, in text and optionally
+     * JSON/JUnit. With --plan it writes the plan document instead.
      *
      * @param array<string, float> $phases
      * @param array{selection: string, inventoryRestricted: bool, filtered: bool} $scope
@@ -1033,8 +1056,32 @@ final class Application
         ?Selection $selection,
         array $scope,
         RunContext $runContext,
+        ResourceDefinitions $resources,
+        bool $plan = false,
     ): void {
         fwrite(STDOUT, 'No tests selected (' . $emptyReason . ").\n");
+
+        // A plan is not an execution: it has no JUnit report and must write the
+        // planning document, even when nothing was selected.
+        if ($plan) {
+            if ($json !== null) {
+                $this->writeJson(
+                    $json,
+                    (new JsonPlanReporter())->document(
+                        new PlanningResult([], []),
+                        $phases,
+                        $selection,
+                        $scope,
+                        $runContext,
+                        $resources,
+                        $emptyReason,
+                    ),
+                    'JSON plan',
+                );
+            }
+
+            return;
+        }
 
         $emptyResult = new RunResult([], [], 0.0, [], [], [], $runContext);
 
@@ -1100,7 +1147,7 @@ final class Application
     }
 
     /** @return array<string, float> */
-    private function emptyPhases(float $selectionMs, float $discoveryMs, float $planningMs): array
+    private function phases(float $selectionMs, float $discoveryMs, float $planningMs): array
     {
         return [
             'selectionMs' => $selectionMs,
@@ -1129,10 +1176,10 @@ final class Application
         ];
     }
 
-    private function writeJson(string $path, array $document): void
+    private function writeJson(string $path, array $document, string $label = 'JSON report'): void
     {
         $contents = json_encode($document, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
-        $this->writeFile($path, $contents, 'JSON report');
+        $this->writeFile($path, $contents, $label);
     }
 
     private function writeFile(string $path, string $contents, string $label): void
@@ -1190,11 +1237,11 @@ Usage: kaly-tests [options]
   --filter=REGEX        Run cases whose id matches
   --without=TAG[,TAG]   Skip tests using any of these resource tags
   --requires=TAG[,TAG]  Run only tests using all of these tags
-  --plan                Print the execution plan without running
+  --plan                Print the plan without executing or acquiring resources
   --workers=N           Number of parallel worker processes (default: 1)
   --worker-timeout=SEC  Worker inactivity timeout in seconds (default: 600, 0 disables)
-  --json=FILE           Write a JSON report
-  --junit=FILE          Write a JUnit XML report
+  --json=FILE           Write a JSON report (a plan document with --plan)
+  --junit=FILE          Write a JUnit XML report (ignored with --plan)
   --allow-risky         Accept tests without assertions
   --bootstrap=FILE      Load a project bootstrap before discovery
   --help                Show this help
