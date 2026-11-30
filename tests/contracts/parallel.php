@@ -1545,6 +1545,87 @@ PHP);
     $changedSplitDoc = json_decode((string) file_get_contents($changedSplitJson), true, 512, JSON_THROW_ON_ERROR);
     checkSame(12, count($changedSplitDoc['tests']), '--changed --workers=4 ran all 12 Alpha cases and zero Beta cases.');
 
+    // 15e. Worker-side load failure caches the failure and emits case errors (no protocol violation / missing cases)
+    $loadFailDir = makeTempDir('load-fail-cache-');
+    $tempDirs[] = $loadFailDir;
+    $loadFailLog = $loadFailDir . '/broken-loads.log';
+    $brokenCases = [];
+
+    for ($i = 1; $i <= 12; $i++) {
+        $brokenCases[] = sprintf("    test('broken %02d', fn () => expect(true)->toBeTrue()),", $i);
+    }
+
+    putFile($loadFailDir, 'tests/broken_in_worker.test.php', sprintf(<<<'PHP'
+<?php
+declare(strict_types=1);
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+$argv = $_SERVER['argv'] ?? [];
+$inWorker = false;
+
+foreach ($argv as $arg) {
+    if (is_string($arg) && str_starts_with($arg, '--worker=')) {
+        $inWorker = true;
+        break;
+    }
+}
+
+if ($inWorker) {
+    file_put_contents(%s, getmypid() . "\n", FILE_APPEND | LOCK_EX);
+    throw new RuntimeException('worker load boom');
+}
+
+return [
+%s
+];
+PHP, var_export($loadFailLog, true), implode("\n", $brokenCases)));
+
+    putFile($loadFailDir, 'tests/healthy.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('healthy 01', fn () => expect(1)->toBe(1)),
+    test('healthy 02', fn () => expect(2)->toBe(2)),
+    test('healthy 03', fn () => expect(3)->toBe(3)),
+    test('healthy 04', fn () => expect(4)->toBe(4)),
+];
+PHP);
+
+    $loadFailJson = $loadFailDir . '/load-fail.json';
+    $loadFailRun = runCli($loadFailDir, ['--workers=2', '--json=' . $loadFailJson]);
+    checkSame(1, $loadFailRun['exit'], 'Worker-side file load failure exits 1.');
+    $loadFailDoc = json_decode((string) file_get_contents($loadFailJson), true, 512, JSON_THROW_ON_ERROR);
+    checkSame(16, count($loadFailDoc['tests']), 'All 16 cases (12 errored + 4 healthy) are accounted for in results.');
+    checkSame(12, $loadFailDoc['totals']['error'], 'All 12 cases from the failed file are recorded as errors.');
+    checkSame(4, $loadFailDoc['totals']['passed'], 'Healthy file cases still pass on the same workers.');
+    checkSame([], $loadFailDoc['missing'] ?? [], 'No cases are left missing after a cached worker load failure.');
+    checkSame([], $loadFailDoc['runtimeErrors'] ?? [], 'No spurious protocol-violation runtime error is emitted on load failure.');
+
+    foreach ($loadFailDoc['tests'] as $case) {
+        if (str_starts_with($case['id'], 'tests/broken_in_worker.test.php::')) {
+            checkSame('error', $case['status'], 'Failed file case ' . $case['id'] . ' has status error.');
+            check(
+                str_contains((string) ($case['message'] ?? ''), 'worker load boom'),
+                'Failed file case ' . $case['id'] . ' carries the load failure message.',
+            );
+        }
+    }
+
+    $brokenLoadPids = array_values(array_filter(
+        explode("\n", trim((string) file_get_contents($loadFailLog))),
+        static fn (string $line): bool => $line !== '',
+    ));
+    check(count($brokenLoadPids) >= 1, 'At least one worker attempted to load the failing file.');
+    checkSame(
+        count(array_unique($brokenLoadPids)),
+        count($brokenLoadPids),
+        'Failed file load is cached per worker: no worker required the failing file more than once.',
+    );
+
     echo 'OK: ' . ParallelCheckCounter::$count . " parallel checks passed.\n";
 } finally {
     $leaked = [];

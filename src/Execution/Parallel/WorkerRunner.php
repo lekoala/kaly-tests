@@ -7,6 +7,7 @@ namespace Kaly\Tests\Execution\Parallel;
 use InvalidArgumentException;
 use Kaly\Tests\Definition\Discovery;
 use Kaly\Tests\Execution\TestResult;
+use Kaly\Tests\Execution\TestStatus;
 use Kaly\Tests\Execution\WorkerSession;
 use Kaly\Tests\Planning\CasePlan;
 use Kaly\Tests\Planning\Planner;
@@ -209,19 +210,13 @@ final class WorkerRunner
 
         /** @var array<string, array{plan: TestPlan, case: CasePlan}> $byCaseId */
         $byCaseId = [];
-        $loadFailed = false;
+        $loadError = null;
 
         foreach ($files as $file) {
             $cached = $this->plansForFile($file, $root, $resources);
 
             if ($cached['status'] === 'failed') {
-                $loadFailed = true;
-                NdjsonChannel::append($eventsPath, [
-                    'v' => self::PROTOCOL_VERSION,
-                    'type' => 'runtime:error',
-                    'id' => $file,
-                    'message' => 'Worker failed to load test file "' . $file . '": ' . ($cached['error'] ?? 'Unknown error.'),
-                ]);
+                $loadError ??= 'Worker failed to load test file "' . $file . '": ' . ($cached['error'] ?? 'Unknown error.');
 
                 continue;
             }
@@ -231,38 +226,60 @@ final class WorkerRunner
             }
         }
 
-        $unitPlans = $loadFailed ? [] : $this->reconstructPlans($byCaseId, $expectedIds, $eventsPath);
         $executedCases = 0;
 
-        $session->runPlans(
-            $unitPlans,
-            static function (string $caseId) use ($eventsPath, $unitId): void {
-                NdjsonChannel::append($eventsPath, [
-                    'v' => self::PROTOCOL_VERSION,
-                    'type' => 'case:start',
-                    'unitId' => $unitId,
-                    'id' => $caseId,
-                ]);
-            },
-            static function (TestResult $result) use ($eventsPath, $unitId, &$executedCases): void {
+        if ($loadError !== null) {
+            foreach ($expectedIds as $expectedId) {
                 $executedCases++;
                 NdjsonChannel::append($eventsPath, [
                     'v' => self::PROTOCOL_VERSION,
                     'type' => 'case:result',
                     'unitId' => $unitId,
-                    'id' => $result->id,
-                    'status' => $result->status->value,
-                    'message' => $result->message,
-                    'location' => $result->location,
-                    'assertions' => $result->assertions,
-                    'durationMs' => $result->durationMs,
-                    'acquisitionMs' => $result->acquisitionMs,
-                    'testMs' => $result->testMs,
-                    'cleanupMs' => $result->cleanupMs,
-                    'resources' => $result->resources,
+                    'id' => $expectedId,
+                    'status' => TestStatus::Error->value,
+                    'message' => $loadError,
+                    'location' => null,
+                    'assertions' => 0,
+                    'durationMs' => 0.0,
+                    'acquisitionMs' => 0.0,
+                    'testMs' => 0.0,
+                    'cleanupMs' => 0.0,
+                    'resources' => [],
                 ]);
-            },
-        );
+            }
+        } else {
+            $unitPlans = $this->reconstructPlans($byCaseId, $expectedIds, $eventsPath);
+
+            $session->runPlans(
+                $unitPlans,
+                static function (string $caseId) use ($eventsPath, $unitId): void {
+                    NdjsonChannel::append($eventsPath, [
+                        'v' => self::PROTOCOL_VERSION,
+                        'type' => 'case:start',
+                        'unitId' => $unitId,
+                        'id' => $caseId,
+                    ]);
+                },
+                static function (TestResult $result) use ($eventsPath, $unitId, &$executedCases): void {
+                    $executedCases++;
+                    NdjsonChannel::append($eventsPath, [
+                        'v' => self::PROTOCOL_VERSION,
+                        'type' => 'case:result',
+                        'unitId' => $unitId,
+                        'id' => $result->id,
+                        'status' => $result->status->value,
+                        'message' => $result->message,
+                        'location' => $result->location,
+                        'assertions' => $result->assertions,
+                        'durationMs' => $result->durationMs,
+                        'acquisitionMs' => $result->acquisitionMs,
+                        'testMs' => $result->testMs,
+                        'cleanupMs' => $result->cleanupMs,
+                        'resources' => $result->resources,
+                    ]);
+                },
+            );
+        }
 
         $busyMs = (hrtime(true) - $startedAt) / 1_000_000;
 
