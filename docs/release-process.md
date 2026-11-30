@@ -102,7 +102,7 @@ publication. This repository contains no automatic release workflow.
 - [x] Distribution archive (82 files) inspected: `.temp`, `.git`, `vendor`,
       `tests`, `AGENTS.md` and `composer.lock` excluded; installed from the zip
       in a clean consumer, 2/2 cases, no nested `vendor`.
-- [ ] CI matrix for 0.2 after the release commit is pushed.
+- [x] CI matrix for 0.2 on the release commit `5fd48a8` (run `46418656023`).
 - [ ] Maintainer approval and tag `0.2.0`.
 - [ ] Publish and verify a clean install from the published distribution.
 
