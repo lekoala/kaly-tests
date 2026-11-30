@@ -66,10 +66,11 @@ use const SIGTERM;
 /**
  * Supervises N persistent worker processes over file-based NDJSON channels.
  *
- * Units (grouped by test file) are dispatched dynamically in FIFO order as
- * workers become ready. Results are buffered and re-emitted in deterministic
- * plan order. The supervisor owns expected-id accounting, crash synthesis,
- * inactivity watchdogs and engine temp-directory cleanup.
+ * Units (test definitions, keeping each definition's dataset together) are
+ * dispatched dynamically in FIFO order as workers become ready. Results are
+ * buffered and re-emitted in deterministic plan order. The supervisor owns
+ * expected-id accounting, crash synthesis, inactivity watchdogs and engine
+ * temp-directory cleanup.
  *
  * @internal
  */
@@ -78,6 +79,8 @@ final class WorkerPool
     public const int DEFAULT_WORKER_TIMEOUT = 600;
 
     private const int POLL_INTERVAL_US = 2_000;
+
+    private const int MAX_UNIT_CASES = 4;
 
     /** @var (callable(int, string): list<string>)|null */
     private readonly mixed $commandFactory;
@@ -829,30 +832,55 @@ final class WorkerPool
     }
 
     /**
-     * Groups plans by test file while preserving exact plan order.
+     * Groups consecutive test definitions from the same file into dispatch
+     * units up to MAX_UNIT_CASES while never splitting a definition (or its
+     * dataset) and preserving exact plan order.
      *
      * @param list<TestPlan> $plans
      * @return list<array{unitId: int, files: list<string>, expectedIds: list<string>}>
      */
     private function buildUnits(array $plans): array
     {
-        /** @var array<string, list<string>> $byFile */
-        $byFile = [];
+        $units = [];
+        $unitId = 1;
+        $currentFile = null;
+        /** @var list<string> $currentIds */
+        $currentIds = [];
 
         foreach ($plans as $plan) {
+            $planIds = [];
+
             foreach ($plan->cases as $case) {
-                $byFile[$plan->file][] = $case->id;
+                $planIds[] = $case->id;
+            }
+
+            if ($planIds === []) {
+                continue;
+            }
+
+            $exceedsBatch = $currentIds !== [] && (count($currentIds) + count($planIds)) > self::MAX_UNIT_CASES;
+
+            if ($currentFile !== null && ($currentFile !== $plan->file || $exceedsBatch)) {
+                $units[] = [
+                    'unitId' => $unitId++,
+                    'files' => [$currentFile],
+                    'expectedIds' => $currentIds,
+                ];
+                $currentIds = [];
+            }
+
+            $currentFile = $plan->file;
+
+            foreach ($planIds as $id) {
+                $currentIds[] = $id;
             }
         }
 
-        $units = [];
-        $unitId = 1;
-
-        foreach ($byFile as $file => $ids) {
+        if ($currentFile !== null && $currentIds !== []) {
             $units[] = [
-                'unitId' => $unitId++,
-                'files' => [$file],
-                'expectedIds' => $ids,
+                'unitId' => $unitId,
+                'files' => [$currentFile],
+                'expectedIds' => $currentIds,
             ];
         }
 
