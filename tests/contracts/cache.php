@@ -423,6 +423,20 @@ $largeDataset = runJson($root, ['--bootstrap=bootstrap.php', '--cache'], ['-d', 
 checkSame(0, $largeDataset['exit'], 'A large scalar array dataset fits in memory while fingerprinting.');
 checkSame(1, $largeDataset['json']['cache']['writes'] ?? null, 'A large scalar array dataset can be cached.');
 
+// A large string before a non-scalar value is streamed without being copied.
+$root = makeProject(<<<'PHP'
+$payload = str_repeat('x', 64 * 1024 * 1024);
+
+return [
+    \Kaly\Tests\test('large string before object', function (array $value): void {
+        \Kaly\Tests\expect(strlen($value['payload']))->toBe(64 * 1024 * 1024);
+    })->with([['payload' => $payload, 'invalid' => (object) ['bad' => true]]])->cacheable(\CacheFixture\Subject::class),
+];
+PHP);
+$largeString = runJson($root, ['--bootstrap=bootstrap.php', '--cache'], ['-d', 'memory_limit=128M']);
+checkSame(0, $largeString['exit'], 'A large string before an object does not abort the run.');
+checkSame(1, $largeString['json']['cache']['ineligible'] ?? null, 'The object still makes the dataset ineligible.');
+
 // Non-scalar datasets, injected resources, runtime contexts and unresolved declarations stay uncacheable.
 $root = makeProject(<<<'PHP'
 return [

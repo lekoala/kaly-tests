@@ -196,7 +196,9 @@ final class CacheFingerprinter
         }
 
         if (is_string($value)) {
-            hash_update($context, 's:' . strlen($value) . ':' . $value . ';');
+            hash_update($context, 's:' . strlen($value) . ':');
+            hash_update($context, $value);
+            hash_update($context, ';');
 
             return true;
         }
@@ -211,7 +213,9 @@ final class CacheFingerprinter
             if (is_int($key)) {
                 hash_update($context, 'k:i:' . $key . ';');
             } else {
-                hash_update($context, 'k:s:' . strlen($key) . ':' . $key . ';');
+                hash_update($context, 'k:s:' . strlen($key) . ':');
+                hash_update($context, $key);
+                hash_update($context, ';');
             }
 
             if (!$this->hashValue($item, $context, $depth + 1)) {
