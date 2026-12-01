@@ -354,6 +354,28 @@ checkSame(1, is_file($root . '/loads.txt') ? strlen((string) file_get_contents($
 runCli($root, ['--bootstrap=bootstrap.php', '--cache']);
 checkSame(1, strlen((string) file_get_contents($root . '/loads.txt')), 'Cache lookup and reuse never include the class file.');
 
+// A class preloaded from a different file than Composer resolves is not cacheable.
+$root = makeProject(<<<'PHP'
+return [
+    \Kaly\Tests\test('preloaded dependency conflict', function (): void {
+        \Kaly\Tests\expect(\CacheFixture\Subject::value())->toBe(42);
+    })->cacheable(\CacheFixture\Subject::class),
+];
+PHP);
+putFile($root, 'src/Preloaded.php', subjectCode(42, 'preloaded'));
+putFile($root, 'bootstrap.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+$loader = new \Composer\Autoload\ClassLoader();
+$loader->addPsr4('CacheFixture\\', __DIR__ . '/src/');
+$loader->register(true);
+require __DIR__ . '/src/Preloaded.php';
+PHP);
+$preloaded = runJson($root, ['--bootstrap=bootstrap.php', '--cache']);
+checkSame(0, $preloaded['exit'], 'A preloaded dependency conflict still executes.');
+checkSame(1, $preloaded['json']['cache']['ineligible'] ?? null, 'A dependency loaded from another file is ineligible.');
+checkSame(0, count(cacheFiles($root)), 'No entry is written for a conflicting preloaded dependency.');
+
 // Dataset scalar/array identity preserves types and order.
 $root = makeProject(<<<'PHP'
 return [

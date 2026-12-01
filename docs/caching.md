@@ -36,6 +36,7 @@ when all of these hold:
 - the dataset contains only scalars and arrays, recursively;
 - every declared dependency resolves through a registered Composer
   `ClassLoader::findFile()` without autoloading or executing the class file;
+  when the symbol is already loaded, its actual file must be the same file;
 - the test is not declaratively skipped.
 
 Only a `passed` result is written. Failures, errors, skips and risky cases are
