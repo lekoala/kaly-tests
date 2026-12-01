@@ -47,6 +47,7 @@ final class CacheFingerprinter
         private readonly string $root,
         private readonly ?string $bootstrapPath,
         private readonly ?string $resourcesPath,
+        private readonly string $executionMode,
     ) {
         $this->hasher = new FileHasher();
         $this->locator = new ComposerClassFileLocator();
@@ -145,6 +146,7 @@ final class CacheFingerprinter
             'schema' => SuccessCacheStore::SCHEMA_VERSION,
             'common' => $definition->commonHash,
             'case' => $case->id,
+            'executionMode' => $this->executionMode,
             'dataset' => serialize($dataset),
         ]));
 

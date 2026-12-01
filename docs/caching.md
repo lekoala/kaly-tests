@@ -53,6 +53,8 @@ A case key combines:
 
 - the cache schema version;
 - the case id and normalized dataset values;
+- the execution mode (sequential or parallel), so supervisor fingerprints never
+  reuse a result across process-isolation boundaries;
 - the test file path and content;
 - every declared dependency file path and content;
 - the bootstrap path and content, when one is loaded;

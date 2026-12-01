@@ -379,7 +379,12 @@ final class Application
         if ($options['cache']) {
             $reuseDisabled = $history?->marker() !== null;
             $cacheStats = new CacheStats($options['refreshCache'], $reuseDisabled);
-            $fingerprinter = new CacheFingerprinter($this->root, $bootstrapPath, $resourcesPath);
+            $fingerprinter = new CacheFingerprinter(
+                $this->root,
+                $bootstrapPath,
+                $resourcesPath,
+                $options['workers'] > 1 ? 'parallel' : 'sequential',
+            );
             $successCache = new SuccessCache(
                 new SuccessCacheStore($this->absolute('.kaly-tests/success-cache')),
                 $fingerprinter,

@@ -569,11 +569,18 @@ return [
     })->cacheable(\CacheFixture\Subject::class),
 ];
 PHP);
+$sequentialFirst = runJson($root, ['--bootstrap=bootstrap.php', '--cache']);
+checkSame(0, $sequentialFirst['exit'], 'Sequential first run passes.');
+checkSame(1, $sequentialFirst['json']['cache']['writes'] ?? null, 'Sequential first run writes an entry.');
 $parallelFirst = runJson($root, ['--bootstrap=bootstrap.php', '--cache', '--workers=2']);
 checkSame(0, $parallelFirst['exit'], 'Parallel first run passes.');
+checkSame(0, $parallelFirst['json']['cache']['hits'] ?? null, 'Parallel execution does not reuse a sequential entry.');
+checkSame(1, $parallelFirst['json']['cache']['misses'] ?? null, 'Parallel execution uses an isolated cache key.');
 $parallelSecond = runJson($root, ['--bootstrap=bootstrap.php', '--cache', '--workers=2']);
 checkSame(0, $parallelSecond['exit'], 'Parallel cache-hit run passes.');
 checkSame(1, $parallelSecond['json']['cache']['hits'] ?? null, 'Parallel run reuses through the supervisor.');
 checkSame([], $parallelSecond['json']['runtimeErrors'] ?? null, 'Parallel cache reuse produces no protocol error.');
+$sequentialAgain = runJson($root, ['--bootstrap=bootstrap.php', '--cache']);
+checkSame(1, $sequentialAgain['json']['cache']['hits'] ?? null, 'Sequential execution keeps its own isolated entry.');
 
 echo 'Cache contract harness completed (' . CacheHarnessState::$checks . " checks).\n";
