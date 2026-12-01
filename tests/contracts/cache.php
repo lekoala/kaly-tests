@@ -112,10 +112,10 @@ function putFile(string $root, string $relative, string $contents): void
 }
 
 /** @param list<string> $args @return array{exit: int, stdout: string, stderr: string} */
-function runCli(string $cwd, array $args): array
+function runCli(string $cwd, array $args, array $phpArgs = []): array
 {
     $bin = dirname(__DIR__, 2) . '/bin/kaly-tests';
-    $command = array_merge([PHP_BINARY, $bin], $args);
+    $command = array_merge([PHP_BINARY], $phpArgs, [$bin], $args);
     $stdoutFile = tempnam(sys_get_temp_dir(), 'kaly-cache-out-');
     $stderrFile = tempnam(sys_get_temp_dir(), 'kaly-cache-err-');
 
@@ -148,7 +148,7 @@ function runCli(string $cwd, array $args): array
 }
 
 /** @param list<string> $args @return array{exit: int, stdout: string, stderr: string, json: array<array-key, mixed>} */
-function runJson(string $cwd, array $args): array
+function runJson(string $cwd, array $args, array $phpArgs = []): array
 {
     $report = $cwd . '/run-report.json';
 
@@ -156,7 +156,7 @@ function runJson(string $cwd, array $args): array
         unlink($report);
     }
 
-    $result = runCli($cwd, array_merge($args, ['--json=run-report.json']));
+    $result = runCli($cwd, array_merge($args, ['--json=run-report.json']), $phpArgs);
     $contents = is_file($report) ? file_get_contents($report) : false;
     $decoded = $contents === false ? [] : json_decode($contents, true);
     check(is_array($decoded), 'JSON report must decode for: ' . implode(' ', $args) . "\n" . $result['stdout'] . $result['stderr']);
@@ -374,6 +374,18 @@ checkSame(0, $mixed['exit'], 'A mixed cache run passes.');
 checkSame(3, $mixed['json']['cache']['hits'] ?? null, 'The remaining dataset entries still hit.');
 checkSame(1, $mixed['json']['cache']['misses'] ?? null, 'One missing dataset entry leaves one executed case.');
 checkSame(3, count(array_filter($mixed['json']['tests'], static fn (array $case): bool => $case['cacheStatus'] === 'hit')), 'Mixed results keep cache provenance per case.');
+
+// Float dataset identity is exact even when serialize_precision rounds values.
+$root = makeProject(<<<'PHP'
+return [
+    \Kaly\Tests\test('float identity', function (float $value): void {
+        \Kaly\Tests\expect($value)->toBeGreaterThan(0.0);
+    })->with([1.11], [1.12])->cacheable(\CacheFixture\Subject::class),
+];
+PHP);
+$floats = runJson($root, ['--bootstrap=bootstrap.php', '--cache'], ['-d', 'serialize_precision=1']);
+checkSame(2, $floats['json']['cache']['writes'] ?? null, 'Rounded-but-distinct floats produce distinct entries.');
+checkSame(2, count(cacheFiles($root)), 'Rounded float datasets do not share a cache file.');
 
 // Non-scalar datasets, injected resources, runtime contexts and unresolved declarations stay uncacheable.
 $root = makeProject(<<<'PHP'

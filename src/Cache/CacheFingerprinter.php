@@ -7,12 +7,19 @@ namespace Kaly\Tests\Cache;
 use Kaly\Tests\Planning\CasePlan;
 use Kaly\Tests\Planning\TestPlan;
 
+use function array_keys;
 use function array_unique;
+use function bin2hex;
 use function hash;
 use function is_array;
 use function is_scalar;
+use function is_string;
+use function is_bool;
 use function is_file;
+use function is_float;
+use function is_int;
 use function ltrim;
+use function pack;
 use function preg_match;
 use function realpath;
 use function rtrim;
@@ -131,7 +138,7 @@ final class CacheFingerprinter
                 return ['fingerprint' => null, 'error' => 'dataset contains a non-scalar value'];
             }
 
-            $dataset[] = $argument->value;
+            $dataset[] = $this->normalizeValue($argument->value);
         }
 
         $key = hash('sha256', serialize([
@@ -170,6 +177,50 @@ final class CacheFingerprinter
         }
 
         return true;
+    }
+
+
+    private function normalizeValue(mixed $value, int $depth = 0): array
+    {
+        if ($depth > 32) {
+            return ['type' => 'invalid'];
+        }
+
+        if ($value === null) {
+            return ['type' => 'null'];
+        }
+
+        if (is_bool($value)) {
+            return ['type' => 'bool', 'value' => $value];
+        }
+
+        if (is_int($value)) {
+            return ['type' => 'int', 'value' => $value];
+        }
+
+        if (is_float($value)) {
+            // Keep the exact IEEE-754 bits independent of serialize_precision.
+            return ['type' => 'float', 'value' => bin2hex(pack('e', $value))];
+        }
+
+        if (is_string($value)) {
+            return ['type' => 'string', 'value' => $value];
+        }
+
+        $entries = [];
+
+        if (is_array($value)) {
+            foreach ($value as $key => $item) {
+                $entries[] = [
+                    'key' => is_int($key)
+                        ? ['type' => 'int', 'value' => $key]
+                        : ['type' => 'string', 'value' => $key],
+                    'value' => $this->normalizeValue($item, $depth + 1),
+                ];
+            }
+        }
+
+        return ['type' => 'array', 'value' => $entries];
     }
 
     private function absolute(string $path): string
