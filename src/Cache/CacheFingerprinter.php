@@ -4,15 +4,19 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Cache;
 
+use HashContext;
 use Kaly\Tests\Planning\CasePlan;
 use Kaly\Tests\Planning\TestPlan;
 
 use function array_keys;
 use function array_unique;
 use function bin2hex;
+use function count;
 use function hash;
+use function hash_final;
+use function hash_init;
+use function hash_update;
 use function is_array;
-use function is_scalar;
 use function is_string;
 use function is_bool;
 use function is_file;
@@ -27,6 +31,7 @@ use function serialize;
 use function sprintf;
 use function str_replace;
 use function str_starts_with;
+use function strlen;
 use function usort;
 
 /**
@@ -128,26 +133,27 @@ final class CacheFingerprinter
             return ['fingerprint' => null, 'error' => 'injected resources'];
         }
 
-        $dataset = [];
+        $datasetHash = hash_init('sha256');
+        hash_update($datasetHash, 'arguments:' . count($case->arguments) . ':[');
 
         foreach ($case->arguments as $argument) {
             if ($argument->isResource) {
                 return ['fingerprint' => null, 'error' => 'injected resources'];
             }
 
-            if (!$this->isCacheableValue($argument->value)) {
+            if (!$this->hashValue($argument->value, $datasetHash)) {
                 return ['fingerprint' => null, 'error' => 'dataset contains a non-scalar value'];
             }
-
-            $dataset[] = $this->normalizeValue($argument->value);
         }
+
+        hash_update($datasetHash, ']');
 
         $key = hash('sha256', serialize([
             'schema' => SuccessCacheStore::SCHEMA_VERSION,
             'common' => $definition->commonHash,
             'case' => $case->id,
             'executionMode' => $this->executionMode,
-            'dataset' => serialize($dataset),
+            'dataset' => hash_final($datasetHash),
         ]));
 
         return ['fingerprint' => new CaseFingerprint($key, $definition), 'error' => null];
@@ -158,13 +164,40 @@ final class CacheFingerprinter
         return $this->hasher;
     }
 
-    private function isCacheableValue(mixed $value, int $depth = 0): bool
+    private function hashValue(mixed $value, HashContext $context, int $depth = 0): bool
     {
         if ($depth > 32) {
             return false;
         }
 
-        if ($value === null || is_scalar($value)) {
+        if ($value === null) {
+            hash_update($context, 'n;');
+
+            return true;
+        }
+
+        if (is_bool($value)) {
+            hash_update($context, 'b:' . ($value ? '1' : '0') . ';');
+
+            return true;
+        }
+
+        if (is_int($value)) {
+            hash_update($context, 'i:' . $value . ';');
+
+            return true;
+        }
+
+        if (is_float($value)) {
+            // Keep the exact IEEE-754 bits independent of serialize_precision.
+            hash_update($context, 'f:' . bin2hex(pack('e', $value)) . ';');
+
+            return true;
+        }
+
+        if (is_string($value)) {
+            hash_update($context, 's:' . strlen($value) . ':' . $value . ';');
+
             return true;
         }
 
@@ -172,57 +205,23 @@ final class CacheFingerprinter
             return false;
         }
 
-        foreach ($value as $item) {
-            if (!$this->isCacheableValue($item, $depth + 1)) {
+        hash_update($context, 'a:' . count($value) . ':[');
+
+        foreach ($value as $key => $item) {
+            if (is_int($key)) {
+                hash_update($context, 'k:i:' . $key . ';');
+            } else {
+                hash_update($context, 'k:s:' . strlen($key) . ':' . $key . ';');
+            }
+
+            if (!$this->hashValue($item, $context, $depth + 1)) {
                 return false;
             }
         }
 
+        hash_update($context, ']');
+
         return true;
-    }
-
-
-    private function normalizeValue(mixed $value, int $depth = 0): array
-    {
-        if ($depth > 32) {
-            return ['type' => 'invalid'];
-        }
-
-        if ($value === null) {
-            return ['type' => 'null'];
-        }
-
-        if (is_bool($value)) {
-            return ['type' => 'bool', 'value' => $value];
-        }
-
-        if (is_int($value)) {
-            return ['type' => 'int', 'value' => $value];
-        }
-
-        if (is_float($value)) {
-            // Keep the exact IEEE-754 bits independent of serialize_precision.
-            return ['type' => 'float', 'value' => bin2hex(pack('e', $value))];
-        }
-
-        if (is_string($value)) {
-            return ['type' => 'string', 'value' => $value];
-        }
-
-        $entries = [];
-
-        if (is_array($value)) {
-            foreach ($value as $key => $item) {
-                $entries[] = [
-                    'key' => is_int($key)
-                        ? ['type' => 'int', 'value' => $key]
-                        : ['type' => 'string', 'value' => $key],
-                    'value' => $this->normalizeValue($item, $depth + 1),
-                ];
-            }
-        }
-
-        return ['type' => 'array', 'value' => $entries];
     }
 
     private function absolute(string $path): string

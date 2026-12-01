@@ -409,6 +409,20 @@ $floats = runJson($root, ['--bootstrap=bootstrap.php', '--cache'], ['-d', 'seria
 checkSame(2, $floats['json']['cache']['writes'] ?? null, 'Rounded-but-distinct floats produce distinct entries.');
 checkSame(2, count(cacheFiles($root)), 'Rounded float datasets do not share a cache file.');
 
+// Large array datasets are hashed as a stream rather than materializing another tree.
+$root = makeProject(<<<'PHP'
+$values = range(1, 150000);
+
+return [
+    \Kaly\Tests\test('large array identity', function (array $values): void {
+        \Kaly\Tests\expect(count($values))->toBe(150000);
+    })->with([$values])->cacheable(\CacheFixture\Subject::class),
+];
+PHP);
+$largeDataset = runJson($root, ['--bootstrap=bootstrap.php', '--cache'], ['-d', 'memory_limit=128M']);
+checkSame(0, $largeDataset['exit'], 'A large scalar array dataset fits in memory while fingerprinting.');
+checkSame(1, $largeDataset['json']['cache']['writes'] ?? null, 'A large scalar array dataset can be cached.');
+
 // Non-scalar datasets, injected resources, runtime contexts and unresolved declarations stay uncacheable.
 $root = makeProject(<<<'PHP'
 return [

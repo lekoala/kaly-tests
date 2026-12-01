@@ -40,8 +40,9 @@ when all of these hold:
 - the test is not declaratively skipped.
 
 Only a `passed` result is written. Failures, errors, skips and risky cases are
-never cached. Dataset values are serialized after validation, preserving types
-and array order. Objects, closures, resources and recursive structures make the
+never cached. Dataset values are encoded into an incremental canonical hash
+after validation, preserving types and array order without materializing a
+second dataset tree. Objects, closures, resources and recursive structures make the
 case ineligible.
 
 Empty `cacheable()` means the author declares no external class dependency;
