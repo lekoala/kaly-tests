@@ -102,7 +102,9 @@ trust state, not a remote or shared artifact. There is no eviction policy in
 the spike; remove `.kaly-tests/success-cache/` to reset it completely.
 
 Previous failures are always re-executed, even if reverting the code makes an
-old successful fingerprint available again. An incomplete failure-history
+old successful fingerprint available again. A cache hit does not clear an
+existing failure either: reuse is not fresh execution evidence, so only a real
+passing execution can remove that failure. An incomplete failure-history
 marker disables reuse for the whole run; fresh executions may still renew
 entries, and only a later clean unrestricted run can clear the marker.
 

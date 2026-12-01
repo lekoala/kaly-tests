@@ -436,6 +436,12 @@ final class Application
             $statuses = [];
 
             foreach ($result->results as $case) {
+                // A cache hit is not fresh execution evidence. It must not erase
+                // a failure recorded by another run while this one was active.
+                if ($case->cacheHit) {
+                    continue;
+                }
+
                 $statuses[$case->id] = $case->status;
             }
 
