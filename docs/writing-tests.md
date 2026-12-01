@@ -168,6 +168,23 @@ literal substring, so `--filter=Price` selects every case whose id contains
 `Price`. `--without=TAG` excludes plans that use any listed resource tag;
 `--requires=TAG` keeps only plans that use all listed tags.
 
+## Explicitly cacheable cases (experimental)
+
+A deterministic scenario may declare that its success can be reused:
+
+```php
+test('adds one day across a month boundary', function (): void {
+    expect(CivilDate::parse('2026-01-31')->addDays(1)->toString())->toBe('2026-02-01');
+})->cacheable(CivilDate::class);
+```
+
+This is an author contract, not a proof by the engine. Declare every
+application class whose behavior participates in the result. The spike is
+disabled by default, applies per dataset case, excludes injected resources and
+runtime contexts, and only accepts scalar/array datasets. Read
+[Explicit success cache](caching.md) before relying on it: helper files,
+transitive dependencies and side effects are not discovered.
+
 ## Behavior and boundaries
 
 Use real application services where practical. Prefer a null implementation for

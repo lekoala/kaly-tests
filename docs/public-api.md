@@ -20,7 +20,7 @@ function skip(string $reason): never;
 
 | Contract | Namespace | Signature |
 | --- | --- | --- |
-| `TestDefinition` | `Kaly\Tests\Definition` | `with(array ...$rows): self`, `withNamed(string $name, array $arguments = []): self`, `withDataset(iterable $cases): self`, `skip(string $reason): self` |
+| `TestDefinition` | `Kaly\Tests\Definition` | `with(array ...$rows): self`, `withNamed(string $name, array $arguments = []): self`, `withDataset(iterable $cases): self`, `skip(string $reason): self`, `cacheable(string ...$classes): self` |
 | `Expectation` | `Kaly\Tests\Assertion` | `toBe`, `notToBe`, `toEqual`, `notToEqual`, `toBeTrue`, `toBeFalse`, `toBeNull`, `notToBeNull`, `toBeInstanceOf(string $class)`, `toBeEmpty()`, `notToBeEmpty()`, `toHaveCount(int $expected)`, `toContain(mixed $needle)`, `notToContain(mixed $needle)`, `toHaveKey(int\|string $key)`, `notToHaveKey(int\|string $key)`, `toMatch(string $pattern)`, `toStartWith(string $prefix)`, `toEndWith(string $suffix)`, `toBeGreaterThan`, `toBeGreaterThanOrEqual`, `toBeLessThan`, `toBeLessThanOrEqual` (`int\|float`), `toBeString`, `toBeInt`, `toBeFloat`, `toBeArray`, `toBeBool`, `toBeFile`, `toBeDirectory`, `toThrow(string $expectedClass, ?string $messageContains = null)` |
 | `ResourceDefinitions` | `Kaly\Tests\Resource` | `create(): self`, `factory(string $id, Closure $factory, ?Closure $release = null, Scope $scope = Scope::Test): self`, `tag(string $id, string ...$tags): self` |
 | `Scope` | `Kaly\Tests\Resource` | Enum cases `Test` (`test`) and `Worker` (`worker`) |
@@ -76,6 +76,8 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--changed[=REF]` | off | Select from working-tree changes, optionally since a Git reference |
 | `--failed-history=FILE` | per resolved resources file: `.kaly-tests/failed.json` for `tests/resources.php`, `.kaly-tests/compositions/<path>.json` otherwise | Failure history store |
 | `--no-failed-history` | off | Do not read or write failure history |
+| `--cache` | off | Reuse explicitly declared successful cases (experimental spike) |
+| `--refresh-cache` | off | Execute cacheable cases and renew their success entries |
 | `--filter=REGEX` | none | Keep cases whose id matches; a bare value is a literal substring |
 | `--without=TAG[,TAG]` | none | Skip plans using any listed resource tag; repeatable, values accumulate |
 | `--requires=TAG[,TAG]` | none | Keep only plans using all listed tags; repeatable, values accumulate |
@@ -119,7 +121,7 @@ exits with `2`. A changed bootstrap inside the workspace invalidates
 `runId` (the current invocation), `composition`,
 `workerCount`, `totals`, `phases`, `planningErrors`, `runtimeErrors`, `missing`,
 `emptyReason`, `scope`, `workerResources`, `workers`, `resourceStats`,
-`selection` (or `null` without `--changed`) and `tests`.
+`selection` (or `null` without `--changed`), `cache` (or `null` when caching is disabled) and `tests`.
 `totals.expected` counts the planned cases and `missing` lists the planned ids
 that produced no terminal result; the text report prints a `MISSING` line for
 each one and the run exits with `1`.
@@ -128,10 +130,11 @@ each one and the run exits with `1`.
 `busyMs`, `idleMs`, `status`, `exitCode`). `resourceStats` aggregates per
 resource (`scope`, `acquisitions`, `acquisitionMs`, `cleanupMs`). Each test
 exposes `id`, `status`, `message`, `location`, `assertions`, `durationMs`,
-`acquisitionMs`, `testMs`, `cleanupMs`, `resources` and `workerId`.
+`acquisitionMs`, `testMs`, `cleanupMs`, `resources`, `workerId`, `cacheStatus`
+(`hit` or `executed`), `cachedAssertions` and `cacheAvoidedMs`.
 
 `--junit=FILE` writes JUnit XML generated from the consolidated supervisor
-result. `<testsuites>` is named after the composition and `<testsuite>` elements
+result; a cache-reused passed case carries `<system-out>cache hit</system-out>`. `<testsuites>` is named after the composition and `<testsuite>` elements
 are grouped by logical test file (never by worker process), so CI test
 identities remain stable across sequential and parallel runs.
 
@@ -234,6 +237,15 @@ run would silently lose the failures it should reselect. The comparison is
 lexical: relative aliases such as `./failed.json` are detected, symlinks are
 not.
 
+## Experimental success cache
+
+`TestDefinition::cacheable(string ...$classes)` declares that a successful case
+may be reused while its explicit fingerprint is unchanged. The contract is the
+author's: the engine does not prove purity and does not discover transitive
+dependencies. Cache reuse is disabled by default and requires `--cache` or
+`--refresh-cache`. See [Explicit success cache](caching.md) for eligibility,
+fingerprint inputs, failure-history interaction and reporting semantics.
+
 ## Compatibility
 
 - Minimum PHP: 8.3.
@@ -257,8 +269,9 @@ not.
   resource cleanup (such as external database schemas). Use `RunContext::$id`
   and `WorkerContext::$id` to namespace external state so concurrent runs do not
   collide.
-- Success caching, coverage, native mocking, PHPUnit compatibility, sharding and
-  a plugin system are not part of 0.2.
+- Coverage, native mocking, PHPUnit compatibility, sharding and a plugin system
+  are not part of 0.2. The explicit opt-in success cache in [Caching](caching.md)
+  is an experimental spike, not a release commitment.
 - Internals are not public contracts: discovery, planner, container, runner,
   worker pool/protocol, selectors, Git changes, failure history, reporters,
   `Assertions`, `Export` and the CLI application are all `@internal`.

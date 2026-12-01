@@ -23,6 +23,7 @@ final class JsonReporter
         ?Selection $selection = null,
         ?array $scope = null,
         ?string $emptyReason = null,
+        ?array $cache = null,
     ): array {
         $totals = $result->counts();
         $totals['assertions'] = $result->assertions();
@@ -46,6 +47,7 @@ final class JsonReporter
             'workerResources' => $result->workerResources,
             'workers' => $result->workers,
             'resourceStats' => $result->resourceStats,
+            'cache' => $cache,
             'selection' => SelectionDocument::from($selection),
             'tests' => array_map(static fn ($case): array => [
                 'id' => $case->id,
@@ -59,6 +61,9 @@ final class JsonReporter
                 'cleanupMs' => $case->cleanupMs,
                 'resources' => $case->resources,
                 'workerId' => $case->workerId,
+                'cacheStatus' => $case->cacheHit ? 'hit' : 'executed',
+                'cachedAssertions' => $case->cacheHit ? $case->cachedAssertions : null,
+                'cacheAvoidedMs' => $case->cacheHit ? $case->cacheAvoidedMs : null,
             ], $result->results),
         ];
     }

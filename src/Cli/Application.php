@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace Kaly\Tests\Cli;
 
 use InvalidArgumentException;
+use Kaly\Tests\Cache\CacheFingerprinter;
+use Kaly\Tests\Cache\CacheStats;
+use Kaly\Tests\Cache\SuccessCache;
+use Kaly\Tests\Cache\SuccessCacheStore;
 use Kaly\Tests\Definition\Discovery;
 use Kaly\Tests\Execution\Parallel\WorkerPool;
 use Kaly\Tests\Execution\Parallel\WorkerRunner;
@@ -98,6 +102,8 @@ use const STDOUT;
  *   workerTimeout: int,
  *   workerDir: ?string,
  *   allowRisky: bool,
+ *   cache: bool,
+ *   refreshCache: bool,
  *   help: bool
  * }
  *
@@ -365,6 +371,24 @@ final class Application
             }
         }
 
+        $executionPlans = $plans;
+        $cacheStats = null;
+        $successCache = null;
+        $cacheApplication = null;
+
+        if ($options['cache']) {
+            $reuseDisabled = $history?->marker() !== null;
+            $cacheStats = new CacheStats($options['refreshCache'], $reuseDisabled);
+            $fingerprinter = new CacheFingerprinter($this->root, $bootstrapPath, $resourcesPath);
+            $successCache = new SuccessCache(
+                new SuccessCacheStore($this->absolute('.kaly-tests/success-cache')),
+                $fingerprinter,
+                $cacheStats,
+            );
+            $cacheApplication = $successCache->apply($plans, $history?->testIds() ?? []);
+            $executionPlans = $cacheApplication->plans;
+        }
+
         $executionStartedAt = hrtime(true);
 
         if ($options['workers'] > 1) {
@@ -377,17 +401,27 @@ final class Application
                 $runContext,
                 $options['workerTimeout'],
             );
-            $raw = $pool->run($plans, $planning->errors);
+            $raw = $pool->run($executionPlans, $planning->errors);
         } else {
             $pid = getmypid();
             $workerContext = new WorkerContext($runContext, 1, $pid === false ? 0 : $pid);
-            $raw = (new Runner($resources, $workerContext))->run($plans);
+            $raw = (new Runner($resources, $workerContext))->run($executionPlans);
         }
 
         $executionMs = (hrtime(true) - $executionStartedAt) / 1_000_000;
+        $executedResults = $raw->results;
+
+        if ($successCache !== null && $cacheApplication !== null) {
+            $successCache->storeSuccessfulResults($executedResults, $cacheApplication->executedFingerprints);
+            $executedResults = $successCache->mergeResults(
+                $cacheApplication->cachedResults,
+                $executedResults,
+                $expectedIds,
+            );
+        }
 
         $result = new RunResult(
-            $raw->results,
+            $executedResults,
             $planning->errors,
             $raw->durationMs,
             $raw->workerResources,
@@ -401,7 +435,7 @@ final class Application
         if ($history !== null) {
             $statuses = [];
 
-            foreach ($raw->results as $case) {
+            foreach ($result->results as $case) {
                 $statuses[$case->id] = $case->status;
             }
 
@@ -458,8 +492,15 @@ final class Application
         fwrite(STDOUT, $reporter->report($result, $options['allowRisky']));
         fwrite(STDOUT, $reporter->phasesLine($phases) . "\n");
 
+        if ($cacheStats !== null) {
+            fwrite(STDOUT, $cacheStats->line() . "\n");
+        }
+
         if ($options['json'] !== null) {
-            $this->writeJson($options['json'], (new JsonReporter())->document($result, $phases, $selection, $scope));
+            $this->writeJson(
+                $options['json'],
+                (new JsonReporter())->document($result, $phases, $selection, $scope, null, $cacheStats?->document()),
+            );
         }
 
         if ($options['junit'] !== null) {
@@ -497,6 +538,8 @@ final class Application
      *   workerTimeout: int,
      *   workerDir: ?string,
      *   allowRisky: bool,
+     *   cache: bool,
+     *   refreshCache: bool,
      *   help: bool
      * }
      */
@@ -524,6 +567,8 @@ final class Application
             'workerTimeout' => WorkerPool::DEFAULT_WORKER_TIMEOUT,
             'workerDir' => null,
             'allowRisky' => false,
+            'cache' => false,
+            'refreshCache' => false,
             'help' => false,
         ];
 
@@ -552,6 +597,17 @@ final class Application
 
             if ($argument === '--no-failed-history') {
                 $options['noFailedHistory'] = true;
+                continue;
+            }
+
+            if ($argument === '--cache') {
+                $options['cache'] = true;
+                continue;
+            }
+
+            if ($argument === '--refresh-cache') {
+                $options['cache'] = true;
+                $options['refreshCache'] = true;
                 continue;
             }
 
@@ -1322,6 +1378,8 @@ Usage: kaly-tests [options]
   --changed[=REF]       Run tests affected by workspace changes (or changes since REF)
   --failed-history=FILE Failure history (default: .kaly-tests/failed.json)
   --no-failed-history   Do not read or write the failure history
+  --cache               Reuse explicit successful cache entries
+  --refresh-cache       Execute cacheable cases and renew their cache entries
   --filter=REGEX        Run cases whose id matches
   --without=TAG[,TAG]   Skip tests using any of these resource tags
   --requires=TAG[,TAG]  Run only tests using all of these tags

@@ -33,7 +33,8 @@ final class TextReporter
         }
 
         foreach ($result->results as $case) {
-            $lines[] = sprintf('%-7s %s', strtoupper($case->status->value), $case->id);
+            $label = $case->cacheHit ? 'CACHED' : strtoupper($case->status->value);
+            $lines[] = sprintf('%-7s %s', $label, $case->id);
 
             if ($case->message !== '') {
                 foreach (explode("\n", $case->message) as $messageLine) {

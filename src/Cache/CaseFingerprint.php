@@ -1,0 +1,14 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kaly\Tests\Cache;
+
+/** @internal */
+final class CaseFingerprint
+{
+    public function __construct(
+        public readonly string $key,
+        public readonly DefinitionFingerprint $definition,
+    ) {}
+}

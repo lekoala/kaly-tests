@@ -69,7 +69,13 @@ final class JUnitReporter
                 );
 
                 if ($case->status === TestStatus::Passed) {
-                    $casesXml[] = '    <testcase ' . $attributes . '/>';
+                    if ($case->cacheHit) {
+                        $casesXml[] = '    <testcase ' . $attributes . ">\n"
+                            . '      <system-out>cache hit</system-out>' . "\n"
+                            . '    </testcase>';
+                    } else {
+                        $casesXml[] = '    <testcase ' . $attributes . '/>';
+                    }
 
                     continue;
                 }

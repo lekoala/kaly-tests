@@ -7,6 +7,7 @@ namespace Kaly\Tests\Definition;
 use Closure;
 use InvalidArgumentException;
 
+use function array_keys;
 use function get_debug_type;
 use function is_array;
 use function is_string;
@@ -25,6 +26,9 @@ final class TestDefinition
     private array $cases = [];
 
     private ?string $skipReason = null;
+
+    /** @var list<string>|null */
+    private ?array $cacheableClasses = null;
 
     public function __construct(
         private readonly string $name,
@@ -92,6 +96,36 @@ final class TestDefinition
         return $this;
     }
 
+    /**
+     * Declare that successful cases may be reused while the test file, the
+     * listed dependency files and the execution environment are unchanged.
+     *
+     * This is an explicit author contract: the engine does not prove purity
+     * and does not discover transitive dependencies.
+     */
+    public function cacheable(string ...$classes): self
+    {
+        $declared = [];
+
+        foreach ($this->cacheableClasses ?? [] as $class) {
+            $declared[$class] = true;
+        }
+
+        foreach ($classes as $class) {
+            $class = trim($class);
+
+            if ($class === '') {
+                throw new InvalidArgumentException('A cacheable dependency requires a non-empty class name.');
+            }
+
+            $declared[$class] = true;
+        }
+
+        $this->cacheableClasses = array_keys($declared);
+
+        return $this;
+    }
+
     /** @internal */
     public function name(): string
     {
@@ -123,5 +157,14 @@ final class TestDefinition
     public function skipReason(): ?string
     {
         return $this->skipReason;
+    }
+
+    /**
+     * @internal
+     * @return list<string>|null
+     */
+    public function cacheableClasses(): ?array
+    {
+        return $this->cacheableClasses;
     }
 }

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Experimental opt-in explicit success cache spike: `TestDefinition::cacheable()`,
+  `--cache`, `--refresh-cache`, local atomic success entries, explicit cached
+  reporting and cache timing metrics. The spike is disabled by default and is
+  not a release commitment.
+
 ## 0.3.0 - 2026-11-30
 
 ### Added

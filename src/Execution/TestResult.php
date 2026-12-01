@@ -20,5 +20,8 @@ final class TestResult
         public readonly array $resources = [],
         public readonly ?string $location = null,
         public readonly ?int $workerId = null,
+        public readonly bool $cacheHit = false,
+        public readonly int $cachedAssertions = 0,
+        public readonly float $cacheAvoidedMs = 0.0,
     ) {}
 }

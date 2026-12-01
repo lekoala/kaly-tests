@@ -137,6 +137,7 @@ vendor/bin/kaly-tests                  # full suite
 vendor/bin/kaly-tests --plan           # plan without executing
 vendor/bin/kaly-tests --changed        # selection from the workspace
 vendor/bin/kaly-tests --changed=main   # changes since the merge base with main
+vendor/bin/kaly-tests --cache         # opt-in experimental success cache
 vendor/bin/kaly-tests --help
 ```
 
