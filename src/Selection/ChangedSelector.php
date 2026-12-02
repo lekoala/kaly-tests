@@ -162,8 +162,8 @@ final class ChangedSelector
                 if (($change->status === Change::MODIFIED || $change->status === Change::ADDED)
                     && $this->selectMappedPath($path, $maps, $selectPrefix)
                 ) {
-                    if (preg_match('#^src/([^/]+)/#', $path, $matches) === 1) {
-                        $this->selectConsumers($matches[1], $dependencies, $maps, $selectPrefix);
+                    if (($module = $this->moduleOfSourcePath($path)) !== null) {
+                        $this->selectConsumers($module, $dependencies, $maps, $selectPrefix);
                     }
                 }
 
@@ -178,15 +178,14 @@ final class ChangedSelector
             }
 
             if ($this->selectMappedPath($path, $maps, $selectPrefix)) {
-                if (preg_match('#^src/([^/]+)/#', $path, $matches) === 1) {
-                    $this->selectConsumers($matches[1], $dependencies, $maps, $selectPrefix);
+                if (($module = $this->moduleOfSourcePath($path)) !== null) {
+                    $this->selectConsumers($module, $dependencies, $maps, $selectPrefix);
                 }
 
                 continue;
             }
 
-            if (preg_match('#^src/([^/]+)/#', $path, $matches) === 1) {
-                $module = $matches[1];
+            if (($module = $this->moduleOfSourcePath($path)) !== null) {
                 $selectedModule = false;
 
                 foreach ($this->testPrefixesForModule($module, $maps) as $prefix) {
@@ -206,7 +205,7 @@ final class ChangedSelector
                 continue;
             }
 
-            if (str_starts_with($path, 'src/')) {
+            if (str_starts_with($path, $this->moduleRootPrefix())) {
                 $markFull('source path outside a module: ' . $path);
                 $unclassified[] = $path;
                 continue;
@@ -419,7 +418,7 @@ final class ChangedSelector
      */
     private function testPrefixesForModule(string $module, array $maps): array
     {
-        $source = 'src/' . $module . '/';
+        $source = $this->moduleRootPrefix() . $module . '/';
         $prefixes = [];
 
         foreach ($maps as $map) {
@@ -499,7 +498,7 @@ final class ChangedSelector
     /** @param list<array{source: string, target: string}> $maps */
     private function isSourcePath(string $path, array $maps): bool
     {
-        if (str_starts_with($path, 'src/') || str_starts_with($path, 'templates/')) {
+        if (str_starts_with($path, $this->moduleRootPrefix()) || str_starts_with($path, 'templates/')) {
             return true;
         }
 
@@ -523,10 +522,30 @@ final class ChangedSelector
         return $path === $configured || str_starts_with($path, $configured . '/');
     }
 
+    private function moduleOfSourcePath(string $path): ?string
+    {
+        $prefix = $this->moduleRootPrefix();
+
+        if (!str_starts_with($path, $prefix)) {
+            return null;
+        }
+
+        $parts = explode('/', substr($path, strlen($prefix)), 2);
+
+        return isset($parts[1]) && $parts[0] !== '' ? $parts[0] : null;
+    }
+
+    private function moduleRootPrefix(): string
+    {
+        return rtrim($this->config->moduleRootPath(), '/') . '/';
+    }
+
     private function moduleOfPath(string $path): ?string
     {
-        if (preg_match('#^src/([^/]+)/#', $path, $matches) === 1) {
-            return $matches[1];
+        $sourceModule = $this->moduleOfSourcePath($path);
+
+        if ($sourceModule !== null) {
+            return $sourceModule;
         }
 
         foreach ($this->conventions as $directory) {

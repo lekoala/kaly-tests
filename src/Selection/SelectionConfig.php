@@ -24,6 +24,8 @@ final class SelectionConfig
     /** @var array<string, list<string>> */
     private array $moduleDependencies = [];
 
+    private string $moduleRoot = 'src';
+
     public static function create(): self
     {
         return new self();
@@ -76,6 +78,23 @@ final class SelectionConfig
                 $this->invalidationPaths[] = $path;
             }
         }
+
+        return $this;
+    }
+
+    /**
+     * Sets the conventional application module root. The default remains
+     * `src`, so `src/<Module>/` keeps its current meaning.
+     */
+    public function moduleRoot(string $root): self
+    {
+        $root = $this->normalize($root);
+
+        if ($root === '') {
+            throw new SelectionError('The module root cannot be empty.');
+        }
+
+        $this->moduleRoot = $root;
 
         return $this;
     }
@@ -139,6 +158,12 @@ final class SelectionConfig
     public function invalidationPaths(): array
     {
         return $this->invalidationPaths;
+    }
+
+    /** @internal */
+    public function moduleRootPath(): string
+    {
+        return $this->moduleRoot;
     }
 
     /**
