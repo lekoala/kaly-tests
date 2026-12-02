@@ -122,6 +122,11 @@ final class ValidationFingerprinter
             $fileHashes[$normalized] = $this->hasher->hashWithIdentity($contentsHash, $normalized);
 
             $identity = $inputs[$path] ?? $this->projectIdentity($normalized);
+            $projectIdentity = $this->projectIdentity($normalized);
+
+            if ($identity !== null && str_starts_with($identity, 'class:') && $projectIdentity !== null) {
+                $identity .= '@' . $projectIdentity;
+            }
 
             if ($identity === null) {
                 return [
