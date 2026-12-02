@@ -14,7 +14,7 @@ $scripts = [
     __DIR__ . '/contracts/engine.php',
     __DIR__ . '/contracts/selection.php',
     __DIR__ . '/contracts/parallel.php',
-    __DIR__ . '/contracts/cache.php',
+    __DIR__ . '/contracts/validation.php',
 ];
 
 function removeTempFile(string $path): void

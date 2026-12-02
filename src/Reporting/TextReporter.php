@@ -33,7 +33,9 @@ final class TextReporter
         }
 
         foreach ($result->results as $case) {
-            $label = $case->cacheHit ? 'CACHED' : strtoupper($case->status->value);
+            $label = $case->evidenceReused
+                ? ($case->evidenceSource === 'git-notes' ? 'REUSED' : 'CACHED')
+                : strtoupper($case->status->value);
             $lines[] = sprintf('%-7s %s', $label, $case->id);
 
             if ($case->message !== '') {

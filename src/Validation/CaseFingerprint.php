@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Kaly\Tests\Cache;
+namespace Kaly\Tests\Validation;
 
 /** @internal */
 final class CaseFingerprint

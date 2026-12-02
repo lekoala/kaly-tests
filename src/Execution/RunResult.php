@@ -113,12 +113,12 @@ final class RunResult
         return $total;
     }
 
-    public function cachedCount(): int
+    public function validationReusedCount(): int
     {
         $total = 0;
 
         foreach ($this->results as $result) {
-            if ($result->cacheHit) {
+            if ($result->evidenceReused) {
                 $total++;
             }
         }
@@ -164,10 +164,10 @@ final class RunResult
             $this->assertions(),
             $this->durationMs,
         );
-        $cached = $this->cachedCount();
+        $reused = $this->validationReusedCount();
 
-        if ($cached > 0) {
-            $line .= sprintf(', cached: %d', $cached);
+        if ($reused > 0) {
+            $line .= sprintf(', reused: %d', $reused);
         }
 
         return $line;

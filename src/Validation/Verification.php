@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Kaly\Tests\Cache;
+namespace Kaly\Tests\Validation;
 
 use Kaly\Tests\Execution\TestResult;
 use Kaly\Tests\Execution\TestStatus;
@@ -18,33 +18,40 @@ use function spl_object_id;
 use function str_starts_with;
 
 /**
- * Applies the opt-in success cache around execution.
+ * Decides whether existing evidence is acceptable or a case must execute.
  *
  * The supervisor owns reuse. Workers only execute the cases they receive, so
- * the worker protocol and scheduler do not need to know that caching exists.
+ * neither the worker protocol nor the scheduler knows that verification
+ * evidence exists.
  *
  * @internal
  */
-final class SuccessCache
+final class Verification
 {
+    /**
+     * @param array<string, array<string, array{assertions: int, provenance: array{commit: string}}>> $evidence
+     */
     public function __construct(
-        private readonly SuccessCacheStore $store,
-        private readonly CacheFingerprinter $fingerprinter,
-        private readonly CacheStats $stats,
+        private readonly ValidationFingerprinter $fingerprinter,
+        private readonly VerificationStats $stats,
+        private readonly array $evidence = [],
+        private readonly ?EvidenceManifestBuilder $builder = null,
+        private readonly ?string $evidenceCommit = null,
+        private readonly ?string $evidenceProducer = null,
     ) {}
 
     /**
      * @param list<TestPlan> $plans
      * @param list<string> $previousFailureIds
      */
-    public function apply(array $plans, array $previousFailureIds): CacheApplication
+    public function apply(array $plans, array $previousFailureIds): VerificationApplication
     {
         $remainingPlans = [];
-        $cachedResults = [];
+        $reusedResults = [];
         $executedFingerprints = [];
 
         foreach ($plans as $plan) {
-            if ($plan->definition->cacheableClasses() === null) {
+            if ($plan->definition->reusableClasses() === null) {
                 $remainingPlans[] = $plan;
 
                 continue;
@@ -84,23 +91,20 @@ final class SuccessCache
                     continue;
                 }
 
-                $forced = $this->stats->refresh
-                    || $this->stats->reuseDisabled
+                $forced = $this->stats->reuseDisabled
                     || $this->isPreviousFailure($plan, $case, $previousFailureIds);
+
+                $record = null;
 
                 if (!$forced) {
                     $startedAt = hrtime(true);
-                    $lookup = $this->store->read($caseFingerprint->key, $case->id);
+                    $record = $this->evidence[$case->id][$caseFingerprint->key] ?? null;
                     $this->stats->timing->readMs += $this->elapsedMs($startedAt);
 
-                    if ($lookup->corrupt) {
-                        $this->stats->counters->corrupt++;
-                    }
-
-                    if ($lookup->hit !== null) {
-                        $this->stats->counters->hits++;
-                        $this->stats->timing->avoidedMs += $lookup->hit->durationMs;
-                        $cachedResults[] = new TestResult(
+                    if ($record !== null) {
+                        $this->stats->counters->reused++;
+                        $this->builder?->carryForward($caseFingerprint->key, $case->id, $record);
+                        $reusedResults[] = new TestResult(
                             $case->id,
                             TestStatus::Passed,
                             '',
@@ -113,14 +117,17 @@ final class SuccessCache
                             null,
                             null,
                             true,
-                            $lookup->hit->assertions,
-                            $lookup->hit->durationMs,
+                            $record['assertions'],
+                            0.0,
+                            'git-notes',
+                            $record['provenance']['commit'],
+                            $this->evidenceProducer,
                         );
 
                         continue;
                     }
 
-                    $this->stats->counters->misses++;
+                    $this->stats->counters->missing++;
                 } else {
                     $this->stats->counters->forced++;
                 }
@@ -146,15 +153,22 @@ final class SuccessCache
             }
         }
 
-        return new CacheApplication($remainingPlans, $cachedResults, $executedFingerprints);
+        return new VerificationApplication($remainingPlans, $reusedResults, $executedFingerprints);
     }
 
     /**
+     * Records only fresh passing executions. Reused evidence is carried
+     * forward in apply() and is never presented as a new execution.
+     *
      * @param list<TestResult> $results
      * @param array<string, CaseFingerprint> $executedFingerprints
      */
-    public function storeSuccessfulResults(array $results, array $executedFingerprints): void
+    public function collectExecutedEvidence(array $results, array $executedFingerprints, string $commit): void
     {
+        if ($this->builder === null) {
+            return;
+        }
+
         /** @var array<int, bool> $stableDefinitions */
         $stableDefinitions = [];
 
@@ -179,32 +193,23 @@ final class SuccessCache
             }
 
             $startedAt = hrtime(true);
-            $written = $this->store->write(
-                $fingerprint->key,
-                $result->id,
-                CachedSuccess::fromResult($result),
-            );
+            $this->builder->recordExecution($fingerprint->key, $result->id, $result, $commit);
             $this->stats->timing->writeMs += $this->elapsedMs($startedAt);
-
-            if ($written) {
-                $this->stats->counters->writes++;
-            } else {
-                $this->stats->counters->errors++;
-            }
+            $this->stats->counters->written++;
         }
     }
 
     /**
-     * @param list<TestResult> $cachedResults
+     * @param list<TestResult> $reusedResults
      * @param list<TestResult> $executedResults
      * @param list<string> $expectedIds
      * @return list<TestResult>
      */
-    public function mergeResults(array $cachedResults, array $executedResults, array $expectedIds): array
+    public function mergeResults(array $reusedResults, array $executedResults, array $expectedIds): array
     {
         $byId = [];
 
-        foreach (array_merge($cachedResults, $executedResults) as $result) {
+        foreach (array_merge($reusedResults, $executedResults) as $result) {
             $byId[$result->id] = $result;
         }
 
@@ -220,7 +225,7 @@ final class SuccessCache
             $seen[$id] = true;
         }
 
-        foreach (array_merge($cachedResults, $executedResults) as $result) {
+        foreach (array_merge($reusedResults, $executedResults) as $result) {
             if (!isset($seen[$result->id])) {
                 $ordered[] = $result;
                 $seen[$result->id] = true;

@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Kaly\Tests\Cache;
+namespace Kaly\Tests\Validation;
 
 /** @internal */
-final class CacheTiming
+final class VerificationTiming
 {
     public float $fingerprintMs = 0.0;
 

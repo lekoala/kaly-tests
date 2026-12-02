@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Kaly\Tests\Cache;
+namespace Kaly\Tests\Validation;
 
 use function hash;
 use function ksort;
@@ -16,10 +16,14 @@ final class DefinitionFingerprint
 
     public readonly string $commonHash;
 
+    public readonly ?string $validationInputHash;
+
     /** @param array<string, string> $fileHashes */
     public function __construct(
         array $fileHashes,
         public readonly string $environmentHash,
+        array $validationFileHashes = [],
+        public readonly ?string $validationEnvironmentHash = null,
     ) {
         ksort($fileHashes);
         $this->fileHashes = $fileHashes;
@@ -27,6 +31,16 @@ final class DefinitionFingerprint
             'environment' => $environmentHash,
             'files' => $fileHashes,
         ]));
+
+        if ($validationFileHashes === [] || $validationEnvironmentHash === null) {
+            $this->validationInputHash = null;
+        } else {
+            ksort($validationFileHashes);
+            $this->validationInputHash = hash('sha256', serialize([
+                'schema' => 1,
+                'files' => $validationFileHashes,
+            ]));
+        }
     }
 
     public function inputsUnchanged(FileHasher $hasher): bool

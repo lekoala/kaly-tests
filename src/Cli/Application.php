@@ -5,10 +5,6 @@ declare(strict_types=1);
 namespace Kaly\Tests\Cli;
 
 use InvalidArgumentException;
-use Kaly\Tests\Cache\CacheFingerprinter;
-use Kaly\Tests\Cache\CacheStats;
-use Kaly\Tests\Cache\SuccessCache;
-use Kaly\Tests\Cache\SuccessCacheStore;
 use Kaly\Tests\Definition\Discovery;
 use Kaly\Tests\Execution\Parallel\WorkerPool;
 use Kaly\Tests\Execution\Parallel\WorkerRunner;
@@ -33,6 +29,11 @@ use Kaly\Tests\Selection\RunOutcome;
 use Kaly\Tests\Selection\Selection;
 use Kaly\Tests\Selection\SelectionConfig;
 use Kaly\Tests\Selection\SelectionReporter;
+use Kaly\Tests\Validation\EvidenceManifestBuilder;
+use Kaly\Tests\Validation\GitEvidenceNotes;
+use Kaly\Tests\Validation\ValidationFingerprinter;
+use Kaly\Tests\Validation\Verification;
+use Kaly\Tests\Validation\VerificationStats;
 use Throwable;
 
 use function array_diff;
@@ -102,8 +103,10 @@ use const STDOUT;
  *   workerTimeout: int,
  *   workerDir: ?string,
  *   allowRisky: bool,
- *   cache: bool,
- *   refreshCache: bool,
+ *   reuseFrom: ?string,
+ *   writeEvidence: ?string,
+ *   evidenceProducer: string,
+ *   trustProducer: ?string,
  *   help: bool
  * }
  *
@@ -196,6 +199,7 @@ final class Application
         $this->assertOutputsDoNotOverwriteHistory(
             $options['json'],
             $options['plan'] ? null : $options['junit'],
+            $options['writeEvidence'],
             $historyPath,
         );
 
@@ -372,26 +376,62 @@ final class Application
         }
 
         $executionPlans = $plans;
-        $cacheStats = null;
-        $successCache = null;
-        $cacheApplication = null;
+        $verificationStats = null;
+        $verification = null;
+        $verificationApplication = null;
+        $evidenceBuilder = null;
+        $evidenceCommit = null;
 
-        if ($options['cache']) {
-            $reuseDisabled = $history?->marker() !== null;
-            $cacheStats = new CacheStats($options['refreshCache'], $reuseDisabled);
-            $fingerprinter = new CacheFingerprinter(
+        if ($options['reuseFrom'] !== null || $options['writeEvidence'] !== null) {
+            $notes = new GitEvidenceNotes();
+            $evidenceCases = [];
+            $evidenceProducer = null;
+
+            if ($options['writeEvidence'] !== null) {
+                $evidenceCommit = $notes->resolveCommit($this->root, 'HEAD');
+                $evidenceBuilder = new EvidenceManifestBuilder();
+            }
+
+            if ($options['reuseFrom'] !== null) {
+                $evidence = $notes->load($this->root, $options['reuseFrom']);
+
+                if ($evidence->warning !== null) {
+                    fwrite(STDERR, 'kaly-tests: ' . $evidence->warning . ".
+");
+                }
+
+                $trusted = $options['trustProducer'] === null
+                    || $evidence->producer === $options['trustProducer'];
+
+                if ($trusted) {
+                    $evidenceCases = $evidence->cases;
+                    $evidenceProducer = $evidence->producer;
+                } elseif ($evidence->producer !== null) {
+                    fwrite(STDERR, sprintf(
+                        "kaly-tests: validation evidence producer '%s' is not trusted; executing reusable cases.
+",
+                        $evidence->producer,
+                    ));
+                }
+            }
+
+            $verificationStats = new VerificationStats($history?->marker() !== null);
+            $fingerprinter = new ValidationFingerprinter(
                 $this->root,
                 $bootstrapPath,
                 $resourcesPath,
                 $options['workers'] > 1 ? 'parallel' : 'sequential',
             );
-            $successCache = new SuccessCache(
-                new SuccessCacheStore($this->absolute('.kaly-tests/success-cache')),
+            $verification = new Verification(
                 $fingerprinter,
-                $cacheStats,
+                $verificationStats,
+                $evidenceCases,
+                $evidenceBuilder,
+                null,
+                $evidenceProducer,
             );
-            $cacheApplication = $successCache->apply($plans, $history?->testIds() ?? []);
-            $executionPlans = $cacheApplication->plans;
+            $verificationApplication = $verification->apply($plans, $history?->testIds() ?? []);
+            $executionPlans = $verificationApplication->plans;
         }
 
         $executionStartedAt = hrtime(true);
@@ -416,10 +456,17 @@ final class Application
         $executionMs = (hrtime(true) - $executionStartedAt) / 1_000_000;
         $executedResults = $raw->results;
 
-        if ($successCache !== null && $cacheApplication !== null) {
-            $successCache->storeSuccessfulResults($executedResults, $cacheApplication->executedFingerprints);
-            $executedResults = $successCache->mergeResults(
-                $cacheApplication->cachedResults,
+        if ($verification !== null && $verificationApplication !== null) {
+            if ($evidenceBuilder !== null && $evidenceCommit !== null) {
+                $verification->collectExecutedEvidence(
+                    $executedResults,
+                    $verificationApplication->executedFingerprints,
+                    $evidenceCommit,
+                );
+            }
+
+            $executedResults = $verification->mergeResults(
+                $verificationApplication->reusedResults,
                 $executedResults,
                 $expectedIds,
             );
@@ -437,13 +484,33 @@ final class Application
             $raw->resourceStats,
         );
 
+        $evidencePath = $options['writeEvidence'];
+
+        if ($evidenceBuilder !== null && $evidenceCommit !== null && $evidencePath !== null) {
+            if (!$result->isSuccessful($options['allowRisky'])) {
+                fwrite(STDERR, "kaly-tests: validation evidence was not written because the run was not successful.
+");
+            } elseif ((new GitEvidenceNotes())->resolveCommit($this->root, 'HEAD') !== $evidenceCommit) {
+                fwrite(STDERR, "kaly-tests: validation evidence was not written because HEAD changed during the run.
+");
+            } elseif (!$evidenceBuilder->writeTo(
+                $this->absolute($evidencePath),
+                $evidenceCommit,
+                $options['evidenceProducer'],
+            )) {
+                throw new InvalidArgumentException(
+                    'Cannot write validation evidence: ' . $this->absolute($evidencePath),
+                );
+            }
+        }
+
         if ($history !== null) {
             $statuses = [];
 
             foreach ($result->results as $case) {
-                // A cache hit is not fresh execution evidence. It must not erase
+                // A validation reuse is not fresh execution evidence. It must not erase
                 // a failure recorded by another run while this one was active.
-                if ($case->cacheHit) {
+                if ($case->evidenceReused) {
                     continue;
                 }
 
@@ -503,14 +570,14 @@ final class Application
         fwrite(STDOUT, $reporter->report($result, $options['allowRisky']));
         fwrite(STDOUT, $reporter->phasesLine($phases) . "\n");
 
-        if ($cacheStats !== null) {
-            fwrite(STDOUT, $cacheStats->line() . "\n");
+        if ($verificationStats !== null) {
+            fwrite(STDOUT, $verificationStats->line() . "\n");
         }
 
         if ($options['json'] !== null) {
             $this->writeJson(
                 $options['json'],
-                (new JsonReporter())->document($result, $phases, $selection, $scope, null, $cacheStats?->document()),
+                (new JsonReporter())->document($result, $phases, $selection, $scope, null, $verificationStats?->document()),
             );
         }
 
@@ -549,8 +616,10 @@ final class Application
      *   workerTimeout: int,
      *   workerDir: ?string,
      *   allowRisky: bool,
-     *   cache: bool,
-     *   refreshCache: bool,
+     *   reuseFrom: ?string,
+     *   writeEvidence: ?string,
+     *   evidenceProducer: string,
+     *   trustProducer: ?string,
      *   help: bool
      * }
      */
@@ -578,8 +647,10 @@ final class Application
             'workerTimeout' => WorkerPool::DEFAULT_WORKER_TIMEOUT,
             'workerDir' => null,
             'allowRisky' => false,
-            'cache' => false,
-            'refreshCache' => false,
+            'reuseFrom' => null,
+            'writeEvidence' => null,
+            'evidenceProducer' => 'local',
+            'trustProducer' => null,
             'help' => false,
         ];
 
@@ -611,14 +682,23 @@ final class Application
                 continue;
             }
 
-            if ($argument === '--cache') {
-                $options['cache'] = true;
+            if (str_starts_with($argument, '--reuse-from=')) {
+                $options['reuseFrom'] = trim(substr($argument, 13));
                 continue;
             }
 
-            if ($argument === '--refresh-cache') {
-                $options['cache'] = true;
-                $options['refreshCache'] = true;
+            if (str_starts_with($argument, '--write-evidence=')) {
+                $options['writeEvidence'] = $this->pathValue($argument, 17, '--write-evidence');
+                continue;
+            }
+
+            if (str_starts_with($argument, '--evidence-producer=')) {
+                $options['evidenceProducer'] = trim(substr($argument, 20));
+                continue;
+            }
+
+            if (str_starts_with($argument, '--trust-producer=')) {
+                $options['trustProducer'] = trim(substr($argument, 17));
                 continue;
             }
 
@@ -1010,9 +1090,14 @@ final class Application
     private function assertOutputsDoNotOverwriteHistory(
         ?string $json,
         ?string $junit,
+        ?string $evidenceManifest,
         string $historyPath,
     ): void {
-        $outputs = ['--json' => $json, '--junit' => $junit];
+        $outputs = [
+            '--json' => $json,
+            '--junit' => $junit,
+            '--write-evidence' => $evidenceManifest,
+        ];
 
         foreach ($outputs as $option => $path) {
             if ($path === null || !$this->samePath($this->absolute($path), $historyPath)) {
@@ -1389,8 +1474,11 @@ Usage: kaly-tests [options]
   --changed[=REF]       Run tests affected by workspace changes (or changes since REF)
   --failed-history=FILE Failure history (default: .kaly-tests/failed.json)
   --no-failed-history   Do not read or write the failure history
-  --cache               Reuse explicit successful cache entries
-  --refresh-cache       Execute cacheable cases and renew their cache entries
+  --reuse-from=REF      Reuse validated successes attested for REF in Git notes
+  --write-evidence=FILE Execute reusable cases and write validation evidence artifact
+  --evidence-producer=NAME
+                        Producer name written to evidence (default: local)
+  --trust-producer=NAME Accept evidence only from this producer
   --filter=REGEX        Run cases whose id matches
   --without=TAG[,TAG]   Skip tests using any of these resource tags
   --requires=TAG[,TAG]  Run only tests using all of these tags

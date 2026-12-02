@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Kaly\Tests\Cache;
+namespace Kaly\Tests\Validation;
 
 use HashContext;
 use Kaly\Tests\Planning\CasePlan;
@@ -32,6 +32,7 @@ use function sprintf;
 use function str_replace;
 use function str_starts_with;
 use function strlen;
+use function substr;
 use function usort;
 
 /**
@@ -42,7 +43,7 @@ use function usort;
  *
  * @internal
  */
-final class CacheFingerprinter
+final class ValidationFingerprinter
 {
     private readonly FileHasher $hasher;
     private readonly ComposerClassFileLocator $locator;
@@ -62,17 +63,17 @@ final class CacheFingerprinter
     /** @return array{fingerprint: ?DefinitionFingerprint, error: ?string} */
     public function forDefinition(TestPlan $plan): array
     {
-        $classes = $plan->definition->cacheableClasses();
+        $classes = $plan->definition->reusableClasses();
 
         if ($classes === null) {
-            return ['fingerprint' => null, 'error' => 'not declared cacheable'];
+            return ['fingerprint' => null, 'error' => 'not declared reusable'];
         }
 
-        $paths = [$this->absolute($plan->file)];
+        $inputs = [$this->absolute($plan->file) => null];
 
         foreach ([$this->bootstrapPath, $this->resourcesPath] as $requiredInput) {
             if ($requiredInput !== null) {
-                $paths[] = $requiredInput;
+                $inputs[$requiredInput] = null;
             }
         }
 
@@ -80,7 +81,7 @@ final class CacheFingerprinter
             $path = $this->absolute($optional);
 
             if (is_file($path)) {
-                $paths[] = $path;
+                $inputs[$path] = null;
             }
         }
 
@@ -99,29 +100,48 @@ final class CacheFingerprinter
             if ($file === null) {
                 return [
                     'fingerprint' => null,
-                    'error' => sprintf('cache dependency "%s" cannot be resolved without autoloading', $class),
+                    'error' => sprintf('reusable dependency "%s" cannot be resolved without autoloading', $class),
                 ];
             }
 
-            $paths[] = $file;
+            $inputs[$file] = 'class:' . $class;
         }
 
         $fileHashes = [];
+        $validationFileHashes = [];
 
-        foreach (array_unique($paths) as $path) {
+        foreach (array_keys($inputs) as $path) {
             $real = realpath($path);
             $normalized = str_replace('\\', '/', $real === false ? $path : $real);
-            $hash = $this->hasher->hashFile($normalized);
+            $contentsHash = $this->hasher->hashContents($normalized);
 
-            if ($hash === null) {
-                return ['fingerprint' => null, 'error' => 'cache input cannot be read: ' . $normalized];
+            if ($contentsHash === null) {
+                return ['fingerprint' => null, 'error' => 'validation input cannot be read: ' . $normalized];
             }
 
-            $fileHashes[$normalized] = $hash;
+            $fileHashes[$normalized] = $this->hasher->hashWithIdentity($contentsHash, $normalized);
+
+            $identity = $inputs[$path] ?? $this->projectIdentity($normalized);
+
+            if ($identity === null) {
+                return [
+                    'fingerprint' => null,
+                    'error' => 'validation input is outside the project root: ' . $normalized,
+                ];
+            }
+
+            $validationFileHashes[$identity] = $this->hasher->hashWithIdentity($contentsHash, $identity);
         }
 
+        $environmentHash = $this->environment->validationValue();
+
         return [
-            'fingerprint' => new DefinitionFingerprint($fileHashes, $this->environment->value()),
+            'fingerprint' => new DefinitionFingerprint(
+                $fileHashes,
+                $environmentHash,
+                $validationFileHashes,
+                $environmentHash,
+            ),
             'error' => null,
         ];
     }
@@ -148,9 +168,14 @@ final class CacheFingerprinter
 
         hash_update($datasetHash, ']');
 
+        if ($definition->validationInputHash === null || $definition->validationEnvironmentHash === null) {
+            return ['fingerprint' => null, 'error' => 'validation fingerprint is unavailable'];
+        }
+
         $key = hash('sha256', serialize([
-            'schema' => SuccessCacheStore::SCHEMA_VERSION,
-            'common' => $definition->commonHash,
+            'schema' => 'validation-evidence:1',
+            'input' => $definition->validationInputHash,
+            'environment' => $definition->validationEnvironmentHash,
             'case' => $case->id,
             'executionMode' => $this->executionMode,
             'dataset' => hash_final($datasetHash),
@@ -226,6 +251,19 @@ final class CacheFingerprinter
         hash_update($context, ']');
 
         return true;
+    }
+
+    private function projectIdentity(string $path): ?string
+    {
+        $rootReal = realpath($this->root);
+        $root = rtrim(str_replace('\\', '/', $rootReal === false ? $this->root : $rootReal), '/');
+        $normalized = str_replace('\\', '/', $path);
+
+        if (!str_starts_with($normalized, $root . '/')) {
+            return null;
+        }
+
+        return 'project:' . substr($normalized, strlen($root) + 1);
     }
 
     private function absolute(string $path): string

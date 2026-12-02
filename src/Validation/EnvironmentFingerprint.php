@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Kaly\Tests\Cache;
+namespace Kaly\Tests\Validation;
 
 use Composer\InstalledVersions;
 use FilesystemIterator;
@@ -24,6 +24,9 @@ use function phpversion;
 use function serialize;
 use function sort;
 use function str_replace;
+use function str_starts_with;
+use function strlen;
+use function substr;
 
 use const PHP_BINARY;
 use const PHP_OS_FAMILY;
@@ -31,10 +34,12 @@ use const PHP_SAPI;
 use const PHP_VERSION;
 
 /**
- * Conservative local execution-environment fingerprint.
+ * Conservative execution-environment fingerprints.
  *
- * Including every ini value is deliberately over-selective: a cache is an
- * optimization, while an unnecessary miss is safe and an incorrect hit is not.
+ * The local value includes machine-specific details for the local cache. The
+ * validation value omits absolute paths so evidence can move across checkouts,
+ * while remaining deliberately over-selective: an unnecessary miss is safe and
+ * an incorrect reuse is not.
  *
  * @internal
  */
@@ -42,12 +47,49 @@ final class EnvironmentFingerprint
 {
     private ?string $value = null;
 
+    private ?string $validationValue = null;
+
     public function value(): string
     {
         if ($this->value !== null) {
             return $this->value;
         }
 
+        return $this->value = hash('sha256', serialize([
+            'php' => PHP_VERSION,
+            'binary' => PHP_BINARY,
+            'os' => PHP_OS_FAMILY,
+            'sapi' => PHP_SAPI,
+            'machine' => php_uname('m'),
+            'extensions' => $this->extensions(),
+            'ini' => $this->iniSettings(),
+            'engine' => $this->engineVersion(),
+            'engineFiles' => $this->engineFiles(false),
+        ]));
+    }
+
+    public function validationValue(): string
+    {
+        if ($this->validationValue !== null) {
+            return $this->validationValue;
+        }
+
+        return $this->validationValue = hash('sha256', serialize([
+            'schema' => 1,
+            'php' => PHP_VERSION,
+            'os' => PHP_OS_FAMILY,
+            'sapi' => PHP_SAPI,
+            'machine' => php_uname('m'),
+            'extensions' => $this->extensions(),
+            'ini' => $this->iniSettings(),
+            'engine' => $this->engineVersion(),
+            'engineFiles' => $this->engineFiles(true),
+        ]));
+    }
+
+    /** @return array<string, string> */
+    private function extensions(): array
+    {
         $extensions = [];
 
         foreach (get_loaded_extensions() as $extension) {
@@ -56,32 +98,28 @@ final class EnvironmentFingerprint
         }
 
         ksort($extensions);
+
+        return $extensions;
+    }
+
+    /** @return array<string, mixed> */
+    private function iniSettings(): array
+    {
         $ini = ini_get_all();
 
         if (!is_array($ini)) {
-            $ini = [];
+            return [];
         }
 
         ksort($ini);
 
-        return $this->value = hash('sha256', serialize([
-            'php' => PHP_VERSION,
-            'binary' => PHP_BINARY,
-            'os' => PHP_OS_FAMILY,
-            'sapi' => PHP_SAPI,
-            'machine' => php_uname('m'),
-            'extensions' => $extensions,
-            'ini' => $ini,
-            'engine' => $this->engineVersion(),
-            'engineFiles' => $this->engineFiles(),
-        ]));
+        return $ini;
     }
 
-
     /** @return array<string, string|null> */
-    private function engineFiles(): array
+    private function engineFiles(bool $portable): array
     {
-        $root = dirname(__DIR__, 2);
+        $root = str_replace('\\', '/', dirname(__DIR__, 2));
         $paths = [$root . '/bin/kaly-tests'];
         $source = $root . '/src';
 
@@ -105,7 +143,17 @@ final class EnvironmentFingerprint
 
         foreach ($paths as $path) {
             $normalized = str_replace('\\', '/', $path);
-            $hashes[$normalized] = $hasher->hashFile($path);
+
+            if (!$portable) {
+                $hashes[$normalized] = $hasher->hashFile($path);
+                continue;
+            }
+
+            $relative = str_starts_with($normalized, $root . '/')
+                ? substr($normalized, strlen($root) + 1)
+                : $normalized;
+            $identity = 'engine:' . $relative;
+            $hashes[$identity] = $hasher->hashFile($path, $identity);
         }
 
         return $hashes;

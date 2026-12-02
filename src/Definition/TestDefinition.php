@@ -28,7 +28,7 @@ final class TestDefinition
     private ?string $skipReason = null;
 
     /** @var list<string>|null */
-    private ?array $cacheableClasses = null;
+    private ?array $reusableClasses = null;
 
     public function __construct(
         private readonly string $name,
@@ -103,11 +103,11 @@ final class TestDefinition
      * This is an explicit author contract: the engine does not prove purity
      * and does not discover transitive dependencies.
      */
-    public function cacheable(string ...$classes): self
+    public function reusable(string ...$classes): self
     {
         $declared = [];
 
-        foreach ($this->cacheableClasses ?? [] as $class) {
+        foreach ($this->reusableClasses ?? [] as $class) {
             $declared[$class] = true;
         }
 
@@ -115,13 +115,13 @@ final class TestDefinition
             $class = trim($class);
 
             if ($class === '') {
-                throw new InvalidArgumentException('A cacheable dependency requires a non-empty class name.');
+                throw new InvalidArgumentException('A reusable dependency requires a non-empty class name.');
             }
 
             $declared[$class] = true;
         }
 
-        $this->cacheableClasses = array_keys($declared);
+        $this->reusableClasses = array_keys($declared);
 
         return $this;
     }
@@ -163,8 +163,8 @@ final class TestDefinition
      * @internal
      * @return list<string>|null
      */
-    public function cacheableClasses(): ?array
+    public function reusableClasses(): ?array
     {
-        return $this->cacheableClasses;
+        return $this->reusableClasses;
     }
 }
