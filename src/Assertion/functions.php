@@ -20,7 +20,7 @@ use Kaly\Tests\Assertion\Check;
  *     try {
  *         $validator->validate($operation, $response);
  *     } catch (ValidationFailed $exception) {
- *         throw new CheckFailure($exception->getMessage(), $exception);
+ *         throw new CheckFailure($exception->getMessage(), previous: $exception);
  *     }
  * });
  * ```
