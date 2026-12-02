@@ -381,6 +381,8 @@ $badProducer = runCli($clone, ['--bootstrap=bootstrap.php', '--write-evidence=x.
 checkSame(2, $badProducer['exit'], 'An empty evidence producer is rejected.');
 $collision = runCli($clone, ['--bootstrap=bootstrap.php', '--write-evidence=same.json', '--json=same.json']);
 checkSame(2, $collision['exit'], 'Evidence and JSON report paths cannot collide.');
+$planWrite = runCli($clone, ['--bootstrap=bootstrap.php', '--plan', '--write-evidence=plan.json']);
+checkSame(2, $planWrite['exit'], 'Evidence cannot be written without real execution in plan mode.');
 $emptyEvidence = runJson($clone, ['--bootstrap=bootstrap.php', '--filter=/no-such-case/', '--write-evidence=empty.json']);
 checkSame(0, $emptyEvidence['exit'], 'An empty filtered run can complete successfully.');
 $emptyManifest = readJsonFile($clone . '/empty.json');

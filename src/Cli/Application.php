@@ -816,6 +816,10 @@ final class Application
             throw new InvalidArgumentException('Unknown option: ' . $argument);
         }
 
+        if ($options['plan'] && $options['writeEvidence'] !== null) {
+            throw new InvalidArgumentException('--write-evidence requires real execution and cannot be combined with --plan.');
+        }
+
         $reportOutputs = [
             '--json' => $options['json'],
             '--junit' => $options['junit'],
