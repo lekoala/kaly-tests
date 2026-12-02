@@ -137,7 +137,7 @@ function runProcess(array $args, string $cwd): array
 /** @param list<string> $args @return array{exit: int, stdout: string, stderr: string} */
 function runGit(string $root, array $args, bool $required = true): array
 {
-    $result = runProcess(array_merge(['git', '-C', $root], $args), $root);
+    $result = runProcess(array_merge(['git', '-C', $root, '-c', 'user.name=Probe', '-c', 'user.email=probe@example.com'], $args), $root);
 
     if ($required && $result['exit'] !== 0) {
         fwrite(STDERR, 'FAIL: git ' . implode(' ', $args) . "\n" . $result['stderr']);
