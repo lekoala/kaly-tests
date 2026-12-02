@@ -816,6 +816,32 @@ final class Application
             throw new InvalidArgumentException('Unknown option: ' . $argument);
         }
 
+        $reportOutputs = [
+            '--json' => $options['json'],
+            '--junit' => $options['junit'],
+            '--write-evidence' => $options['writeEvidence'],
+        ];
+        $seenOutputs = [];
+
+        foreach ($reportOutputs as $option => $path) {
+            if ($path === null) {
+                continue;
+            }
+
+            $absolute = $this->absolute($path);
+
+            if (isset($seenOutputs[$absolute])) {
+                throw new InvalidArgumentException(sprintf(
+                    '%s and %s cannot write to the same file: %s',
+                    $seenOutputs[$absolute],
+                    $option,
+                    $path,
+                ));
+            }
+
+            $seenOutputs[$absolute] = $option;
+        }
+
         return $options;
     }
 

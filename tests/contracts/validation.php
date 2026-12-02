@@ -376,9 +376,11 @@ $incomplete = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $i
 checkSame(2, $incomplete['json']['verification']['forced'] ?? null, 'The incomplete marker forces execution.');
 checkSame(true, $incomplete['json']['verification']['reuseDisabled'] ?? null, 'The incomplete marker is explicit in verification reporting.');
 
+// Evidence production rejects ambiguous or unusable output configuration.
 $badProducer = runCli($clone, ['--bootstrap=bootstrap.php', '--write-evidence=x.json', '--evidence-producer=']);
 checkSame(2, $badProducer['exit'], 'An empty evidence producer is rejected.');
-
+$collision = runCli($clone, ['--bootstrap=bootstrap.php', '--write-evidence=same.json', '--json=same.json']);
+checkSame(2, $collision['exit'], 'Evidence and JSON report paths cannot collide.');
 $emptyEvidence = runJson($clone, ['--bootstrap=bootstrap.php', '--filter=/no-such-case/', '--write-evidence=empty.json']);
 checkSame(0, $emptyEvidence['exit'], 'An empty filtered run can complete successfully.');
 $emptyManifest = readJsonFile($clone . '/empty.json');
