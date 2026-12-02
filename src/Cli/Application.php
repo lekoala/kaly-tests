@@ -331,6 +331,21 @@ final class Application
 
         if ($plans === [] && $planning->errors === []) {
             $emptyReason = $planning->plans === [] ? 'no_tests_found' : 'excluded_by_filters';
+
+            if ($options['writeEvidence'] !== null) {
+                $evidenceCommit = (new GitEvidenceNotes())->resolveCommit($this->root, 'HEAD');
+
+                if (!(new EvidenceManifestBuilder())->writeTo(
+                    $this->absolute($options['writeEvidence']),
+                    $evidenceCommit,
+                    $options['evidenceProducer'],
+                )) {
+                    throw new InvalidArgumentException(
+                        'Cannot write validation evidence: ' . $this->absolute($options['writeEvidence']),
+                    );
+                }
+            }
+
             $this->reportEmpty(
                 $emptyReason,
                 $options['json'],
