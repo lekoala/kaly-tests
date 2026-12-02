@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Kaly\Tests\Cli;
 
 use InvalidArgumentException;
+use Kaly\Tests\Definition\DiscoveredTest;
 use Kaly\Tests\Definition\Discovery;
+use Kaly\Tests\Definition\TestSource;
 use Kaly\Tests\Execution\Parallel\WorkerPool;
 use Kaly\Tests\Execution\Parallel\WorkerRunner;
 use Kaly\Tests\Execution\RunResult;
@@ -47,6 +49,7 @@ use function array_sum;
 use function array_unique;
 use function array_values;
 use function bin2hex;
+use function count;
 use function dirname;
 use function explode;
 use function fwrite;
@@ -67,8 +70,10 @@ use function set_error_handler;
 use function sort;
 use function sprintf;
 use function str_contains;
+use function str_ends_with;
 use function str_replace;
 use function str_starts_with;
+use function strpos;
 use function strlen;
 use function strtolower;
 use function substr;
@@ -108,6 +113,9 @@ use const STDOUT;
  *   evidenceProducer: string,
  *   trustProducer: ?string,
  *   environmentFingerprint: ?string,
+ *   target: ?string,
+ *   targetLine: ?int,
+ *   id: ?string,
  *   help: bool
  * }
  *
@@ -168,16 +176,17 @@ final class Application
             $this->loadBootstrap($bootstrapPath);
         }
 
+        $definitionContext = $this->definitionContext($options);
         $resourcesPath = $this->resolveDefinitionFile(
             $options['resources'],
-            $options['tests'],
+            $definitionContext,
             'resources.php',
         );
         $resources = $this->loadResources($resourcesPath);
 
         $selectionPath = $this->resolveDefinitionFile(
             $options['selection'],
-            $options['tests'],
+            $definitionContext,
             'selection.php',
         );
         $selectionConfig = $this->loadSelection($selectionPath);
@@ -190,6 +199,23 @@ final class Application
             $selectionPath,
         ));
 
+        // --tests restricts the inventory in every mode. A positional target or
+        // exact identity is narrower still: discovery starts at its single file.
+        $inventoryDirectories = $options['testsExplicit']
+            ? [$options['tests']]
+            : $selectionConfig->testDirectories();
+        $targetFile = null;
+
+        if ($options['target'] !== null) {
+            $targetFile = $this->resolveTargetFile($options['target'], $inventoryDirectories);
+        } elseif ($options['id'] !== null) {
+            $targetFile = $this->resolveTargetFile(
+                $this->identityFile($options['id']),
+                $inventoryDirectories,
+            );
+        }
+
+        $targeted = $targetFile !== null;
         $selection = null;
         $historyPath = $this->historyPath($options['failedHistory'], $resourcesPath);
 
@@ -211,18 +237,15 @@ final class Application
 
         // --plan is a read-only view: it may read the failure history for
         // selection, but it must not rewrite it.
-        if ($history !== null && !$options['plan']) {
+        if ($history !== null && !$options['plan'] && !$targeted) {
             foreach ($history->pruneMissingFiles($this->root) as $id) {
                 fwrite(STDERR, 'kaly-tests: removed missing previous failure: ' . $id . "\n");
             }
         }
 
-        // --tests restricts the inventory in every mode. Module conventions,
-        // maps and module dependencies still come from the selection file.
-        $inventoryDirectories = $options['testsExplicit']
-            ? [$options['tests']]
-            : $selectionConfig->testDirectories();
-        $discoveryPaths = $inventoryDirectories;
+        // Module conventions, maps and module dependencies still come from the
+        // selection file; only the inventory start point is narrowed here.
+        $discoveryPaths = $targetFile !== null ? [$targetFile] : $inventoryDirectories;
         $scope = $this->scope($options, $inventoryDirectories, $selectionConfig);
         $selectionMs = 0.0;
 
@@ -287,6 +310,14 @@ final class Application
         $tests = (new Discovery())->discover($discoveryPaths, $this->root, true);
         $discoveryMs = (hrtime(true) - $discoveryStartedAt) / 1_000_000;
 
+        if ($targetFile !== null && $options['targetLine'] !== null) {
+            $tests = $this->selectTestsAtLine($tests, $targetFile, $options['targetLine']);
+        }
+
+        if ($options['id'] !== null) {
+            $tests = $this->selectIdentityCandidates($tests, $options['id']);
+        }
+
         if ($tests === []) {
             // A selection that promised files but discovers nothing is a
             // configuration failure, not an empty run.
@@ -329,6 +360,11 @@ final class Application
         $planningMs = (hrtime(true) - $planningStartedAt) / 1_000_000;
 
         $plans = $this->filter($planning->plans, $options);
+
+        if ($options['id'] !== null) {
+            $plans = $this->filterExactIdentity($plans, $options['id'], $planning->errors);
+        }
+
         $effective = new PlanningResult($plans, $planning->errors);
 
         if ($plans === [] && $planning->errors === []) {
@@ -366,6 +402,8 @@ final class Application
                         $scope,
                         $runContext,
                         $resources,
+                        null,
+                        $this->root,
                     ),
                     'JSON plan',
                 );
@@ -544,7 +582,7 @@ final class Application
                 $planningErrorIds[] = $error['id'];
             }
 
-            foreach ($planning->plans as $plan) {
+            foreach ($plans as $plan) {
                 $plannedIds[] = $plan->id;
             }
 
@@ -597,7 +635,7 @@ final class Application
         if ($options['json'] !== null) {
             $this->writeJson(
                 $options['json'],
-                (new JsonReporter())->document($result, $phases, $selection, $scope, null, $verificationStats?->document()),
+                (new JsonReporter())->document($result, $phases, $selection, $scope, null, $verificationStats?->document(), $this->root),
             );
         }
 
@@ -641,6 +679,9 @@ final class Application
      *   evidenceProducer: string,
      *   trustProducer: ?string,
      *   environmentFingerprint: ?string,
+     *   target: ?string,
+     *   targetLine: ?int,
+     *   id: ?string,
      *   help: bool
      * }
      */
@@ -673,6 +714,9 @@ final class Application
             'evidenceProducer' => 'local',
             'trustProducer' => null,
             'environmentFingerprint' => null,
+            'target' => null,
+            'targetLine' => null,
+            'id' => null,
             'help' => false,
         ];
 
@@ -783,6 +827,17 @@ final class Application
                 continue;
             }
 
+            if (str_starts_with($argument, '--id=')) {
+                $id = trim(substr($argument, 5));
+
+                if ($id === '') {
+                    throw new InvalidArgumentException('--id requires a non-empty exact test or case identity.');
+                }
+
+                $options['id'] = $id;
+                continue;
+            }
+
             if (str_starts_with($argument, '--filter=')) {
                 $options['filter'] = substr($argument, 9);
                 continue;
@@ -829,7 +884,40 @@ final class Application
                 continue;
             }
 
+            if (!str_starts_with($argument, '-')) {
+                if ($options['target'] !== null) {
+                    throw new InvalidArgumentException('Only one positional test file target is supported.');
+                }
+
+                [$target, $line] = $this->parsePositionalTarget($argument);
+                $options['target'] = $target;
+                $options['targetLine'] = $line;
+                continue;
+            }
+
             throw new InvalidArgumentException('Unknown option: ' . $argument);
+        }
+
+        $targeted = $options['target'] !== null || $options['id'] !== null;
+
+        if ($options['target'] !== null && $options['id'] !== null) {
+            throw new InvalidArgumentException('A positional test target cannot be combined with --id.');
+        }
+
+        if ($targeted && $options['changed']) {
+            throw new InvalidArgumentException('A positional test target or --id cannot be combined with --changed.');
+        }
+
+        if ($targeted && $options['testsExplicit']) {
+            throw new InvalidArgumentException('A positional test target or --id cannot be combined with --tests.');
+        }
+
+        if ($targeted && $options['filter'] !== null) {
+            throw new InvalidArgumentException('A positional test target or --id cannot be combined with --filter.');
+        }
+
+        if ($targeted && ($options['without'] !== [] || $options['requires'] !== [])) {
+            throw new InvalidArgumentException('A positional test target or --id cannot be combined with --without or --requires.');
         }
 
         if ($options['plan'] && $options['writeEvidence'] !== null) {
@@ -869,6 +957,29 @@ final class Application
         }
 
         return $options;
+    }
+
+    /** @return array{string, ?int} */
+    private function parsePositionalTarget(string $argument): array
+    {
+        $target = str_replace('\\', '/', $argument);
+        $line = null;
+        $matches = [];
+
+        if (preg_match('/^(.*):(\d+)$/', $target, $matches) === 1) {
+            $target = $matches[1];
+            $line = (int) $matches[2];
+
+            if ($line < 1) {
+                throw new InvalidArgumentException('A positional target line must be a positive integer.');
+            }
+        }
+
+        if (trim($target) === '') {
+            throw new InvalidArgumentException('A positional test target requires a non-empty file path.');
+        }
+
+        return [$target, $line];
     }
 
     private function pathValue(string $argument, int $prefixLength, string $option): string
@@ -940,6 +1051,232 @@ final class Application
                 throw new InvalidArgumentException('bootstrap file not found: ' . $bootstrap);
             }
         }
+    }
+
+    /**
+     * The directory whose upward lookup defines the resource and selection
+     * composition for this invocation.
+     *
+     * @param CliOptions $options
+     */
+    private function definitionContext(array $options): string
+    {
+        if ($options['target'] !== null) {
+            return dirname($options['target']);
+        }
+
+        if ($options['id'] !== null) {
+            return dirname($this->identityFile($options['id']));
+        }
+
+        return $options['tests'];
+    }
+
+    private function identityFile(string $id): string
+    {
+        $separator = strpos($id, '::');
+
+        if ($separator === false || $separator === 0) {
+            throw new InvalidArgumentException(
+                '--id requires an exact identity beginning with a test file followed by "::".',
+            );
+        }
+
+        return substr($id, 0, $separator);
+    }
+
+    /**
+     * Resolves a positional file or the file portion of an exact identity to
+     * one canonical inventory file without widening discovery.
+     *
+     * @param list<string> $inventoryDirectories
+     */
+    private function resolveTargetFile(string $path, array $inventoryDirectories): string
+    {
+        $absolute = TestSource::canonicalPath($this->absolute($path));
+
+        if (!str_ends_with(strtolower($absolute), '.test.php')) {
+            throw new InvalidArgumentException('Targeted test path is not a .test.php file: ' . $path);
+        }
+
+        if (!is_file($absolute)) {
+            throw new InvalidArgumentException('Targeted test file not found: ' . $path);
+        }
+
+        $real = realpath($absolute);
+        $realFile = $this->normalizePath($real === false ? $absolute : $real);
+        $insideInventory = false;
+
+        foreach ($inventoryDirectories as $inventoryDirectory) {
+            $inventoryAbsolute = TestSource::canonicalPath($this->absolute($inventoryDirectory));
+            $inventoryReal = realpath($inventoryAbsolute);
+            $boundary = rtrim($this->normalizePath($inventoryReal === false ? $inventoryAbsolute : $inventoryReal), '/');
+            $fileCompare = PHP_OS_FAMILY === 'Windows' ? strtolower($realFile) : $realFile;
+            $boundaryCompare = PHP_OS_FAMILY === 'Windows' ? strtolower($boundary) : $boundary;
+
+            if (str_starts_with($fileCompare, $boundaryCompare . '/')) {
+                $insideInventory = true;
+                break;
+            }
+        }
+
+        if (!$insideInventory) {
+            throw new InvalidArgumentException(
+                'Targeted test file is outside the configured test inventory: ' . $path,
+            );
+        }
+
+        return $this->relativeToRoot($absolute);
+    }
+
+    /**
+     * Selects the single definition whose declaration line or inline callback
+     * range contains the requested source line.
+     *
+     * @param list<DiscoveredTest> $tests
+     * @return list<DiscoveredTest>
+     */
+    private function selectTestsAtLine(array $tests, string $file, int $line): array
+    {
+        $matches = [];
+
+        foreach ($tests as $test) {
+            $source = TestSource::fromDefinition($test->definition, $this->root);
+            $declarationMatch = $this->sameLogicalPath($source->declarationFile, $file)
+                && $source->declarationLine === $line;
+            $callbackMatch = $this->sameLogicalPath($source->callbackFile, $file)
+                && $source->callbackStartLine !== null
+                && $source->callbackEndLine !== null
+                && $source->callbackStartLine <= $line
+                && $line <= $source->callbackEndLine;
+
+            if ($declarationMatch || $callbackMatch) {
+                $matches[] = $test;
+            }
+        }
+
+        if ($matches === []) {
+            throw new InvalidArgumentException(sprintf(
+                'No test definition is declared at %s:%d.',
+                $file,
+                $line,
+            ));
+        }
+
+        if (count($matches) > 1) {
+            $ids = array_map(static fn (DiscoveredTest $test): string => $test->id, $matches);
+
+            throw new InvalidArgumentException(sprintf(
+                'Ambiguous source location %s:%d matches multiple test definitions: %s.',
+                $file,
+                $line,
+                implode(', ', $ids),
+            ));
+        }
+
+        return $matches;
+    }
+
+    private function sameLogicalPath(?string $left, ?string $right): bool
+    {
+        if ($left === null || $right === null) {
+            return false;
+        }
+
+        $left = TestSource::canonicalPath($left);
+        $right = TestSource::canonicalPath($right);
+
+        return PHP_OS_FAMILY === 'Windows'
+            ? strtolower($left) === strtolower($right)
+            : $left === $right;
+    }
+
+    /**
+     * Keeps only definitions that can still produce the exact identity. A
+     * dataset case identity always extends its definition identity; matching
+     * remains exact and never becomes a substring or regex filter.
+     *
+     * @param list<DiscoveredTest> $tests
+     * @return list<DiscoveredTest>
+     */
+    private function selectIdentityCandidates(array $tests, string $id): array
+    {
+        $candidates = [];
+
+        foreach ($tests as $test) {
+            if ($test->id === $id || str_starts_with($id, $test->id . '::')) {
+                $candidates[] = $test;
+            }
+        }
+
+        if ($candidates === []) {
+            throw new InvalidArgumentException('Unknown exact test or case identity: ' . $id);
+        }
+
+        return $candidates;
+    }
+
+    /**
+     * Keeps exactly one definition or one dataset case selected by --id.
+     *
+     * @param list<TestPlan> $plans
+     * @param list<array{id: string, message: string}> $planningErrors
+     * @return list<TestPlan>
+     */
+    private function filterExactIdentity(array $plans, string $id, array $planningErrors): array
+    {
+        /** @var list<array{plan: TestPlan, case: ?\Kaly\Tests\Planning\CasePlan}> $matches */
+        $matches = [];
+
+        foreach ($plans as $plan) {
+            if ($plan->id === $id) {
+                $matches[] = ['plan' => $plan, 'case' => null];
+                continue;
+            }
+
+            foreach ($plan->cases as $case) {
+                if ($case->id === $id) {
+                    $matches[] = ['plan' => $plan, 'case' => $case];
+                }
+            }
+        }
+
+        if ($matches === []) {
+            foreach ($planningErrors as $error) {
+                if ($error['id'] === $id || str_starts_with($id, $error['id'] . '::')) {
+                    return [];
+                }
+            }
+
+            throw new InvalidArgumentException('Unknown exact test or case identity: ' . $id);
+        }
+
+        if (count($matches) > 1) {
+            $descriptions = array_map(
+                static fn (array $match): string => $match['case']?->id ?? $match['plan']->id,
+                $matches,
+            );
+
+            throw new InvalidArgumentException(sprintf(
+                'Ambiguous exact identity "%s" matches multiple definitions or cases: %s.',
+                $id,
+                implode(', ', $descriptions),
+            ));
+        }
+
+        $match = $matches[0];
+
+        if ($match['case'] === null) {
+            return [$match['plan']];
+        }
+
+        return [new TestPlan(
+            $match['plan']->id,
+            $match['plan']->file,
+            $match['plan']->definition,
+            [$match['case']],
+            $match['plan']->skipReason,
+        )];
     }
 
     /**
@@ -1361,6 +1698,7 @@ final class Application
                         $runContext,
                         $resources,
                         $emptyReason,
+                        $this->root,
                     ),
                     'JSON plan',
                 );
@@ -1453,9 +1791,11 @@ final class Application
      */
     private function scope(array $options, array $inventoryDirectories, SelectionConfig $config): array
     {
+        $targeted = $options['target'] !== null || $options['id'] !== null;
+
         return [
-            'selection' => $options['changed'] ? 'changed' : 'full',
-            'inventoryRestricted' => !$this->sameDirectories($inventoryDirectories, $config->testDirectories()),
+            'selection' => $targeted ? 'targeted' : ($options['changed'] ? 'changed' : 'full'),
+            'inventoryRestricted' => $targeted || !$this->sameDirectories($inventoryDirectories, $config->testDirectories()),
             'filtered' => $options['filter'] !== null
                 || $options['without'] !== []
                 || $options['requires'] !== [],
@@ -1559,8 +1899,10 @@ final class Application
     private function usage(): string
     {
         return <<<'TEXT'
-Usage: kaly-tests [options]
+Usage: kaly-tests [options] [FILE[:LINE]]
 
+  FILE[:LINE]           Run one test file, or the single definition at LINE
+  --id=ID               Run one exact test or dataset case identity
   --tests=DIR           Test directory (default: tests)
   --resources=FILE      Resource definitions (default: <tests>/resources.php)
   --selection=FILE      Selection configuration (default: <tests>/selection.php)
