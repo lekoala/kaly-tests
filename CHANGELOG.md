@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Replaced the experimental local success-cache spike with portable validation evidence: `reusable()`, `--write-evidence`, `--reuse-from`, Git Notes transport, explicit provenance and producer trust.
+
 ### Added
 
 - Experimental opt-in explicit success cache spike: `TestDefinition::cacheable()`,

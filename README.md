@@ -232,7 +232,7 @@ unselected code is unaffected.
 - [Writing tests](docs/writing-tests.md)
 - [Resources and isolation](docs/resources.md)
 - [Workspace selection](docs/selection.md)
-- [Explicit success cache spike](docs/caching.md)
+- [Portable validation evidence spike](docs/validation-evidence.md)
 - [Exploration with Runtime](docs/exploration.md)
 - [Public API and compatibility](docs/public-api.md)
 - [Guide for application agents](docs/agent-guide.md)
@@ -242,7 +242,7 @@ unselected code is unaffected.
 
 Kaly Tests is not a PHPUnit compatibility layer, a mocking framework, a
 coverage engine, a database framework or a static analyzer. The 0.2 line is
-experimental. The opt-in success cache is an evaluation spike rather than a
+experimental. Portable validation evidence is an evaluation spike rather than a
 release commitment. Coverage, native mocking, PHPUnit compatibility, sharding
 and a plugin system are not part of 0.2.
 
