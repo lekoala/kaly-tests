@@ -310,12 +310,18 @@ final class Application
         $tests = (new Discovery())->discover($discoveryPaths, $this->root, true);
         $discoveryMs = (hrtime(true) - $discoveryStartedAt) / 1_000_000;
 
+        $targetLineDefinitionIds = null;
+
         if ($targetFile !== null && $options['targetLine'] !== null) {
-            $tests = $this->selectTestsAtLine($tests, $targetFile, $options['targetLine']);
+            $targetLineDefinitionIds = [];
+
+            foreach ($this->selectTestsAtLine($tests, $targetFile, $options['targetLine']) as $test) {
+                $targetLineDefinitionIds[$test->id] = true;
+            }
         }
 
         if ($options['id'] !== null) {
-            $tests = $this->selectIdentityCandidates($tests, $options['id']);
+            $this->assertExactIdentity($tests, $options['id']);
         }
 
         if ($tests === []) {
@@ -361,13 +367,37 @@ final class Application
 
         $plans = $this->filter($planning->plans, $options);
 
+        if ($targetLineDefinitionIds !== null) {
+            $plans = array_values(array_filter(
+                $plans,
+                static fn (TestPlan $plan): bool => isset($targetLineDefinitionIds[$plan->id]),
+            ));
+        }
+
         if ($options['id'] !== null) {
             $plans = $this->filterExactIdentity($plans, $options['id'], $planning->errors);
         }
 
-        $effective = new PlanningResult($plans, $planning->errors);
+        $effectiveErrors = $planning->errors;
 
-        if ($plans === [] && $planning->errors === []) {
+        if ($targetLineDefinitionIds !== null) {
+            $effectiveErrors = array_values(array_filter(
+                $effectiveErrors,
+                static fn (array $error): bool => isset($targetLineDefinitionIds[$error['id']]),
+            ));
+        }
+
+        if ($options['id'] !== null) {
+            $id = $options['id'];
+            $effectiveErrors = array_values(array_filter(
+                $effectiveErrors,
+                static fn (array $error): bool => $error['id'] === $id || str_starts_with($id, $error['id'] . '::'),
+            ));
+        }
+
+        $effective = new PlanningResult($plans, $effectiveErrors);
+
+        if ($plans === [] && $effectiveErrors === []) {
             $emptyReason = $planning->plans === [] ? 'no_tests_found' : 'excluded_by_filters';
 
             if ($emptyReason !== 'no_tests_found') {
@@ -409,7 +439,7 @@ final class Application
                 );
             }
 
-            return $planning->errors === [] ? 0 : 1;
+            return $effectiveErrors === [] ? 0 : 1;
         }
 
         $expectedIds = [];
@@ -503,7 +533,7 @@ final class Application
                 $runContext,
                 $options['workerTimeout'],
             );
-            $raw = $pool->run($executionPlans, $planning->errors);
+            $raw = $pool->run($executionPlans, $effectiveErrors);
         } else {
             $pid = getmypid();
             $workerContext = new WorkerContext($runContext, 1, $pid === false ? 0 : $pid);
@@ -532,7 +562,7 @@ final class Application
 
         $result = new RunResult(
             $executedResults,
-            $planning->errors,
+            $effectiveErrors,
             $raw->durationMs,
             $raw->workerResources,
             $raw->runtimeErrors,
@@ -578,7 +608,7 @@ final class Application
             $planningErrorIds = [];
             $plannedIds = [];
 
-            foreach ($planning->errors as $error) {
+            foreach ($effectiveErrors as $error) {
                 $planningErrorIds[] = $error['id'];
             }
 
@@ -828,9 +858,9 @@ final class Application
             }
 
             if (str_starts_with($argument, '--id=')) {
-                $id = trim(substr($argument, 5));
+                $id = substr($argument, 5);
 
-                if ($id === '') {
+                if (trim($id) === '') {
                     throw new InvalidArgumentException('--id requires a non-empty exact test or case identity.');
                 }
 
@@ -1062,11 +1092,11 @@ final class Application
     private function definitionContext(array $options): string
     {
         if ($options['target'] !== null) {
-            return dirname($options['target']);
+            return dirname(TestSource::canonicalPath($this->absolute($options['target'])));
         }
 
         if ($options['id'] !== null) {
-            return dirname($this->identityFile($options['id']));
+            return dirname(TestSource::canonicalPath($this->absolute($this->identityFile($options['id']))));
         }
 
         return $options['tests'];
@@ -1183,37 +1213,63 @@ final class Application
             return false;
         }
 
-        $left = TestSource::canonicalPath($left);
-        $right = TestSource::canonicalPath($right);
+        $left = $this->resolvedPathForComparison($left);
+        $right = $this->resolvedPathForComparison($right);
 
         return PHP_OS_FAMILY === 'Windows'
             ? strtolower($left) === strtolower($right)
             : $left === $right;
     }
 
+    private function resolvedPathForComparison(string $path): string
+    {
+        $absolute = TestSource::canonicalPath($this->absolute($path));
+        $real = realpath($absolute);
+
+        return TestSource::canonicalPath($this->normalizePath($real === false ? $absolute : $real));
+    }
+
     /**
-     * Keeps only definitions that can still produce the exact identity. A
-     * dataset case identity always extends its definition identity; matching
-     * remains exact and never becomes a substring or regex filter.
+     * Validates an exact identity structurally before any history write and
+     * detects identities that two definitions can produce before planning
+     * removes one side of a final case-id collision.
      *
      * @param list<DiscoveredTest> $tests
-     * @return list<DiscoveredTest>
      */
-    private function selectIdentityCandidates(array $tests, string $id): array
+    private function assertExactIdentity(array $tests, string $id): void
     {
-        $candidates = [];
+        $producers = [];
 
         foreach ($tests as $test) {
-            if ($test->id === $id || str_starts_with($id, $test->id . '::')) {
-                $candidates[] = $test;
+            $produces = $test->id === $id;
+
+            if (!$produces && str_starts_with($id, $test->id . '::')) {
+                foreach ($test->definition->cases() as $index => $case) {
+                    $caseId = $test->id . '::' . ($case['name'] ?? '#' . ((int) $index + 1));
+
+                    if ($caseId === $id) {
+                        $produces = true;
+                        break;
+                    }
+                }
+            }
+
+            if ($produces) {
+                $producers[] = $test->id;
             }
         }
 
-        if ($candidates === []) {
+        if ($producers === []) {
             throw new InvalidArgumentException('Unknown exact test or case identity: ' . $id);
         }
 
-        return $candidates;
+        if (count($producers) > 1) {
+            throw new InvalidArgumentException(sprintf(
+                'Ambiguous exact identity "%s" matches multiple definitions or cases: %s.',
+                $id,
+                implode(', ', $producers),
+            ));
+        }
     }
 
     /**
@@ -1865,35 +1921,7 @@ final class Application
      */
     private function canonicalPath(string $path): string
     {
-        $prefix = '';
-        $rest = $path;
-
-        if (preg_match('/^[A-Za-z]:\//', $path) === 1) {
-            $prefix = substr($path, 0, 3);
-            $rest = substr($path, 3);
-        } elseif (str_starts_with($path, '/')) {
-            $prefix = '/';
-            $rest = substr($path, 1);
-        }
-
-        /** @var list<string> $segments */
-        $segments = [];
-
-        foreach (explode('/', $rest) as $segment) {
-            if ($segment === '' || $segment === '.') {
-                continue;
-            }
-
-            if ($segment === '..') {
-                array_pop($segments);
-
-                continue;
-            }
-
-            $segments[] = $segment;
-        }
-
-        return $prefix . implode('/', $segments);
+        return TestSource::canonicalPath($path);
     }
 
     private function usage(): string

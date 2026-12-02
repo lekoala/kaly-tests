@@ -124,6 +124,9 @@ final class TestSource
         if (preg_match('/^[A-Za-z]:\//', $path) === 1) {
             $prefix = substr($path, 0, 3);
             $rest = substr($path, 3);
+        } elseif (str_starts_with($path, '//')) {
+            $prefix = '//';
+            $rest = substr($path, 2);
         } elseif (str_starts_with($path, '/')) {
             $prefix = '/';
             $rest = substr($path, 1);
