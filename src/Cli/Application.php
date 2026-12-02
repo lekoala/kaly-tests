@@ -462,6 +462,7 @@ final class Application
                     $executedResults,
                     $verificationApplication->executedFingerprints,
                     $evidenceCommit,
+                    $options['evidenceProducer'],
                 );
             }
 

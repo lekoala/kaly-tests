@@ -28,10 +28,10 @@ use const JSON_UNESCAPED_SLASHES;
  */
 final class EvidenceManifest
 {
-    public const int SCHEMA_VERSION = 1;
+    public const int SCHEMA_VERSION = 2;
 
     /**
-     * @param array<string, array<string, array{assertions: int, provenance: array{commit: string}}>> $cases
+     * @param array<string, array<string, array{assertions: int, provenance: array{commit: string, producer: string}}>> $cases
      */
     public static function encode(string $commit, string $producer, array $cases): ?string
     {
@@ -55,7 +55,7 @@ final class EvidenceManifest
     }
 
     /**
-     * @return array{producer: string, cases: array<string, array<string, array{assertions: int, provenance: array{commit: string}}>>}|null
+     * @return array{producer: string, cases: array<string, array<string, array{assertions: int, provenance: array{commit: string, producer: string}}>>}|null
      */
     public static function decode(string $contents, string $expectedCommit): ?array
     {
@@ -98,18 +98,21 @@ final class EvidenceManifest
                 $assertions = $payload['assertions'] ?? null;
                 $provenance = $payload['provenance'] ?? null;
                 $provenanceCommit = is_array($provenance) ? ($provenance['commit'] ?? null) : null;
+                $provenanceProducer = is_array($provenance) ? ($provenance['producer'] ?? null) : null;
 
                 if (!is_int($assertions)
                     || $assertions < 0
                     || !is_string($provenanceCommit)
                     || preg_match('/^[0-9a-f]{40,64}$/', $provenanceCommit) !== 1
+                    || !is_string($provenanceProducer)
+                    || $provenanceProducer === ''
                 ) {
                     continue;
                 }
 
                 $cases[$caseId][$evidenceKey] = [
                     'assertions' => $assertions,
-                    'provenance' => ['commit' => $provenanceCommit],
+                    'provenance' => ['commit' => $provenanceCommit, 'producer' => $provenanceProducer],
                 ];
             }
         }

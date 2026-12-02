@@ -29,20 +29,20 @@ use function unlink;
  */
 final class EvidenceManifestBuilder
 {
-    /** @var array<string, array<string, array{assertions: int, provenance: array{commit: string}}>> */
+    /** @var array<string, array<string, array{assertions: int, provenance: array{commit: string, producer: string}}>> */
     private array $cases = [];
 
-    /** @param array{assertions: int, provenance: array{commit: string}} $record */
+    /** @param array{assertions: int, provenance: array{commit: string, producer: string}} $record */
     public function carryForward(string $key, string $caseId, array $record): void
     {
         $this->cases[$caseId][$key] = $record;
     }
 
-    public function recordExecution(string $key, string $caseId, TestResult $result, string $commit): void
+    public function recordExecution(string $key, string $caseId, TestResult $result, string $commit, string $producer): void
     {
         $this->cases[$caseId][$key] = [
             'assertions' => $result->assertions,
-            'provenance' => ['commit' => $commit],
+            'provenance' => ['commit' => $commit, 'producer' => $producer],
         ];
     }
 

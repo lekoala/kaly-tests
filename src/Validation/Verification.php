@@ -29,7 +29,7 @@ use function str_starts_with;
 final class Verification
 {
     /**
-     * @param array<string, array<string, array{assertions: int, provenance: array{commit: string}}>> $evidence
+     * @param array<string, array<string, array{assertions: int, provenance: array{commit: string, producer: string}}>> $evidence
      */
     public function __construct(
         private readonly ValidationFingerprinter $fingerprinter,
@@ -121,7 +121,7 @@ final class Verification
                             0.0,
                             'git-notes',
                             $record['provenance']['commit'],
-                            $this->evidenceProducer,
+                            $record['provenance']['producer'],
                         );
 
                         continue;
@@ -163,7 +163,7 @@ final class Verification
      * @param list<TestResult> $results
      * @param array<string, CaseFingerprint> $executedFingerprints
      */
-    public function collectExecutedEvidence(array $results, array $executedFingerprints, string $commit): void
+    public function collectExecutedEvidence(array $results, array $executedFingerprints, string $commit, string $producer): void
     {
         if ($this->builder === null) {
             return;
@@ -193,7 +193,7 @@ final class Verification
             }
 
             $startedAt = hrtime(true);
-            $this->builder->recordExecution($fingerprint->key, $result->id, $result, $commit);
+            $this->builder->recordExecution($fingerprint->key, $result->id, $result, $commit, $producer);
             $this->stats->timing->writeMs += $this->elapsedMs($startedAt);
             $this->stats->counters->written++;
         }

@@ -256,14 +256,14 @@ function readJsonFile(string $path): array
 
 // Produce evidence, publish it explicitly through Git Notes, and reuse it.
 $root = makeGitProject();
-$write = runJson($root, ['--bootstrap=bootstrap.php', '--write-evidence=evidence.json', '--evidence-producer=ci']);
+$write = runJson($root, ['--bootstrap=bootstrap.php', '--write-evidence=evidence.json', '--evidence-producer=ci-a']);
 checkSame(0, $write['exit'], 'Evidence production run passes.');
 checkSame(1, $write['json']['verification']['written'] ?? null, 'One fresh success is written as evidence.');
 $manifest = readJsonFile($root . '/evidence.json');
 $initialCommit = head($root);
-checkSame(1, $manifest['schemaVersion'] ?? null, 'Evidence manifest uses schema version 1.');
+checkSame(2, $manifest['schemaVersion'] ?? null, 'Evidence manifest uses schema version 1.');
 checkSame($initialCommit, $manifest['commit'] ?? null, 'The manifest is contextualized by HEAD.');
-checkSame('ci', $manifest['producer'] ?? null, 'The producer is explicit.');
+checkSame('ci-a', $manifest['producer'] ?? null, 'The producer is explicit.');
 checkSame(1, count($manifest['cases'] ?? []), 'One case is attested.');
 publishEvidence($root);
 
@@ -277,7 +277,7 @@ checkSame(0, $reuse['json']['tests'][0]['assertions'] ?? null, 'A reused proof h
 checkSame(1, $reuse['json']['tests'][0]['evidenceAssertions'] ?? null, 'Original assertion count remains separate.');
 checkSame('validation-reuse', $reuse['json']['tests'][0]['evidenceStatus'] ?? null, 'Evidence status is explicit.');
 checkSame($initialCommit, $reuse['json']['tests'][0]['evidenceCommit'] ?? null, 'Original execution commit is preserved.');
-checkSame('ci', $reuse['json']['tests'][0]['evidenceProducer'] ?? null, 'Original producer is reported.');
+checkSame('ci-a', $reuse['json']['tests'][0]['evidenceProducer'] ?? null, 'Original producer is reported.');
 checkSame($notesBefore, $notesAfter, 'Reusing evidence does not write Git notes.');
 checkSame([], glob($root . '/.kaly-tests/success-cache/*') ?: [], 'No local success-cache volume is used.');
 
@@ -333,7 +333,7 @@ return [
 ];
 PHP);
 $completionCommit = commitFiles($clone, ['tests/more.test.php'], 'add case');
-$combined = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit, '--write-evidence=completed.json', '--evidence-producer=ci']);
+$combined = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit, '--write-evidence=completed.json', '--evidence-producer=ci-b']);
 checkSame(0, $combined['exit'], 'Combined verification and production passes.');
 checkSame(1, $combined['json']['verification']['reused'] ?? null, 'Unchanged evidence is reused in combined mode.');
 checkSame(1, $combined['json']['verification']['missingEvidence'] ?? null, 'The new case executes in combined mode.');
@@ -341,13 +341,17 @@ checkSame(1, $combined['json']['verification']['written'] ?? null, 'Only the fre
 $completed = readJsonFile($clone . '/completed.json');
 checkSame(2, count($completed['cases'] ?? []), 'The completed manifest covers both cases.');
 $records = [];
+$producers = [];
 foreach (($completed['cases'] ?? []) as $caseRecords) {
     foreach ($caseRecords as $record) {
         $records[] = $record['provenance']['commit'] ?? null;
+        $producers[] = $record['provenance']['producer'] ?? null;
     }
 }
 check(in_array($initialCommit, $records, true), 'Carried-forward evidence retains its original provenance commit.');
 check(in_array($completionCommit, $records, true), 'Fresh evidence receives the current provenance commit.');
+check(in_array('ci-a', $producers, true), 'Carried-forward evidence retains its original producer.');
+check(in_array('ci-b', $producers, true), 'Fresh evidence receives the current producer.');
 
 // Previous failures are really re-executed even when matching evidence exists again.
 putFile($clone, 'src/Subject.php', subjectCode(41, 'failing'));
