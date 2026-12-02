@@ -248,7 +248,7 @@ function cloneProject(string $root): string
 {
     $clone = makeTempDir('kaly-validation-clone-');
     rmdir($clone);
-    runProcess(['git', 'clone', '-q', $root, $clone], $root);
+    runProcess(['git', '-c', 'core.autocrlf=false', 'clone', '-q', $root, $clone], $root);
     runGit($clone, ['fetch', 'origin', 'refs/notes/kaly-tests:refs/notes/kaly-tests']);
 
     return $clone;
