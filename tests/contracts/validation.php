@@ -326,8 +326,9 @@ check(str_contains($changedDependency['stdout'], 'PASSED'), 'A changed dependenc
 putFile($clone, 'src/Subject.php', subjectCode());
 $changedEnvironment = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit], ['-d', 'serialize_precision=1']);
 checkSame(1, $changedEnvironment['json']['verification']['missingEvidence'] ?? null, 'An incompatible PHP environment executes.');
-$parallel = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit, '--workers=2']);
-checkSame(1, $parallel['json']['verification']['missingEvidence'] ?? null, 'Sequential evidence is not reused in parallel mode.');
+$parallel = runCli($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit, '--workers=2']);
+checkSame(2, $parallel['exit'], 'Parallel evidence reuse is rejected in the experimental release.');
+check(str_contains($parallel['stderr'], 'sequential-only'), 'The parallel evidence restriction is explicit.');
 
 // Combining reuse and production carries original evidence forward and adds only fresh executions.
 putFile($clone, 'tests/more.test.php', <<<'PHP'

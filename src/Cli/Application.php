@@ -822,6 +822,12 @@ final class Application
             throw new InvalidArgumentException('--write-evidence requires real execution and cannot be combined with --plan.');
         }
 
+        if ($options['workers'] > 1 && ($options['reuseFrom'] !== null || $options['writeEvidence'] !== null)) {
+            throw new InvalidArgumentException(
+                'Validation evidence reuse and production are sequential-only in this experimental release; use --workers=1.',
+            );
+        }
+
         $reportOutputs = [
             '--json' => $options['json'],
             '--junit' => $options['junit'],
