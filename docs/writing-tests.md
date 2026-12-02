@@ -98,7 +98,7 @@ failure history.
 
 ## Assertions
 
-`expect($actual)` returns a typed `Expectation`. For PSR-7 HTTP responses, see the optional [`expectResponse()` surface](http-assertions.md). The available methods are:
+`expect($actual)` returns a typed `Expectation`. For PSR-7 HTTP responses, see the optional [`expectResponse()` surface](http-assertions.md), including the strict `toHaveJson()` and the partial `toHaveJsonSubset()`. The available methods are:
 
 | Method | Meaning |
 | --- | --- |

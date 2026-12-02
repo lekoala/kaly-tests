@@ -164,6 +164,108 @@ final class ResponseExpectation
         return $this;
     }
 
+    /**
+     * Assert that the JSON response contains the expected subset.
+     *
+     * Objects are recursive subsets: extra actual properties are allowed.
+     * Lists are strict: same length, same order, and each item is matched
+     * recursively. Scalars and null use strict identity, including their type.
+     * An empty JSON object is not an empty JSON array.
+     */
+    public function toHaveJsonSubset(mixed $expected): self
+    {
+        Assertions::increment();
+        $body = $this->readBody();
+        $decoded = json_decode($body, false, self::JSON_MAX_DEPTH);
+
+        if (json_last_error() !== JSON_ERROR_NONE) {
+            $this->fail('Expected response body to contain valid JSON.');
+        }
+
+        try {
+            $this->assertJsonSubset($decoded, $expected, '$');
+        } catch (UnexpectedValueException $exception) {
+            $this->fail($exception->getMessage(), $exception);
+        }
+
+        return $this;
+    }
+
+    private function assertJsonSubset(mixed $actual, mixed $expected, string $path, int $depth = 0): void
+    {
+        if ($depth >= self::JSON_MAX_DEPTH) {
+            throw new UnexpectedValueException('toHaveJsonSubset() supports JSON-compatible structures up to 512 levels deep.');
+        }
+
+        $object = $expected instanceof stdClass || (is_array($expected) && !array_is_list($expected));
+
+        if ($object) {
+            $properties = $expected instanceof stdClass ? get_object_vars($expected) : $expected;
+
+            if (!$actual instanceof stdClass) {
+                throw new UnexpectedValueException(sprintf(
+                    'Expected a JSON object at %s, got %s.',
+                    $path,
+                    $this->exportJson($actual),
+                ));
+            }
+
+            $actualProperties = get_object_vars($actual);
+            foreach ($properties as $key => $value) {
+                $key = (string) $key;
+                $child = $path . '.' . $key;
+                if (!array_key_exists($key, $actualProperties)) {
+                    throw new UnexpectedValueException(sprintf('Expected JSON property %s to exist.', $child));
+                }
+                $this->assertJsonSubset($actualProperties[$key], $value, $child, $depth + 1);
+            }
+
+            return;
+        }
+
+        if (is_array($expected)) {
+            if (!is_array($actual) || !array_is_list($actual)) {
+                throw new UnexpectedValueException(sprintf(
+                    'Expected a JSON list at %s, got %s.',
+                    $path,
+                    $this->exportJson($actual),
+                ));
+            }
+
+            if (count($actual) !== count($expected)) {
+                throw new UnexpectedValueException(sprintf(
+                    'Expected JSON list %s to have %d items, got %d.',
+                    $path,
+                    count($expected),
+                    count($actual),
+                ));
+            }
+
+            foreach ($expected as $index => $value) {
+                $this->assertJsonSubset($actual[$index], $value, $path . '.' . $index, $depth + 1);
+            }
+
+            return;
+        }
+
+        if ($expected === null || is_bool($expected) || is_int($expected) || is_float($expected) || is_string($expected)) {
+            if ($actual !== $expected) {
+                throw new UnexpectedValueException(sprintf(
+                    'Expected JSON value at %s to be %s, got %s.',
+                    $path,
+                    $this->exportJson($expected),
+                    $this->exportJson($actual),
+                ));
+            }
+
+            return;
+        }
+
+        throw new UnexpectedValueException(
+            'toHaveJsonSubset() expects a JSON-compatible scalar, array, stdClass or null value.',
+        );
+    }
+
     private function readBody(): string
     {
         $stream = $this->response->getBody();
