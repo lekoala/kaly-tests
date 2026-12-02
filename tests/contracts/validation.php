@@ -368,6 +368,20 @@ checkSame(1, $mixedTrust['json']['verification']['reused'] ?? null, 'Producer tr
 checkSame(1, $mixedTrust['json']['verification']['missingEvidence'] ?? null, 'Producer trust rejects records introduced by another original producer even when the manifest publisher differs.');
 check(str_contains($mixedTrust['stderr'], 'untrusted original producers'), 'Mixed-producer rejection is explicit.');
 
+$mergeVerification = new \Kaly\Tests\Validation\Verification(
+    new \Kaly\Tests\Validation\ValidationFingerprinter($clone, 'bootstrap.php', null, 'sequential'),
+    new \Kaly\Tests\Validation\VerificationStats(false),
+);
+$duplicateId = 'tests/duplicate.test.php::case';
+$mergedDuplicates = $mergeVerification->mergeResults(
+    [new \Kaly\Tests\Execution\TestResult($duplicateId, \Kaly\Tests\Execution\TestStatus::Passed)],
+    [new \Kaly\Tests\Execution\TestResult($duplicateId, \Kaly\Tests\Execution\TestStatus::Passed)],
+    [$duplicateId],
+);
+checkSame(2, count($mergedDuplicates), 'Merging reused and executed results does not overwrite duplicate ids.');
+$duplicateRun = new \Kaly\Tests\Execution\RunResult($mergedDuplicates, [], 0.0, [], [], [$duplicateId]);
+checkSame(false, $duplicateRun->isComplete(), 'Duplicate merged results still make the run incomplete.');
+
 // Previous failures are really re-executed even when matching evidence exists again.
 putFile($clone, 'src/Subject.php', subjectCode(41, 'failing'));
 $failure = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit]);

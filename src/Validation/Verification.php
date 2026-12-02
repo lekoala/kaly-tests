@@ -205,28 +205,31 @@ final class Verification
      */
     public function mergeResults(array $reusedResults, array $executedResults, array $expectedIds): array
     {
-        $byId = [];
+        $allResults = array_merge($reusedResults, $executedResults);
+        $firstIndexById = [];
 
-        foreach (array_merge($reusedResults, $executedResults) as $result) {
-            $byId[$result->id] = $result;
+        foreach ($allResults as $index => $result) {
+            if (!isset($firstIndexById[$result->id])) {
+                $firstIndexById[$result->id] = $index;
+            }
         }
 
         $ordered = [];
-        $seen = [];
+        $consumed = [];
 
         foreach ($expectedIds as $id) {
-            if (!isset($byId[$id])) {
+            if (!isset($firstIndexById[$id])) {
                 continue;
             }
 
-            $ordered[] = $byId[$id];
-            $seen[$id] = true;
+            $index = $firstIndexById[$id];
+            $ordered[] = $allResults[$index];
+            $consumed[$index] = true;
         }
 
-        foreach (array_merge($reusedResults, $executedResults) as $result) {
-            if (!isset($seen[$result->id])) {
+        foreach ($allResults as $index => $result) {
+            if (!isset($consumed[$index])) {
                 $ordered[] = $result;
-                $seen[$result->id] = true;
             }
         }
 
