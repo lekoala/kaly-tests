@@ -97,11 +97,13 @@ final class TestDefinition
     }
 
     /**
-     * Declare that successful cases may be reused while the test file, the
-     * listed dependency files and the execution environment are unchanged.
+     * Permit reuse of a successful validation when its relevant inputs and
+     * execution conditions remain equivalent.
      *
      * This is an explicit author contract: the engine does not prove purity
-     * and does not discover transitive dependencies.
+     * and does not discover transitive dependencies. The class list is the
+     * current experimental validation boundary, not a promise that this will
+     * always be the only way to declare application dependencies.
      */
     public function reusable(string ...$classes): self
     {

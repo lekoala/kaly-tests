@@ -23,7 +23,7 @@ use function str_replace;
  * Locates class files through Composer metadata without invoking the autoloader.
  *
  * `ClassLoader::findFile()` resolves the path but does not include it, so a
- * cache lookup never executes application code as a side effect.
+ * validation lookup never executes application code as a side effect.
  *
  * @internal
  */

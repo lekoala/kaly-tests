@@ -27,7 +27,7 @@ function skip(string $reason): never;
 | `RunContext` | `Kaly\Tests\Resource` | `final readonly class`: `string $id`, `string $composition`, `int $workerCount` |
 | `WorkerContext` | `Kaly\Tests\Resource` | `final readonly class`: `RunContext $run`, `int $id`, `int $pid` |
 | `Runtime` | `Kaly\Tests` | `__construct(ResourceDefinitions $resources)`, `invoke(Closure $callback): mixed` |
-| `SelectionConfig` | `Kaly\Tests\Selection` | `create(): self`, `tests(string ...$directories): self`, `map(string $source, string $target): self`, `invalidateOn(string ...$paths): self`, `module(string $module, string ...$dependsOn): self` |
+| `SelectionConfig` | `Kaly\Tests\Selection` | `create(): self`, `tests(string ...$directories): self`, `map(string $source, string $target): self`, `invalidateOn(string ...$paths): self`, `moduleRoot(string $root): self`, `module(string $module, string ...$dependsOn): self` |
 
 `TestDefinition` is returned by a test file. `Expectation` accepts the exact
 method list above; there is no `__call()` and no generated assertion. `map()`
@@ -58,8 +58,10 @@ its message.
 | `ResourceException` | `Kaly\Tests\Resource` | Resource definition, acquisition or cleanup failure, or an invalid `Runtime` signature |
 | `SelectionError` | `Kaly\Tests\Selection` | Invalid selection configuration or Git context |
 
-`DiscoveryError`, `PlanningError` and `PlanningResult` are internal. Discovery
-failures reach the CLI with exit `2`, except an inventory without any test file,
+`DiscoveryError`, `PlanningError` and `PlanningResult` are internal. Definition files
+must not produce output; discovery reports unexpected output separately from
+PHP warnings, notices and deprecations, preserving file and line details and
+restoring the error handler. Discovery failures reach the CLI with exit `2`, except an inventory without any test file,
 which is reported as `no_tests_found` with exit `1`. Planning failures are
 reported per test with exit `1`. Callers that use those internals directly are
 relying on an internal contract.

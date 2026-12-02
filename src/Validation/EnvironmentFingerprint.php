@@ -36,8 +36,8 @@ use const PHP_VERSION;
 /**
  * Conservative execution-environment fingerprints.
  *
- * The local value includes machine-specific details for the local cache. The
- * validation value omits absolute paths so evidence can move across checkouts,
+ * The local value includes machine-specific details. The validation value
+ * omits absolute paths so evidence can move across checkouts,
  * while remaining deliberately over-selective: an unnecessary miss is safe and
  * an incorrect reuse is not.
  *

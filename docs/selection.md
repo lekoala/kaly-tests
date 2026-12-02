@@ -50,6 +50,7 @@ return SelectionConfig::create()
     ->tests('tests')
     ->map('templates/', 'tests/View/')
     ->invalidateOn('config/')
+    ->moduleRoot('src')
     ->module('Booking', 'Shared')
     ->module('Billing', 'Shared')
     ->module('Reporting', 'Booking', 'Billing');
@@ -60,6 +61,7 @@ return SelectionConfig::create()
 | `tests(...$directories)` | Test directories for the inventory and a default full run; defaults to `tests` |
 | `map($source, $target)` | A change at `$source` selects `$target`; every matching map contributes |
 | `invalidateOn(...$paths)` | A change under any path forces a full run, before documentation exclusion |
+| `moduleRoot($root)` | Configures the application module root; defaults to `src` |
 | `module($module, ...$dependsOn)` | Declares that `$module` consumes the listed modules; repeated calls merge |
 
 `map()` accepts directories and exact files on both sides:
@@ -78,8 +80,10 @@ A file target selects exactly that test file; a directory target selects every
 test below it. A flat source file is therefore mappable without a module: the
 alternative is an unclassified change and a full run.
 
-Module names are matched against `src/<module>/`. By default, a change to
-`src/Booking/...` selects `<test-directory>/Booking/...` in every configured test
+Module names are matched against `<moduleRoot>/<module>/`; the root is `src`
+unless `moduleRoot()` configures another convention such as `modules`. A change
+to `src/Booking/...` (or `modules/Booking/...` with that configuration) selects
+`<test-directory>/Booking/...` in every configured test
 directory. A dependency declaration selects the consumer's test prefix
 transitively, even when a directory map matched first. This is why the
 mapped-module test exists: a binding or shared-module change must not disappear
@@ -106,7 +110,7 @@ custom root must declare itself in `selection.php`.
   see [Exploration](exploration.md#where-probes-live). A support file renamed
   out of the test directory is treated as a deletion and also forces a full
   run.
-- A deletion or rename under `src/`, `templates/` or a mapped source forces a
+- A deletion or rename under the configured module root, `templates/` or a mapped source forces a
   full run, including a mapped Markdown asset moved to an ignored path. Both
   paths of a rename are inspected before the documentation exclusion.
 - A change to a source module with no selected tests and no consumers forces a
