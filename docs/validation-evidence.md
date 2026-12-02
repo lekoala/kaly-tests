@@ -32,7 +32,7 @@ The author also guarantees that the result does not depend on the absolute check
 vendor/bin/kaly-tests --write-evidence=evidence.json --evidence-producer=ci
 ```
 
-This performs real execution and writes a compact deterministic JSON artifact. Only passed, stable, eligible cases become evidence. A failed run writes no evidence artifact. Reused cases are never rewritten as fresh executions.
+This performs real execution and writes a compact deterministic JSON artifact. Only passed, stable, eligible cases become evidence. A failed run writes no evidence artifact. Reused cases are never rewritten as fresh executions. Evidence cannot be written in `--plan` mode. A successful but empty selection writes an empty manifest, so automation never confuses a stale artifact with the current result; a failed inventory writes nothing.
 
 The manifest schema is experimental (currently version 2):
 

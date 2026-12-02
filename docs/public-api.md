@@ -110,6 +110,11 @@ The CLI writes the final report, the plan and an empty-selection outcome to
 stdout. Selection diagnostics, warnings, history pruning and configuration
 errors go to stderr. No diagnostic is printed to stdout before the tests run.
 
+`--write-evidence` requires real execution and cannot be combined with `--plan`.
+`--json`, `--junit` and `--write-evidence` must use distinct files. A successful
+empty selection writes an empty evidence manifest so publishers never mistake a
+stale artifact for the current result; a failed inventory writes nothing.
+
 `--bootstrap` is optional. Its path is resolved relative to the current working
 directory unless absolute. The CLI loads it after argument validation and
 before the resource and selection definitions, so a project autoloader is
