@@ -1,0 +1,227 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kaly\Tests\Assertion;
+
+use Psr\Http\Message\ResponseInterface;
+use stdClass;
+use Throwable;
+use UnexpectedValueException;
+
+use function array_is_list;
+use function get_object_vars;
+use function is_array;
+use function is_bool;
+use function is_float;
+use function is_int;
+use function is_string;
+use function json_decode;
+use function json_last_error;
+use function ksort;
+use function sprintf;
+use function str_contains;
+
+use const JSON_ERROR_NONE;
+
+/**
+ * Fluent assertions for any PSR-7 response implementation.
+ *
+ * Each public method is exactly one assertion, including stream and JSON
+ * decoding failures.
+ */
+final class ResponseExpectation
+{
+    public function __construct(
+        private readonly ResponseInterface $response,
+        private readonly string $context = '',
+    ) {}
+
+    public function toHaveStatus(int $expected): self
+    {
+        Assertions::increment();
+        $actual = $this->response->getStatusCode();
+
+        if ($actual !== $expected) {
+            $this->fail(sprintf('Expected response status %d, got %d.', $expected, $actual));
+        }
+
+        return $this;
+    }
+
+    public function toHaveHeader(string $name, string $expected): self
+    {
+        Assertions::increment();
+
+        if (!$this->response->hasHeader($name)) {
+            $this->fail(sprintf('Expected response header %s to be %s, but it is missing.', $name, Export::value($expected)));
+        }
+
+        $actual = $this->response->getHeaderLine($name);
+
+        if ($actual !== $expected) {
+            $this->fail(sprintf(
+                'Expected response header %s to be %s, got %s.',
+                $name,
+                Export::value($expected),
+                Export::value($actual),
+            ));
+        }
+
+        return $this;
+    }
+
+    public function notToHaveHeader(string $name): self
+    {
+        Assertions::increment();
+
+        if ($this->response->hasHeader($name)) {
+            $this->fail(sprintf(
+                'Expected response header %s to be absent, got %s.',
+                $name,
+                Export::value($this->response->getHeaderLine($name)),
+            ));
+        }
+
+        return $this;
+    }
+
+    public function toHaveLocation(string $expected): self
+    {
+        Assertions::increment();
+
+        if (!$this->response->hasHeader('Location')) {
+            $this->fail(sprintf('Expected response Location header to be %s, but it is missing.', Export::value($expected)));
+        }
+
+        $actual = $this->response->getHeaderLine('Location');
+
+        if ($actual !== $expected) {
+            $this->fail(sprintf('Expected response Location header to be %s, got %s.', Export::value($expected), Export::value($actual)));
+        }
+
+        return $this;
+    }
+
+    public function toHaveBody(string $expected): self
+    {
+        Assertions::increment();
+        $actual = $this->readBody();
+
+        if ($actual !== $expected) {
+            $this->fail(sprintf('Expected response body %s, got %s.', Export::value($expected), Export::value($actual)));
+        }
+
+        return $this;
+    }
+
+    public function toHaveBodyContaining(string $expected): self
+    {
+        Assertions::increment();
+        $actual = $this->readBody();
+
+        if (!str_contains($actual, $expected)) {
+            $this->fail(sprintf('Expected response body to contain %s. Actual: %s', Export::value($expected), Export::value($actual)));
+        }
+
+        return $this;
+    }
+
+    public function toHaveJson(mixed $expected): self
+    {
+        Assertions::increment();
+        $body = $this->readBody();
+        $decoded = json_decode($body, false, 512);
+
+        if (json_last_error() !== JSON_ERROR_NONE) {
+            $this->fail('Expected response body to contain valid JSON.');
+        }
+
+        try {
+            $actualStructure = $this->jsonStructure($decoded);
+            $expectedStructure = $this->jsonStructure($expected);
+        } catch (UnexpectedValueException $exception) {
+            $this->fail($exception->getMessage(), $exception);
+        }
+
+        if ($actualStructure !== $expectedStructure) {
+            $this->fail(sprintf(
+                'Expected JSON response %s, got %s.',
+                Export::value($expected),
+                Export::value($decoded),
+            ));
+        }
+
+        return $this;
+    }
+
+    private function readBody(): string
+    {
+        $stream = $this->response->getBody();
+
+        if (!$stream->isSeekable()) {
+            $this->fail('Response body stream must be seekable so assertions can read it without consuming it.');
+        }
+
+        try {
+            $position = $stream->tell();
+            $stream->rewind();
+            $contents = $stream->getContents();
+            $stream->seek($position);
+
+            return $contents;
+        } catch (Throwable $exception) {
+            $this->fail('Response body stream could not be read while preserving its position.', $exception);
+        }
+    }
+
+    /** @return array{0: string, 1: mixed} */
+    private function jsonStructure(mixed $value): array
+    {
+        if ($value instanceof stdClass) {
+            return ['object', $this->jsonObjectStructure(get_object_vars($value))];
+        }
+
+        if (is_array($value)) {
+            if (array_is_list($value)) {
+                $items = [];
+
+                foreach ($value as $item) {
+                    $items[] = $this->jsonStructure($item);
+                }
+
+                return ['list', $items];
+            }
+
+            return ['object', $this->jsonObjectStructure($value)];
+        }
+
+        if ($value === null || is_bool($value) || is_int($value) || is_float($value) || is_string($value)) {
+            return ['scalar', $value];
+        }
+
+        throw new UnexpectedValueException('toHaveJson() expects a JSON-compatible scalar, array, stdClass or null value.');
+    }
+
+    /**
+     * @param array<array-key, mixed> $properties
+     * @return array<string, mixed>
+     */
+    private function jsonObjectStructure(array $properties): array
+    {
+        $normalized = [];
+
+        foreach ($properties as $key => $value) {
+            $normalized[(string) $key] = $this->jsonStructure($value);
+        }
+
+        ksort($normalized);
+
+        return $normalized;
+    }
+
+    private function fail(string $reason, ?Throwable $previous = null): never
+    {
+        throw new AssertionFailure($reason, $this->context, $previous);
+    }
+}
