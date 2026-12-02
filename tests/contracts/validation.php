@@ -81,7 +81,16 @@ function removeTree(string $dir): void
         }
 
         $path = $item->getPathname();
+
+        if (!is_writable($path)) {
+            chmod($path, 0o777);
+        }
+
         $item->isDir() ? rmdir($path) : unlink($path);
+    }
+
+    if (!is_writable($dir)) {
+        chmod($dir, 0o777);
     }
 
     rmdir($dir);
