@@ -9,6 +9,7 @@
 
 ### Added
 
+- Optional PSR-7 response expectations through `expectResponse()` and `ResponseExpectation`, with exact status/header/body checks, strict structural JSON comparison, seekable-stream preservation, `psr/http-message` as a Composer suggestion rather than a runtime dependency, and framework-independent/Kaly TestClient documentation.
 - Experimental opt-in explicit success cache spike: `TestDefinition::cacheable()`,
   `--cache`, `--refresh-cache`, local atomic success entries, explicit cached
   reporting and cache timing metrics. The spike is disabled by default and is

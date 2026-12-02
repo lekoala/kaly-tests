@@ -6,6 +6,8 @@ namespace Kaly\Tests;
 
 use Closure;
 use Kaly\Tests\Assertion\Expectation;
+use Kaly\Tests\Assertion\ResponseExpectation;
+use Psr\Http\Message\ResponseInterface;
 use Kaly\Tests\Definition\TestDefinition;
 use Kaly\Tests\Execution\SkipSignal;
 
@@ -23,6 +25,14 @@ function test(string $name, Closure $callback): TestDefinition
 function expect(mixed $actual, string $context = ''): Expectation
 {
     return new Expectation($actual, $context);
+}
+
+/**
+ * Start a PSR-7 response assertion chain.
+ */
+function expectResponse(ResponseInterface $response, string $context = ''): ResponseExpectation
+{
+    return new ResponseExpectation($response, $context);
 }
 
 /**
