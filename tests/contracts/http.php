@@ -82,8 +82,8 @@ register_shutdown_function(static function (): void {
     }
 });
 
-/** @param list<string> $command @return array{exit:int,stdout:string,stderr:string} */
-function runProcess(array $command, string $cwd): array
+/** @param list<string>|string $command @return array{exit:int,stdout:string,stderr:string} */
+function runProcess(array|string $command, string $cwd): array
 {
     $process = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $cwd);
     check(is_resource($process), 'Process must start.');
@@ -206,7 +206,8 @@ file_put_contents($consumer . '/composer.json', json_encode([
 ], JSON_PRETTY_PRINT));
 $composerBinary = getenv('COMPOSER_BINARY');
 $composerBinary = is_string($composerBinary) && $composerBinary !== '' ? $composerBinary : 'composer';
-$install = runProcess([$composerBinary, 'install', '--no-dev', '--no-interaction', '--quiet'], $consumer);
+$installCommand = implode(' ', array_map('escapeshellarg', [$composerBinary, 'install', '--no-dev', '--no-interaction', '--quiet']));
+$install = runProcess($installCommand, $consumer);
 checkSame(0, $install['exit'], 'A consumer can install kaly-tests without development dependencies. ' . $install['stderr']);
 $installed = json_decode((string) file_get_contents($consumer . '/vendor/composer/installed.json'), true);
 $names = array_column($installed['packages'] ?? [], 'name');
@@ -222,7 +223,7 @@ return [
     }),
 ];
 TEST);
-$plain = runProcess([PHP_BINARY, 'vendor/bin/kaly-tests', '--tests=tests'], $consumer);
+$plain = runProcess([PHP_BINARY, 'vendor/lekoala/kaly-tests/bin/kaly-tests', '--tests=tests'], $consumer);
 checkSame(0, $plain['exit'], 'A consumer without PSR-7 can execute ordinary tests.');
 
 echo 'HTTP contract harness completed (' . HttpHarnessState::$checks . " checks).\n";
