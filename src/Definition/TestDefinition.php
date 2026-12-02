@@ -7,6 +7,7 @@ namespace Kaly\Tests\Definition;
 use Closure;
 use InvalidArgumentException;
 
+use function array_keys;
 use function get_debug_type;
 use function is_array;
 use function is_string;
@@ -25,6 +26,9 @@ final class TestDefinition
     private array $cases = [];
 
     private ?string $skipReason = null;
+
+    /** @var list<string>|null */
+    private ?array $reusableClasses = null;
 
     public function __construct(
         private readonly string $name,
@@ -92,6 +96,38 @@ final class TestDefinition
         return $this;
     }
 
+    /**
+     * Permit reuse of a successful validation when its relevant inputs and
+     * execution conditions remain equivalent.
+     *
+     * This is an explicit author contract: the engine does not prove purity
+     * and does not discover transitive dependencies. The class list is the
+     * current experimental validation boundary, not a promise that this will
+     * always be the only way to declare application dependencies.
+     */
+    public function reusable(string ...$classes): self
+    {
+        $declared = [];
+
+        foreach ($this->reusableClasses ?? [] as $class) {
+            $declared[$class] = true;
+        }
+
+        foreach ($classes as $class) {
+            $class = trim($class);
+
+            if ($class === '') {
+                throw new InvalidArgumentException('A reusable dependency requires a non-empty class name.');
+            }
+
+            $declared[$class] = true;
+        }
+
+        $this->reusableClasses = array_keys($declared);
+
+        return $this;
+    }
+
     /** @internal */
     public function name(): string
     {
@@ -123,5 +159,14 @@ final class TestDefinition
     public function skipReason(): ?string
     {
         return $this->skipReason;
+    }
+
+    /**
+     * @internal
+     * @return list<string>|null
+     */
+    public function reusableClasses(): ?array
+    {
+        return $this->reusableClasses;
     }
 }

@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Replaced the experimental local success-cache spike with portable validation evidence: `reusable()`, `--write-evidence`, `--reuse-from`, Git Notes transport, explicit provenance and producer trust.
+- Added a configurable module root for changed-file selection and improved discovery diagnostics so PHP warnings/notices and unexpected output are reported separately with file and line details.
+
+### Added
+
+- Experimental opt-in explicit success cache spike: `TestDefinition::cacheable()`,
+  `--cache`, `--refresh-cache`, local atomic success entries, explicit cached
+  reporting and cache timing metrics. The spike is disabled by default and is
+  not a release commitment.
+
 ## 0.3.0 - 2026-11-30
 
 ### Added

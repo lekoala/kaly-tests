@@ -29,6 +29,11 @@ use Kaly\Tests\Selection\RunOutcome;
 use Kaly\Tests\Selection\Selection;
 use Kaly\Tests\Selection\SelectionConfig;
 use Kaly\Tests\Selection\SelectionReporter;
+use Kaly\Tests\Validation\EvidenceManifestBuilder;
+use Kaly\Tests\Validation\GitEvidenceNotes;
+use Kaly\Tests\Validation\ValidationFingerprinter;
+use Kaly\Tests\Validation\Verification;
+use Kaly\Tests\Validation\VerificationStats;
 use Throwable;
 
 use function array_diff;
@@ -98,6 +103,11 @@ use const STDOUT;
  *   workerTimeout: int,
  *   workerDir: ?string,
  *   allowRisky: bool,
+ *   reuseFrom: ?string,
+ *   writeEvidence: ?string,
+ *   evidenceProducer: string,
+ *   trustProducer: ?string,
+ *   environmentFingerprint: ?string,
  *   help: bool
  * }
  *
@@ -190,6 +200,7 @@ final class Application
         $this->assertOutputsDoNotOverwriteHistory(
             $options['json'],
             $options['plan'] ? null : $options['junit'],
+            $options['writeEvidence'],
             $historyPath,
         );
 
@@ -253,6 +264,7 @@ final class Application
             }
 
             if ($selection->isEmpty()) {
+                $this->writeEmptyEvidence($options['writeEvidence'], $options['evidenceProducer']);
                 $this->reportEmpty(
                     $selection->changes === [] ? 'no_workspace_changes' : 'no_relevant_changes',
                     $options['json'],
@@ -321,6 +333,11 @@ final class Application
 
         if ($plans === [] && $planning->errors === []) {
             $emptyReason = $planning->plans === [] ? 'no_tests_found' : 'excluded_by_filters';
+
+            if ($emptyReason !== 'no_tests_found') {
+                $this->writeEmptyEvidence($options['writeEvidence'], $options['evidenceProducer']);
+            }
+
             $this->reportEmpty(
                 $emptyReason,
                 $options['json'],
@@ -365,6 +382,77 @@ final class Application
             }
         }
 
+        $executionPlans = $plans;
+        $verificationStats = null;
+        $verification = null;
+        $verificationApplication = null;
+        $evidenceBuilder = null;
+        $evidenceCommit = null;
+
+        if ($options['reuseFrom'] !== null || $options['writeEvidence'] !== null) {
+            $notes = new GitEvidenceNotes();
+            $evidenceCases = [];
+
+            if ($options['writeEvidence'] !== null) {
+                $evidenceCommit = $notes->resolveCommit($this->root, 'HEAD');
+                $evidenceBuilder = new EvidenceManifestBuilder();
+            }
+
+            if ($options['reuseFrom'] !== null) {
+                $evidence = $notes->load($this->root, $options['reuseFrom']);
+
+                if ($evidence->warning !== null) {
+                    fwrite(STDERR, 'kaly-tests: ' . $evidence->warning . ".
+");
+                }
+
+                if ($options['trustProducer'] === null) {
+                    $evidenceCases = $evidence->cases;
+                } else {
+                    $totalRecords = 0;
+                    $trustedRecords = 0;
+
+                    foreach ($evidence->cases as $caseId => $records) {
+                        foreach ($records as $key => $record) {
+                            $totalRecords++;
+
+                            if ($record['provenance']['producer'] !== $options['trustProducer']) {
+                                continue;
+                            }
+
+                            $evidenceCases[$caseId][$key] = $record;
+                            $trustedRecords++;
+                        }
+                    }
+
+                    if ($trustedRecords < $totalRecords) {
+                        fwrite(STDERR, sprintf(
+                            "kaly-tests: %d validation evidence record(s) from untrusted original producers are not trusted; executing those cases.
+",
+                            $totalRecords - $trustedRecords,
+                        ));
+                    }
+                }
+            }
+
+            $verificationStats = new VerificationStats($history?->marker() !== null);
+            $fingerprinter = new ValidationFingerprinter(
+                $this->root,
+                $bootstrapPath,
+                $resourcesPath,
+                $options['workers'] > 1 ? 'parallel' : 'sequential',
+                $options['environmentFingerprint'],
+            );
+            $verification = new Verification(
+                $fingerprinter,
+                $verificationStats,
+                $evidenceCases,
+                $evidenceBuilder,
+            );
+            $verificationApplication = $verification->apply($plans, $history?->testIds() ?? []);
+            $executionPlans = $verificationApplication->plans;
+        }
+
         $executionStartedAt = hrtime(true);
 
         if ($options['workers'] > 1) {
@@ -377,17 +465,35 @@ final class Application
                 $runContext,
                 $options['workerTimeout'],
             );
-            $raw = $pool->run($plans, $planning->errors);
+            $raw = $pool->run($executionPlans, $planning->errors);
         } else {
             $pid = getmypid();
             $workerContext = new WorkerContext($runContext, 1, $pid === false ? 0 : $pid);
-            $raw = (new Runner($resources, $workerContext))->run($plans);
+            $raw = (new Runner($resources, $workerContext))->run($executionPlans);
         }
 
         $executionMs = (hrtime(true) - $executionStartedAt) / 1_000_000;
+        $executedResults = $raw->results;
+
+        if ($verification !== null && $verificationApplication !== null) {
+            if ($evidenceBuilder !== null && $evidenceCommit !== null) {
+                $verification->collectExecutedEvidence(
+                    $executedResults,
+                    $verificationApplication->executedFingerprints,
+                    $evidenceCommit,
+                    $options['evidenceProducer'],
+                );
+            }
+
+            $executedResults = $verification->mergeResults(
+                $verificationApplication->reusedResults,
+                $executedResults,
+                $expectedIds,
+            );
+        }
 
         $result = new RunResult(
-            $raw->results,
+            $executedResults,
             $planning->errors,
             $raw->durationMs,
             $raw->workerResources,
@@ -398,10 +504,36 @@ final class Application
             $raw->resourceStats,
         );
 
+        $evidencePath = $options['writeEvidence'];
+
+        if ($evidenceBuilder !== null && $evidenceCommit !== null && $evidencePath !== null) {
+            if (!$result->isSuccessful($options['allowRisky'])) {
+                fwrite(STDERR, "kaly-tests: validation evidence was not written because the run was not successful.
+");
+            } elseif ((new GitEvidenceNotes())->resolveCommit($this->root, 'HEAD') !== $evidenceCommit) {
+                fwrite(STDERR, "kaly-tests: validation evidence was not written because HEAD changed during the run.
+");
+            } elseif (!$evidenceBuilder->writeTo(
+                $this->absolute($evidencePath),
+                $evidenceCommit,
+                $options['evidenceProducer'],
+            )) {
+                throw new InvalidArgumentException(
+                    'Cannot write validation evidence: ' . $this->absolute($evidencePath),
+                );
+            }
+        }
+
         if ($history !== null) {
             $statuses = [];
 
-            foreach ($raw->results as $case) {
+            foreach ($result->results as $case) {
+                // A validation reuse is not fresh execution evidence. It must not erase
+                // a failure recorded by another run while this one was active.
+                if ($case->evidenceReused) {
+                    continue;
+                }
+
                 $statuses[$case->id] = $case->status;
             }
 
@@ -458,8 +590,15 @@ final class Application
         fwrite(STDOUT, $reporter->report($result, $options['allowRisky']));
         fwrite(STDOUT, $reporter->phasesLine($phases) . "\n");
 
+        if ($verificationStats !== null) {
+            fwrite(STDOUT, $verificationStats->line() . "\n");
+        }
+
         if ($options['json'] !== null) {
-            $this->writeJson($options['json'], (new JsonReporter())->document($result, $phases, $selection, $scope));
+            $this->writeJson(
+                $options['json'],
+                (new JsonReporter())->document($result, $phases, $selection, $scope, null, $verificationStats?->document()),
+            );
         }
 
         if ($options['junit'] !== null) {
@@ -497,6 +636,11 @@ final class Application
      *   workerTimeout: int,
      *   workerDir: ?string,
      *   allowRisky: bool,
+     *   reuseFrom: ?string,
+     *   writeEvidence: ?string,
+     *   evidenceProducer: string,
+     *   trustProducer: ?string,
+     *   environmentFingerprint: ?string,
      *   help: bool
      * }
      */
@@ -524,6 +668,11 @@ final class Application
             'workerTimeout' => WorkerPool::DEFAULT_WORKER_TIMEOUT,
             'workerDir' => null,
             'allowRisky' => false,
+            'reuseFrom' => null,
+            'writeEvidence' => null,
+            'evidenceProducer' => 'local',
+            'trustProducer' => null,
+            'environmentFingerprint' => null,
             'help' => false,
         ];
 
@@ -552,6 +701,46 @@ final class Application
 
             if ($argument === '--no-failed-history') {
                 $options['noFailedHistory'] = true;
+                continue;
+            }
+
+            if (str_starts_with($argument, '--reuse-from=')) {
+                $options['reuseFrom'] = trim(substr($argument, 13));
+                continue;
+            }
+
+            if (str_starts_with($argument, '--write-evidence=')) {
+                $options['writeEvidence'] = $this->pathValue($argument, 17, '--write-evidence');
+                continue;
+            }
+
+            if (str_starts_with($argument, '--evidence-producer=')) {
+                $options['evidenceProducer'] = trim(substr($argument, 20));
+
+                if ($options['evidenceProducer'] === '') {
+                    throw new InvalidArgumentException('--evidence-producer requires a non-empty producer name.');
+                }
+
+                continue;
+            }
+
+            if (str_starts_with($argument, '--trust-producer=')) {
+                $options['trustProducer'] = trim(substr($argument, 17));
+
+                if ($options['trustProducer'] === '') {
+                    throw new InvalidArgumentException('--trust-producer requires a non-empty producer name.');
+                }
+
+                continue;
+            }
+
+            if (str_starts_with($argument, '--environment-fingerprint=')) {
+                $options['environmentFingerprint'] = trim(substr($argument, 26));
+
+                if ($options['environmentFingerprint'] === '') {
+                    throw new InvalidArgumentException('--environment-fingerprint requires a non-empty value.');
+                }
+
                 continue;
             }
 
@@ -641,6 +830,42 @@ final class Application
             }
 
             throw new InvalidArgumentException('Unknown option: ' . $argument);
+        }
+
+        if ($options['plan'] && $options['writeEvidence'] !== null) {
+            throw new InvalidArgumentException('--write-evidence requires real execution and cannot be combined with --plan.');
+        }
+
+        if ($options['workers'] > 1 && ($options['reuseFrom'] !== null || $options['writeEvidence'] !== null)) {
+            throw new InvalidArgumentException(
+                'Validation evidence reuse and production are sequential-only in this experimental release; use --workers=1.',
+            );
+        }
+
+        $reportOutputs = [
+            '--json' => $options['json'],
+            '--junit' => $options['junit'],
+            '--write-evidence' => $options['writeEvidence'],
+        ];
+        $seenOutputs = [];
+
+        foreach ($reportOutputs as $option => $path) {
+            if ($path === null) {
+                continue;
+            }
+
+            $absolute = $this->absolute($path);
+
+            if (isset($seenOutputs[$absolute])) {
+                throw new InvalidArgumentException(sprintf(
+                    '%s and %s cannot write to the same file: %s',
+                    $seenOutputs[$absolute],
+                    $option,
+                    $path,
+                ));
+            }
+
+            $seenOutputs[$absolute] = $option;
         }
 
         return $options;
@@ -932,6 +1157,21 @@ final class Application
         return $this->absolute('.kaly-tests/compositions/' . $this->compositionSlug($resourcesPath) . '.json');
     }
 
+    private function writeEmptyEvidence(?string $path, string $producer): void
+    {
+        if ($path === null) {
+            return;
+        }
+
+        $commit = (new GitEvidenceNotes())->resolveCommit($this->root, 'HEAD');
+
+        if (!(new EvidenceManifestBuilder())->writeTo($this->absolute($path), $commit, $producer)) {
+            throw new InvalidArgumentException(
+                'Cannot write validation evidence: ' . $this->absolute($path),
+            );
+        }
+    }
+
     /**
      * Reject a report path that resolves to the failure history.
      *
@@ -943,9 +1183,14 @@ final class Application
     private function assertOutputsDoNotOverwriteHistory(
         ?string $json,
         ?string $junit,
+        ?string $evidenceManifest,
         string $historyPath,
     ): void {
-        $outputs = ['--json' => $json, '--junit' => $junit];
+        $outputs = [
+            '--json' => $json,
+            '--junit' => $junit,
+            '--write-evidence' => $evidenceManifest,
+        ];
 
         foreach ($outputs as $option => $path) {
             if ($path === null || !$this->samePath($this->absolute($path), $historyPath)) {
@@ -1322,6 +1567,13 @@ Usage: kaly-tests [options]
   --changed[=REF]       Run tests affected by workspace changes (or changes since REF)
   --failed-history=FILE Failure history (default: .kaly-tests/failed.json)
   --no-failed-history   Do not read or write the failure history
+  --reuse-from=REF      Reuse validated successes attested for REF in Git notes
+  --write-evidence=FILE Execute reusable cases and write validation evidence artifact
+  --evidence-producer=NAME
+                        Producer name written to evidence (default: local)
+  --trust-producer=NAME Accept evidence only from this original producer
+  --environment-fingerprint=VALUE
+                        Additional explicit execution-environment identity
   --filter=REGEX        Run cases whose id matches
   --without=TAG[,TAG]   Skip tests using any of these resource tags
   --requires=TAG[,TAG]  Run only tests using all of these tags

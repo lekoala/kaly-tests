@@ -20,5 +20,11 @@ final class TestResult
         public readonly array $resources = [],
         public readonly ?string $location = null,
         public readonly ?int $workerId = null,
+        public readonly bool $evidenceReused = false,
+        public readonly int $evidenceAssertions = 0,
+        public readonly float $evidenceAvoidedMs = 0.0,
+        public readonly ?string $evidenceSource = null,
+        public readonly ?string $evidenceCommit = null,
+        public readonly ?string $evidenceProducer = null,
     ) {}
 }

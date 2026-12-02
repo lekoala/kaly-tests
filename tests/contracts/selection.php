@@ -381,6 +381,36 @@ $selection = select($root, $config);
 checkContains('tests/Booking/Service.test.php', implode(',', $selection->files), 'Repeated module() calls keep every dependency.');
 checkContains('tests/Shared/Util.test.php', implode(',', $selection->files), 'The shared module still selects its own tests.');
 
+[$root] = repository();
+$config = SelectionConfig::create()
+    ->tests('tests')
+    ->moduleRoot('modules')
+    ->module('Booking', 'Shared')
+    ->module('Billing', 'Shared');
+put($root, 'modules/Shared/Util.php', "<?php // changed\n");
+$selection = select($root, $config);
+checkContains('tests/Shared/Util.test.php', implode(',', $selection->files), 'A configurable module root selects the changed module tests.');
+checkContains('tests/Booking/Service.test.php', implode(',', $selection->files), 'A configurable module root selects transitive consumers.');
+check(!$selection->fullRun, 'A configurable module root does not force a full run for a known module.');
+put($root, 'src/Shared/Util.php', "<?php // old root\n");
+$oldRootSelection = select($root, $config);
+check($oldRootSelection->fullRun, 'The former src root is unclassified once moduleRoot is configured.');
+
+[$root] = repository();
+$config = SelectionConfig::create()
+    ->tests('tests')
+    ->moduleRoot('modules')
+    ->map('modules/Booking', 'tests/View')
+    ->module('Booking');
+put($root, 'modules/Booking/Page.php', "<?php // changed\n");
+$selection = select($root, $config);
+checkSame(['tests/View/List.test.php'], $selection->files, 'An explicit map is matched against the configurable module root.');
+git($root, ['add', 'modules/Booking/Page.php']);
+git($root, ['commit', '-m', 'add module file']);
+git($root, ['mv', 'modules/Booking/Page.php', 'modules/Booking/Renamed.php']);
+$selection = select($root, $config);
+check($selection->fullRun, 'A rename inside the configurable module root falls back to a full run.');
+
 [$root, $config] = repository();
 put($root, 'templates/list.php', "<?php // changed\n");
 $selection = select($root, $config);

@@ -19,6 +19,8 @@ use function is_dir;
 use function ob_end_clean;
 use function ob_get_clean;
 use function ob_start;
+use function restore_error_handler;
+use function set_error_handler;
 use function preg_match;
 use function rtrim;
 use function sprintf;
@@ -28,6 +30,7 @@ use function str_starts_with;
 use function strlen;
 use function substr;
 use function trim;
+use function var_export;
 use function usort;
 
 /**
@@ -141,7 +144,22 @@ final class Discovery
     private function load(string $file, string $relative): array
     {
         $bufferLevel = ob_get_level();
+        $diagnostics = [];
         ob_start();
+        set_error_handler(static function (int $severity, string $message, string $errorFile, int $line) use (&$diagnostics): bool {
+            if ((error_reporting() & $severity) === 0) {
+                return true;
+            }
+
+            $diagnostics[] = [
+                'severity' => $severity,
+                'message' => $message,
+                'file' => $errorFile,
+                'line' => $line,
+            ];
+
+            return true;
+        });
 
         try {
             // A static closure keeps Discovery's locals ($this, $relative,
@@ -161,14 +179,39 @@ final class Discovery
                 $exception::class,
                 $exception->getMessage(),
             ), 0, $exception);
+        } finally {
+            restore_error_handler();
         }
 
         $output = (string) ob_get_clean();
 
+        if ($diagnostics !== []) {
+            $details = [];
+
+            foreach ($diagnostics as $diagnostic) {
+                $details[] = $this->diagnosticName($diagnostic['severity']) . ":
+"
+                    . $diagnostic['message'] . "
+"
+                    . 'at ' . $diagnostic['file'] . ':' . $diagnostic['line'];
+            }
+
+            throw new DiscoveryError(sprintf(
+                "Discovery failed in %s
+
+%s",
+                $relative,
+                implode("
+
+", $details),
+            ));
+        }
+
         if (trim($output) !== '') {
             throw new DiscoveryError(sprintf(
-                'Test file "%s" produced output during discovery. Test files must only return definitions.',
+                'Test file produced unexpected output during discovery in %s: %s',
                 $relative,
+                var_export($output, true),
             ));
         }
 
@@ -203,6 +246,19 @@ final class Discovery
 
         /** @var list<TestDefinition> $definitions */
         return $definitions;
+    }
+
+    private function diagnosticName(int $severity): string
+    {
+        return match ($severity) {
+            E_WARNING => 'PHP Warning',
+            E_USER_WARNING => 'PHP User Warning',
+            E_NOTICE => 'PHP Notice',
+            E_USER_NOTICE => 'PHP User Notice',
+            E_DEPRECATED => 'PHP Deprecated',
+            E_USER_DEPRECATED => 'PHP User Deprecated',
+            default => 'PHP Diagnostic',
+        };
     }
 
     private function absolute(string $directory, string $root): string

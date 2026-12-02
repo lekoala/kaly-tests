@@ -20,14 +20,14 @@ function skip(string $reason): never;
 
 | Contract | Namespace | Signature |
 | --- | --- | --- |
-| `TestDefinition` | `Kaly\Tests\Definition` | `with(array ...$rows): self`, `withNamed(string $name, array $arguments = []): self`, `withDataset(iterable $cases): self`, `skip(string $reason): self` |
+| `TestDefinition` | `Kaly\Tests\Definition` | `with(array ...$rows): self`, `withNamed(string $name, array $arguments = []): self`, `withDataset(iterable $cases): self`, `skip(string $reason): self`, `reusable(string ...$classes): self` |
 | `Expectation` | `Kaly\Tests\Assertion` | `toBe`, `notToBe`, `toEqual`, `notToEqual`, `toBeTrue`, `toBeFalse`, `toBeNull`, `notToBeNull`, `toBeInstanceOf(string $class)`, `toBeEmpty()`, `notToBeEmpty()`, `toHaveCount(int $expected)`, `toContain(mixed $needle)`, `notToContain(mixed $needle)`, `toHaveKey(int\|string $key)`, `notToHaveKey(int\|string $key)`, `toMatch(string $pattern)`, `toStartWith(string $prefix)`, `toEndWith(string $suffix)`, `toBeGreaterThan`, `toBeGreaterThanOrEqual`, `toBeLessThan`, `toBeLessThanOrEqual` (`int\|float`), `toBeString`, `toBeInt`, `toBeFloat`, `toBeArray`, `toBeBool`, `toBeFile`, `toBeDirectory`, `toThrow(string $expectedClass, ?string $messageContains = null)` |
 | `ResourceDefinitions` | `Kaly\Tests\Resource` | `create(): self`, `factory(string $id, Closure $factory, ?Closure $release = null, Scope $scope = Scope::Test): self`, `tag(string $id, string ...$tags): self` |
 | `Scope` | `Kaly\Tests\Resource` | Enum cases `Test` (`test`) and `Worker` (`worker`) |
 | `RunContext` | `Kaly\Tests\Resource` | `final readonly class`: `string $id`, `string $composition`, `int $workerCount` |
 | `WorkerContext` | `Kaly\Tests\Resource` | `final readonly class`: `RunContext $run`, `int $id`, `int $pid` |
 | `Runtime` | `Kaly\Tests` | `__construct(ResourceDefinitions $resources)`, `invoke(Closure $callback): mixed` |
-| `SelectionConfig` | `Kaly\Tests\Selection` | `create(): self`, `tests(string ...$directories): self`, `map(string $source, string $target): self`, `invalidateOn(string ...$paths): self`, `module(string $module, string ...$dependsOn): self` |
+| `SelectionConfig` | `Kaly\Tests\Selection` | `create(): self`, `tests(string ...$directories): self`, `map(string $source, string $target): self`, `invalidateOn(string ...$paths): self`, `moduleRoot(string $root): self`, `module(string $module, string ...$dependsOn): self` |
 
 `TestDefinition` is returned by a test file. `Expectation` accepts the exact
 method list above; there is no `__call()` and no generated assertion. `map()`
@@ -58,8 +58,10 @@ its message.
 | `ResourceException` | `Kaly\Tests\Resource` | Resource definition, acquisition or cleanup failure, or an invalid `Runtime` signature |
 | `SelectionError` | `Kaly\Tests\Selection` | Invalid selection configuration or Git context |
 
-`DiscoveryError`, `PlanningError` and `PlanningResult` are internal. Discovery
-failures reach the CLI with exit `2`, except an inventory without any test file,
+`DiscoveryError`, `PlanningError` and `PlanningResult` are internal. Definition files
+must not produce output; discovery reports unexpected output separately from
+PHP warnings, notices and deprecations, preserving file and line details and
+restoring the error handler. Discovery failures reach the CLI with exit `2`, except an inventory without any test file,
 which is reported as `no_tests_found` with exit `1`. Planning failures are
 reported per test with exit `1`. Callers that use those internals directly are
 relying on an internal contract.
@@ -76,6 +78,11 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--changed[=REF]` | off | Select from working-tree changes, optionally since a Git reference |
 | `--failed-history=FILE` | per resolved resources file: `.kaly-tests/failed.json` for `tests/resources.php`, `.kaly-tests/compositions/<path>.json` otherwise | Failure history store |
 | `--no-failed-history` | off | Do not read or write failure history |
+| `--reuse-from=REF` | off | Reuse validation evidence attested for REF in Git notes (experimental spike) |
+| `--write-evidence=FILE` | off | Execute reusable cases and write a validation evidence artifact |
+| `--evidence-producer=NAME` | `local` | Producer name written to evidence |
+| `--trust-producer=NAME` | none | Accept evidence only from this original execution producer |
+| `--environment-fingerprint=VALUE` | none | Mix an explicit reproducible execution-environment identity into evidence fingerprints |
 | `--filter=REGEX` | none | Keep cases whose id matches; a bare value is a literal substring |
 | `--without=TAG[,TAG]` | none | Skip plans using any listed resource tag; repeatable, values accumulate |
 | `--requires=TAG[,TAG]` | none | Keep only plans using all listed tags; repeatable, values accumulate |
@@ -104,6 +111,11 @@ The CLI writes the final report, the plan and an empty-selection outcome to
 stdout. Selection diagnostics, warnings, history pruning and configuration
 errors go to stderr. No diagnostic is printed to stdout before the tests run.
 
+`--write-evidence` requires real execution and cannot be combined with `--plan`. Evidence reuse and production are sequential-only in this experimental release and are rejected with `--workers` greater than 1.
+`--json`, `--junit` and `--write-evidence` must use distinct files. A successful
+empty selection writes an empty evidence manifest so publishers never mistake a
+stale artifact for the current result; a failed inventory writes nothing.
+
 `--bootstrap` is optional. Its path is resolved relative to the current working
 directory unless absolute. The CLI loads it after argument validation and
 before the resource and selection definitions, so a project autoloader is
@@ -119,7 +131,7 @@ exits with `2`. A changed bootstrap inside the workspace invalidates
 `runId` (the current invocation), `composition`,
 `workerCount`, `totals`, `phases`, `planningErrors`, `runtimeErrors`, `missing`,
 `emptyReason`, `scope`, `workerResources`, `workers`, `resourceStats`,
-`selection` (or `null` without `--changed`) and `tests`.
+`selection` (or `null` without `--changed`), `verification` (or `null` when evidence verification is disabled) and `tests`.
 `totals.expected` counts the planned cases and `missing` lists the planned ids
 that produced no terminal result; the text report prints a `MISSING` line for
 each one and the run exits with `1`.
@@ -128,10 +140,12 @@ each one and the run exits with `1`.
 `busyMs`, `idleMs`, `status`, `exitCode`). `resourceStats` aggregates per
 resource (`scope`, `acquisitions`, `acquisitionMs`, `cleanupMs`). Each test
 exposes `id`, `status`, `message`, `location`, `assertions`, `durationMs`,
-`acquisitionMs`, `testMs`, `cleanupMs`, `resources` and `workerId`.
+`acquisitionMs`, `testMs`, `cleanupMs`, `resources`, `workerId`, `evidenceStatus`
+(`validation-reuse` or `executed`), `evidenceAssertions`, `evidenceCommit` and
+`evidenceProducer`.
 
 `--junit=FILE` writes JUnit XML generated from the consolidated supervisor
-result. `<testsuites>` is named after the composition and `<testsuite>` elements
+result; a validation-reused passed case carries `<system-out>validation reuse</system-out>`. `<testsuites>` is named after the composition and `<testsuite>` elements
 are grouped by logical test file (never by worker process), so CI test
 identities remain stable across sequential and parallel runs.
 
@@ -234,6 +248,16 @@ run would silently lose the failures it should reselect. The comparison is
 lexical: relative aliases such as `./failed.json` are detected, symlinks are
 not.
 
+## Experimental portable validation evidence
+
+`TestDefinition::reusable(string ...$classes)` declares that successful validation
+evidence may be reused while its explicit fingerprint and execution conditions
+remain equivalent. The contract is the author's: the engine does not prove
+purity and does not discover transitive dependencies. Evidence production and
+verification are disabled by default; use `--write-evidence` and
+`--reuse-from` explicitly. See [Portable validation evidence](validation-evidence.md)
+for fingerprints, provenance, trust, failure-history interaction and reporting.
+
 ## Compatibility
 
 - Minimum PHP: 8.3.
@@ -257,8 +281,9 @@ not.
   resource cleanup (such as external database schemas). Use `RunContext::$id`
   and `WorkerContext::$id` to namespace external state so concurrent runs do not
   collide.
-- Success caching, coverage, native mocking, PHPUnit compatibility, sharding and
-  a plugin system are not part of 0.2.
+- Coverage, native mocking, PHPUnit compatibility, sharding and a plugin system
+  are not part of 0.2. Portable validation evidence in [Validation evidence](validation-evidence.md)
+  is an experimental spike, not a release commitment.
 - Internals are not public contracts: discovery, planner, container, runner,
   worker pool/protocol, selectors, Git changes, failure history, reporters,
   `Assertions`, `Export` and the CLI application are all `@internal`.

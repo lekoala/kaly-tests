@@ -1,0 +1,470 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Independent contract harness for portable validation evidence.
+ *
+ * Uses CLI black-box scenarios and explicit checks; the runner is never used
+ * to judge its own verification behavior.
+ */
+
+require dirname(__DIR__, 2) . '/vendor/autoload.php';
+
+$expectedAssertions = getenv('KALY_TEST_EXPECT_ASSERTIONS');
+
+if ($expectedAssertions !== false && (string) ini_get('zend.assertions') !== $expectedAssertions) {
+    fwrite(STDERR, 'FAIL: zend.assertions mismatch in validation harness.' . "\n");
+    exit(1);
+}
+
+echo 'Validation contract harness running with zend.assertions=' . ini_get('zend.assertions') . ".\n";
+
+final class ValidationHarnessState
+{
+    public static int $checks = 0;
+
+    /** @var list<string> */
+    public static array $directories = [];
+}
+
+function check(bool $condition, string $message): void
+{
+    ValidationHarnessState::$checks++;
+
+    if (!$condition) {
+        fwrite(STDERR, 'FAIL: ' . $message . "\n");
+        exit(1);
+    }
+}
+
+function checkSame(mixed $expected, mixed $actual, string $message): void
+{
+    ValidationHarnessState::$checks++;
+
+    if ($expected !== $actual) {
+        fwrite(STDERR, 'FAIL: ' . $message . "\n"
+            . '  expected: ' . var_export($expected, true) . "\n"
+            . '  actual:   ' . var_export($actual, true) . "\n");
+        exit(1);
+    }
+}
+
+function makeTempDir(string $prefix): string
+{
+    $dir = rtrim(sys_get_temp_dir(), '/\\') . '/' . $prefix . '-' . bin2hex(random_bytes(6));
+
+    if (!mkdir($dir, 0o777, true) && !is_dir($dir)) {
+        fwrite(STDERR, 'FAIL: Cannot create temp dir.' . "\n");
+        exit(1);
+    }
+
+    ValidationHarnessState::$directories[] = $dir;
+
+    return $dir;
+}
+
+function removeTree(string $dir): void
+{
+    if (!is_dir($dir)) {
+        return;
+    }
+
+    $iterator = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST,
+    );
+
+    foreach ($iterator as $item) {
+        if (!$item instanceof SplFileInfo) {
+            continue;
+        }
+
+        $path = $item->getPathname();
+
+        if (!is_writable($path)) {
+            chmod($path, 0o777);
+        }
+
+        $item->isDir() ? rmdir($path) : unlink($path);
+    }
+
+    if (!is_writable($dir)) {
+        chmod($dir, 0o777);
+    }
+
+    rmdir($dir);
+}
+
+register_shutdown_function(static function (): void {
+    foreach (ValidationHarnessState::$directories as $directory) {
+        removeTree($directory);
+    }
+});
+
+function putFile(string $root, string $relative, string $contents): void
+{
+    $path = $root . '/' . ltrim($relative, '/');
+    $directory = dirname($path);
+
+    if (!is_dir($directory) && !mkdir($directory, 0o777, true) && !is_dir($directory)) {
+        fwrite(STDERR, 'FAIL: Cannot create fixture directory.' . "\n");
+        exit(1);
+    }
+
+    file_put_contents($path, $contents);
+}
+
+/** @param list<string> $args @return array{exit: int, stdout: string, stderr: string} */
+function runProcess(array $args, string $cwd): array
+{
+    $stdoutFile = tempnam(sys_get_temp_dir(), 'kaly-validation-out-');
+    $stderrFile = tempnam(sys_get_temp_dir(), 'kaly-validation-err-');
+    $pipes = [];
+    $process = proc_open(
+        $args,
+        [0 => ['pipe', 'r'], 1 => ['file', $stdoutFile, 'w'], 2 => ['file', $stderrFile, 'w']],
+        $pipes,
+        $cwd,
+    );
+
+    if (!is_resource($process)) {
+        fwrite(STDERR, 'FAIL: Cannot launch process.' . "\n");
+        exit(1);
+    }
+
+    fclose($pipes[0]);
+    $exit = proc_close($process);
+    $stdout = (string) file_get_contents($stdoutFile);
+    $stderr = (string) file_get_contents($stderrFile);
+    unlink($stdoutFile);
+    unlink($stderrFile);
+
+    return ['exit' => $exit, 'stdout' => $stdout, 'stderr' => $stderr];
+}
+
+/** @param list<string> $args @return array{exit: int, stdout: string, stderr: string} */
+function runGit(string $root, array $args, bool $required = true): array
+{
+    $result = runProcess(array_merge(['git', '-C', $root, '-c', 'user.name=Probe', '-c', 'user.email=probe@example.com'], $args), $root);
+
+    if ($required && $result['exit'] !== 0) {
+        fwrite(STDERR, 'FAIL: git ' . implode(' ', $args) . "\n" . $result['stderr']);
+        exit(1);
+    }
+
+    return $result;
+}
+
+/** @param list<string> $args @return array{exit: int, stdout: string, stderr: string} */
+function runCli(string $cwd, array $args, array $phpArgs = []): array
+{
+    $bin = dirname(__DIR__, 2) . '/bin/kaly-tests';
+
+    return runProcess(array_merge([PHP_BINARY], $phpArgs, [$bin], $args), $cwd);
+}
+
+/** @param list<string> $args @return array{exit: int, stdout: string, stderr: string, json: array<array-key, mixed>} */
+function runJson(string $cwd, array $args, array $phpArgs = []): array
+{
+    $report = $cwd . '/run-report.json';
+
+    if (is_file($report)) {
+        unlink($report);
+    }
+
+    $result = runCli($cwd, array_merge($args, ['--json=run-report.json']), $phpArgs);
+    $decoded = json_decode((string) file_get_contents($report), true);
+    check(is_array($decoded), 'JSON report must decode for: ' . implode(' ', $args) . "\n" . $result['stdout'] . $result['stderr']);
+    $result['json'] = $decoded;
+
+    return $result;
+}
+
+function subjectCode(int $value = 42, string $marker = ''): string
+{
+    return <<<PHP
+<?php
+declare(strict_types=1);
+namespace CacheFixture;
+
+// {$marker}
+final class Subject
+{
+    public static function value(): int
+    {
+        return {$value};
+    }
+}
+PHP;
+}
+
+function makeGitProject(?string $testCode = null): string
+{
+    $root = makeTempDir('kaly-validation-contract-');
+    putFile($root, 'bootstrap.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+$loader = new \Composer\Autoload\ClassLoader();
+$loader->addPsr4('CacheFixture\\', __DIR__ . '/src/');
+$loader->register(true);
+PHP);
+    putFile($root, 'src/Subject.php', subjectCode());
+    putFile($root, 'tests/evidence.test.php', "<?php\ndeclare(strict_types=1);\n\n" . ($testCode ?? <<<'PHP'
+return [
+    \Kaly\Tests\test('pure value', function (): void {
+        \Kaly\Tests\expect(\CacheFixture\Subject::value())->toBe(42);
+    })->reusable(\CacheFixture\Subject::class),
+];
+PHP) . "\n");
+    runGit($root, ['init', '-q']);
+    runGit($root, ['add', 'bootstrap.php', 'src/Subject.php', 'tests/evidence.test.php']);
+    runGit($root, ['-c', 'user.name=Probe', '-c', 'user.email=probe@example.com', 'commit', '-qm', 'initial']);
+
+    return $root;
+}
+
+/** @param list<string> $files */
+function commitFiles(string $root, array $files, string $message): string
+{
+    runGit($root, array_merge(['add'], $files));
+    runGit($root, ['-c', 'user.name=Probe', '-c', 'user.email=probe@example.com', 'commit', '-qm', $message]);
+
+    return trim(runGit($root, ['rev-parse', 'HEAD'])['stdout']);
+}
+
+function head(string $root): string
+{
+    return trim(runGit($root, ['rev-parse', 'HEAD'])['stdout']);
+}
+
+function publishEvidence(string $root, string $file = 'evidence.json'): void
+{
+    runGit($root, ['notes', '--ref=kaly-tests', 'add', '-f', '-F', $file, 'HEAD']);
+}
+
+function cloneProject(string $root): string
+{
+    $clone = makeTempDir('kaly-validation-clone-');
+    rmdir($clone);
+    runProcess(['git', '-c', 'core.autocrlf=false', 'clone', '-q', $root, $clone], $root);
+    runGit($clone, ['fetch', 'origin', 'refs/notes/kaly-tests:refs/notes/kaly-tests']);
+
+    return $clone;
+}
+
+/** @return array<array-key, mixed> */
+function readJsonFile(string $path): array
+{
+    $decoded = json_decode((string) file_get_contents($path), true);
+    check(is_array($decoded), 'JSON file must decode: ' . $path);
+
+    return $decoded;
+}
+
+// Produce evidence, publish it explicitly through Git Notes, and reuse it.
+$root = makeGitProject();
+$write = runJson($root, ['--bootstrap=bootstrap.php', '--write-evidence=evidence.json', '--evidence-producer=ci-a']);
+checkSame(0, $write['exit'], 'Evidence production run passes.');
+checkSame(1, $write['json']['verification']['written'] ?? null, 'One fresh success is written as evidence.');
+$manifest = readJsonFile($root . '/evidence.json');
+$initialCommit = head($root);
+checkSame(2, $manifest['schemaVersion'] ?? null, 'Evidence manifest uses schema version 2.');
+checkSame($initialCommit, $manifest['commit'] ?? null, 'The manifest is contextualized by HEAD.');
+checkSame('ci-a', $manifest['producer'] ?? null, 'The producer is explicit.');
+checkSame(1, count($manifest['cases'] ?? []), 'One case is attested.');
+publishEvidence($root);
+
+$notesBefore = trim(runGit($root, ['rev-parse', 'refs/notes/kaly-tests'])['stdout']);
+$reuse = runJson($root, ['--bootstrap=bootstrap.php', '--reuse-from=HEAD']);
+$notesAfter = trim(runGit($root, ['rev-parse', 'refs/notes/kaly-tests'])['stdout']);
+checkSame(0, $reuse['exit'], 'Evidence reuse run passes.');
+check(str_contains($reuse['stdout'], 'REUSED'), 'Reused evidence is explicit in text output.');
+checkSame(1, $reuse['json']['verification']['reused'] ?? null, 'One proof is reused.');
+checkSame(0, $reuse['json']['tests'][0]['assertions'] ?? null, 'A reused proof has no fresh assertions.');
+checkSame(1, $reuse['json']['tests'][0]['evidenceAssertions'] ?? null, 'Original assertion count remains separate.');
+checkSame('validation-reuse', $reuse['json']['tests'][0]['evidenceStatus'] ?? null, 'Evidence status is explicit.');
+checkSame($initialCommit, $reuse['json']['tests'][0]['evidenceCommit'] ?? null, 'Original execution commit is preserved.');
+checkSame('ci-a', $reuse['json']['tests'][0]['evidenceProducer'] ?? null, 'Original producer is reported.');
+checkSame($notesBefore, $notesAfter, 'Reusing evidence does not write Git notes.');
+checkSame([], glob($root . '/.kaly-tests/success-cache/*') ?: [], 'No local success-cache volume is used.');
+
+// The same proof is reusable in an independent checkout after explicit notes fetch.
+$clone = cloneProject($root);
+$crossCheckout = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=HEAD']);
+checkSame(1, $crossCheckout['json']['verification']['reused'] ?? null, 'Evidence is reusable in an independent checkout.');
+
+// A later commit does not invalidate evidence when effective inputs are unchanged.
+putFile($clone, 'README.md', "unrelated\n");
+$newCommit = commitFiles($clone, ['README.md'], 'unrelated');
+$acrossCommit = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit]);
+checkSame(1, $acrossCommit['json']['verification']['reused'] ?? null, 'Evidence survives an unrelated commit because the commit is not part of the fingerprint.');
+checkSame($initialCommit, $acrossCommit['json']['tests'][0]['evidenceCommit'] ?? null, 'Cross-commit reuse retains original provenance.');
+check($newCommit !== $initialCommit, 'The unrelated commit really differs.');
+
+// Missing, corrupt and untrusted evidence all mean real execution.
+$missing = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=HEAD']);
+checkSame(1, $missing['json']['verification']['missingEvidence'] ?? null, 'A missing note executes as missing evidence.');
+check(str_contains($missing['stderr'], 'no validation note found'), 'A missing note is diagnosed.');
+$untrusted = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit, '--trust-producer=other-ci']);
+checkSame(1, $untrusted['json']['verification']['missingEvidence'] ?? null, 'Evidence from an unapproved producer is not reused.');
+check(str_contains($untrusted['stderr'], 'not trusted'), 'Producer rejection is explicit.');
+putFile($clone, 'good-note.json', (string) file_get_contents($root . '/evidence.json'));
+putFile($clone, 'bad-note.json', '{bad json');
+runGit($clone, ['notes', '--ref=kaly-tests', 'add', '-f', '-F', 'bad-note.json', 'HEAD~1']);
+$corrupt = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit]);
+checkSame(1, $corrupt['json']['verification']['missingEvidence'] ?? null, 'A corrupt manifest executes as missing evidence.');
+check(str_contains($corrupt['stderr'], 'corrupt or incompatible'), 'Corrupt evidence is diagnosed.');
+runGit($clone, ['notes', '--ref=kaly-tests', 'add', '-f', '-F', 'good-note.json', $initialCommit], false);
+
+// Changed dependencies and execution conditions invalidate the proof.
+putFile($clone, 'src/Subject.php', subjectCode(42, 'changed input'));
+$changedDependency = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit]);
+checkSame(1, $changedDependency['json']['verification']['missingEvidence'] ?? null, 'A changed declared dependency executes.');
+check(str_contains($changedDependency['stdout'], 'PASSED'), 'A changed dependency really executes.');
+putFile($clone, 'src/Subject.php', subjectCode());
+$changedEnvironment = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit], ['-d', 'serialize_precision=1']);
+checkSame(1, $changedEnvironment['json']['verification']['missingEvidence'] ?? null, 'An incompatible PHP environment executes.');
+
+// An explicit reproducible environment identity participates in the environment fingerprint.
+$explicitWrite = runJson($clone, [
+    '--bootstrap=bootstrap.php',
+    '--write-evidence=explicit.json',
+    '--evidence-producer=ci-a',
+    '--environment-fingerprint=container-image@sha256:contract',
+]);
+checkSame(0, $explicitWrite['exit'], 'Evidence can be produced with an explicit environment identity.');
+$explicitCommit = head($clone);
+runGit($clone, ['notes', '--ref=kaly-tests', 'add', '-f', '-F', 'explicit.json', $explicitCommit]);
+$explicitReuse = runJson($clone, [
+    '--bootstrap=bootstrap.php',
+    '--reuse-from=' . $explicitCommit,
+    '--environment-fingerprint=container-image@sha256:contract',
+]);
+checkSame(1, $explicitReuse['json']['verification']['reused'] ?? null, 'The same explicit environment identity reuses evidence.');
+$explicitMismatch = runJson($clone, [
+    '--bootstrap=bootstrap.php',
+    '--reuse-from=' . $explicitCommit,
+    '--environment-fingerprint=container-image@sha256:other',
+]);
+checkSame(1, $explicitMismatch['json']['verification']['missingEvidence'] ?? null, 'A different explicit environment identity executes.');
+$parallel = runCli($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit, '--workers=2']);
+checkSame(2, $parallel['exit'], 'Parallel evidence reuse is rejected in the experimental release.');
+check(str_contains($parallel['stderr'], 'sequential-only'), 'The parallel evidence restriction is explicit.');
+
+// Combining reuse and production carries original evidence forward and adds only fresh executions.
+putFile($clone, 'tests/more.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+return [
+    \Kaly\Tests\test('new dataset case', function (int $value, array $payload): void {
+        \Kaly\Tests\expect($value)->toBe(42);
+        \Kaly\Tests\expect($payload['ok'])->toBeTrue();
+    })->withNamed('row', [42, ['ok' => true]])->reusable(\CacheFixture\Subject::class),
+];
+PHP);
+$completionCommit = commitFiles($clone, ['tests/more.test.php'], 'add case');
+$combined = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit, '--write-evidence=completed.json', '--evidence-producer=ci-b']);
+checkSame(0, $combined['exit'], 'Combined verification and production passes.');
+checkSame(1, $combined['json']['verification']['reused'] ?? null, 'Unchanged evidence is reused in combined mode.');
+checkSame(1, $combined['json']['verification']['missingEvidence'] ?? null, 'The new case executes in combined mode.');
+checkSame(1, $combined['json']['verification']['written'] ?? null, 'Only the fresh execution becomes new evidence.');
+$completed = readJsonFile($clone . '/completed.json');
+checkSame(2, count($completed['cases'] ?? []), 'The completed manifest covers both cases.');
+$records = [];
+$producers = [];
+foreach (($completed['cases'] ?? []) as $caseRecords) {
+    foreach ($caseRecords as $record) {
+        $records[] = $record['provenance']['commit'] ?? null;
+        $producers[] = $record['provenance']['producer'] ?? null;
+    }
+}
+check(in_array($initialCommit, $records, true), 'Carried-forward evidence retains its original provenance commit.');
+check(in_array($completionCommit, $records, true), 'Fresh evidence receives the current provenance commit.');
+check(in_array('ci-a', $producers, true), 'Carried-forward evidence retains its original producer.');
+check(in_array('ci-b', $producers, true), 'Fresh evidence receives the current producer.');
+runGit($clone, ['notes', '--ref=kaly-tests', 'add', '-f', '-F', 'completed.json', $completionCommit], false);
+$mixedTrust = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $completionCommit, '--trust-producer=ci-a']);
+checkSame(1, $mixedTrust['json']['verification']['reused'] ?? null, 'Producer trust accepts evidence whose original producer is approved.');
+checkSame(1, $mixedTrust['json']['verification']['missingEvidence'] ?? null, 'Producer trust rejects records introduced by another original producer even when the manifest publisher differs.');
+check(str_contains($mixedTrust['stderr'], 'untrusted original producers'), 'Mixed-producer rejection is explicit.');
+
+$mergeVerification = new \Kaly\Tests\Validation\Verification(
+    new \Kaly\Tests\Validation\ValidationFingerprinter($clone, 'bootstrap.php', null, 'sequential'),
+    new \Kaly\Tests\Validation\VerificationStats(false),
+);
+$duplicateId = 'tests/duplicate.test.php::case';
+$mergedDuplicates = $mergeVerification->mergeResults(
+    [new \Kaly\Tests\Execution\TestResult($duplicateId, \Kaly\Tests\Execution\TestStatus::Passed)],
+    [new \Kaly\Tests\Execution\TestResult($duplicateId, \Kaly\Tests\Execution\TestStatus::Passed)],
+    [$duplicateId],
+);
+checkSame(2, count($mergedDuplicates), 'Merging reused and executed results does not overwrite duplicate ids.');
+$duplicateRun = new \Kaly\Tests\Execution\RunResult($mergedDuplicates, [], 0.0, [], [], [$duplicateId]);
+checkSame(false, $duplicateRun->isComplete(), 'Duplicate merged results still make the run incomplete.');
+
+// Previous failures are really re-executed even when matching evidence exists again.
+putFile($clone, 'src/Subject.php', subjectCode(41, 'failing'));
+$failure = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit]);
+checkSame(1, $failure['exit'], 'The changed implementation fails.');
+putFile($clone, 'src/Subject.php', subjectCode());
+$forced = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit]);
+checkSame(1, $forced['json']['verification']['forced'] ?? null, 'A previous failure forces real execution.');
+check(str_contains($forced['stdout'], 'PASSED'), 'The forced case really executes.');
+$afterFailure = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit]);
+checkSame(1, $afterFailure['json']['verification']['reused'] ?? null, 'Evidence can be reused after the failure is cleared by execution.');
+
+// An incomplete marker disables reuse for that run, then a clean full run clears it.
+putFile($clone, '.kaly-tests/failed.json', json_encode([
+    'version' => 2,
+    'generation' => 10,
+    'marker' => ['runId' => 'contract', 'reasons' => ['missing_results'], 'at' => gmdate('c')],
+    'failed' => [],
+    'planning' => [],
+], JSON_PRETTY_PRINT) . "\n");
+$incomplete = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit]);
+checkSame(2, $incomplete['json']['verification']['forced'] ?? null, 'The incomplete marker forces execution.');
+checkSame(true, $incomplete['json']['verification']['reuseDisabled'] ?? null, 'The incomplete marker is explicit in verification reporting.');
+
+// Evidence production rejects ambiguous or unusable output configuration.
+$badProducer = runCli($clone, ['--bootstrap=bootstrap.php', '--write-evidence=x.json', '--evidence-producer=']);
+checkSame(2, $badProducer['exit'], 'An empty evidence producer is rejected.');
+$emptyEnvironment = runCli($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit, '--environment-fingerprint=']);
+checkSame(2, $emptyEnvironment['exit'], 'An empty explicit environment fingerprint is rejected.');
+$collision = runCli($clone, ['--bootstrap=bootstrap.php', '--write-evidence=same.json', '--json=same.json']);
+checkSame(2, $collision['exit'], 'Evidence and JSON report paths cannot collide.');
+$planWrite = runCli($clone, ['--bootstrap=bootstrap.php', '--plan', '--write-evidence=plan.json']);
+checkSame(2, $planWrite['exit'], 'Evidence cannot be written without real execution in plan mode.');
+$emptyEvidence = runJson($clone, ['--bootstrap=bootstrap.php', '--filter=/no-such-case/', '--write-evidence=empty.json']);
+checkSame(0, $emptyEvidence['exit'], 'An empty filtered run can complete successfully.');
+$emptyManifest = readJsonFile($clone . '/empty.json');
+checkSame([], $emptyManifest['cases'] ?? null, 'An empty run writes an empty manifest instead of leaving a stale artifact.');
+putFile($clone, 'stale.json', 'stale');
+$missingInventory = runCli($clone, ['--bootstrap=bootstrap.php', '--tests=missing-tests', '--write-evidence=stale.json']);
+checkSame(2, $missingInventory['exit'], 'A missing test inventory is a configuration error before evidence writing.');
+checkSame('stale', (string) file_get_contents($clone . '/stale.json'), 'A failed inventory does not overwrite an existing evidence artifact.');
+
+// Injected resources remain ineligible for evidence.
+$resourceRoot = makeGitProject(<<<'PHP'
+return [
+    \Kaly\Tests\test('uses resource', function (\CacheFixture\Subject $subject): void {
+        \Kaly\Tests\expect(true)->toBeTrue();
+    })->reusable(\CacheFixture\Subject::class),
+];
+PHP);
+putFile($resourceRoot, 'tests/resources.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+return \Kaly\Tests\Resource\ResourceDefinitions::create()
+    ->factory(\CacheFixture\Subject::class, static fn (): \CacheFixture\Subject => new \CacheFixture\Subject());
+PHP);
+runGit($resourceRoot, ['add', 'tests/resources.php']);
+runGit($resourceRoot, ['-c', 'user.name=Probe', '-c', 'user.email=probe@example.com', 'commit', '-qm', 'resources']);
+$resourceWrite = runJson($resourceRoot, ['--bootstrap=bootstrap.php', '--write-evidence=evidence.json']);
+checkSame(1, $resourceWrite['json']['verification']['ineligible'] ?? null, 'Injected resources are ineligible.');
+checkSame(0, $resourceWrite['json']['verification']['written'] ?? null, 'Injected resources produce no evidence.');
+
+echo 'Validation contract harness completed (' . ValidationHarnessState::$checks . " checks).\n";

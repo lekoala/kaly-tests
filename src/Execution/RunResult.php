@@ -113,6 +113,19 @@ final class RunResult
         return $total;
     }
 
+    public function validationReusedCount(): int
+    {
+        $total = 0;
+
+        foreach ($this->results as $result) {
+            if ($result->evidenceReused) {
+                $total++;
+            }
+        }
+
+        return $total;
+    }
+
     public function isSuccessful(bool $allowRisky = false): bool
     {
         if (!$this->isComplete() || $this->planningErrors !== [] || $this->runtimeErrors !== []) {
@@ -140,8 +153,7 @@ final class RunResult
     public function summaryLine(bool $allowRisky = false): string
     {
         $counts = $this->counts();
-
-        return sprintf(
+        $line = sprintf(
             'Tests: %d, passed: %d, failed: %d, errors: %d, skipped: %d, risky: %d, assertions: %d, time: %.1f ms',
             count($this->results),
             $counts[TestStatus::Passed->value],
@@ -152,5 +164,12 @@ final class RunResult
             $this->assertions(),
             $this->durationMs,
         );
+        $reused = $this->validationReusedCount();
+
+        if ($reused > 0) {
+            $line .= sprintf(', reused: %d', $reused);
+        }
+
+        return $line;
     }
 }

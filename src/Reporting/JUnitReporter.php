@@ -69,7 +69,14 @@ final class JUnitReporter
                 );
 
                 if ($case->status === TestStatus::Passed) {
-                    $casesXml[] = '    <testcase ' . $attributes . '/>';
+                    if ($case->evidenceReused) {
+                        $marker = $case->evidenceSource === 'git-notes' ? 'validation reuse' : 'validation reuse';
+                        $casesXml[] = '    <testcase ' . $attributes . ">\n"
+                            . '      <system-out>' . $marker . '</system-out>' . "\n"
+                            . '    </testcase>';
+                    } else {
+                        $casesXml[] = '    <testcase ' . $attributes . '/>';
+                    }
 
                     continue;
                 }

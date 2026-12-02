@@ -299,7 +299,13 @@ $single = fixture('return \Kaly\Tests\test("single", function (): void {});');
 checkSame(1, count((new Discovery())->discover([$single], $single)), 'A file may return a single definition.');
 
 expectDiscoveryError('return "not a definition";', 'must return a TestDefinition');
-expectDiscoveryError('echo "noise"; return [\Kaly\Tests\test("x", function (): void {})];', 'produced output');
+expectDiscoveryError('echo "noise"; return [\Kaly\Tests\test("x", function (): void {})];', 'unexpected output');
+expectDiscoveryError('echo "noise"; return [\Kaly\Tests\test("x", function (): void {})];', '\'noise\'');
+expectDiscoveryError('use Fiber; return [\Kaly\Tests\test("x", function (): void {})];', 'Discovery failed in test.test.php');
+expectDiscoveryError('use Fiber; return [\Kaly\Tests\test("x", function (): void {})];', 'PHP Warning:');
+
+$suppressedDirectory = fixture('@trigger_error("expected", E_USER_WARNING); return [\Kaly\Tests\test("x", function (): void {})];');
+checkSame(1, count((new Discovery())->discover([$suppressedDirectory], $suppressedDirectory)), 'A deliberately suppressed warning does not reject discovery.');
 expectDiscoveryError('return [', 'Could not load');
 
 $duplicateDirectory = fixture(<<<'PHP'
