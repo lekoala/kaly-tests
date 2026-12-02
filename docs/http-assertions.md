@@ -49,7 +49,8 @@ JSON comparison is strict:
 - scalar types use strict identity (`1` differs from `1.0`, `true` differs from `1`);
 - an empty JSON object differs from an empty array;
 - scalar JSON values and `null` are supported;
-- invalid JSON is an assertion failure, never a successful comparison with `null`.
+- invalid JSON is an assertion failure, never a successful comparison with `null`;
+- structures are limited to the decoder depth of 512 levels, which also turns recursive expected values into bounded assertion failures.
 
 PHP arrays represent JSON arrays when they are lists and JSON objects when they are associative. Use `(object) []` for an expected empty JSON object. Numbers are decoded by PHP as `int` or `float`; very large integers, precision-sensitive decimals and numeric object keys are subject to PHP/jsonext representation limits. If exact decimal semantics matter, compare the canonical body string instead.
 

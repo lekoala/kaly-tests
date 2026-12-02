@@ -93,15 +93,31 @@ register_shutdown_function(static function (): void {
 /** @param list<string>|string $command @return array{exit:int,stdout:string,stderr:string} */
 function runProcess(array|string $command, string $cwd): array
 {
-    $process = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $cwd);
-    check(is_resource($process), 'Process must start.');
-    fclose($pipes[0]);
-    $stdout = stream_get_contents($pipes[1]);
-    $stderr = stream_get_contents($pipes[2]);
-    fclose($pipes[1]);
-    fclose($pipes[2]);
+    $stdoutFile = tempnam(sys_get_temp_dir(), 'kaly-http-out-');
+    $stderrFile = tempnam(sys_get_temp_dir(), 'kaly-http-err-');
+    check($stdoutFile !== false && $stderrFile !== false, 'Process capture files must be created.');
 
-    return ['exit' => proc_close($process), 'stdout' => (string) $stdout, 'stderr' => (string) $stderr];
+    $process = proc_open(
+        $command,
+        [0 => ['pipe', 'r'], 1 => ['file', $stdoutFile, 'w'], 2 => ['file', $stderrFile, 'w']],
+        $pipes,
+        $cwd,
+    );
+
+    if (!is_resource($process)) {
+        unlink($stdoutFile);
+        unlink($stderrFile);
+        check(false, 'Process must start.');
+    }
+
+    fclose($pipes[0]);
+    $exit = proc_close($process);
+    $stdout = (string) file_get_contents($stdoutFile);
+    $stderr = (string) file_get_contents($stderrFile);
+    unlink($stdoutFile);
+    unlink($stderrFile);
+
+    return ['exit' => $exit, 'stdout' => $stdout, 'stderr' => $stderr];
 }
 
 Assertions::reset();
@@ -151,6 +167,12 @@ $failure = failure(static fn () => expectResponse(new Response(200, [], '1'))->t
 check(str_contains($failure->reason(), 'Expected JSON response'), 'JSON scalar types are strict.');
 $failure = failure(static fn () => expectResponse(new Response(200, [], '{bad'))->toHaveJson(null));
 checkSame('Expected response body to contain valid JSON.', $failure->reason(), 'Malformed JSON is an assertion failure.');
+$failure = failure(static fn () => expectResponse(new Response(200, [], '{"id":1}'))->toHaveJson(['id' => 2]));
+check(str_contains($failure->reason(), 'got {"id":1}'), 'JSON failures include a useful representation of the received object.');
+$recursive = new stdClass();
+$recursive->self = $recursive;
+$failure = failure(static fn () => expectResponse(new Response(200, [], '{}'))->toHaveJson($recursive));
+check(str_contains($failure->reason(), '512 levels'), 'Recursive expected JSON values become bounded assertion failures.');
 
 $stream = Stream::create('abcdef');
 $stream->seek(3);
@@ -210,6 +232,14 @@ $failedRun = runProcess([PHP_BINARY, $bin, '--tests=tests', '--filter=/http fail
 checkSame(1, $failedRun['exit'], 'A failed HTTP expectation fails the run.');
 check(str_contains($failedRun['stdout'], 'tests/http-failure.test.php:'), 'Runner failure output preserves the consumer file and line.');
 check(str_contains($failedRun['stdout'], 'missing response: Expected response status 200, got 404.'), 'Runner failure output preserves context and reason.');
+$largeOutput = runProcess([
+    PHP_BINARY,
+    '-r',
+    'fwrite(STDOUT, str_repeat("o", 1024)); fwrite(STDERR, str_repeat("e", 200000)); fwrite(STDOUT, "done");',
+], $root);
+checkSame(0, $largeOutput['exit'], 'A process writing both large stdout and stderr completes.');
+checkSame(1028, strlen($largeOutput['stdout']), 'Large stdout is captured completely.');
+checkSame(200000, strlen($largeOutput['stderr']), 'Large stderr is captured completely without deadlocking stdout.');
 
 // Isolated consumer installation: kaly-tests installs and executes without any PSR-7 package.
 $consumer = tempdir('kaly-http-consumer-');
