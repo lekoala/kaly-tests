@@ -97,12 +97,29 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--junit=FILE` | none | Write a JUnit XML report grouped by composition and logical test file; ignored with `--plan` |
 | `--allow-risky` | off | Accept cases that executed no assertion |
 | `--bootstrap=FILE` | none | Load a project bootstrap after the package autoloader and before discovery |
+| `--id=ID` | none | Run one exact test or dataset case identity; no regex or substring matching |
 | `--help`, `-h` | | Print usage |
 
 Exit codes: `0` success, help, or an empty selection explained by a reason;
 `1` test failures, an incomplete run, `no_tests_found`, risky tests without
 `--allow-risky`, or planning errors; `2` invalid invocation, configuration,
 discovery or Git context.
+
+One positional `FILE` or `FILE:LINE` argument selects a single `.test.php` file
+inside the configured inventory. `FILE` runs every definition in that file;
+`FILE:LINE` runs the definition whose declaration line matches exactly, or whose
+callback source range contains the line. It is an error when the line resolves to
+zero or several definitions. `--id=ID` instead selects one exact final identity: a
+test identity selects all its dataset cases, while an exact case identity selects
+only that case. Neither form is a substring or regular-expression match. Targeted
+selection cannot be combined with `--changed`, `--tests`, `--filter`, `--without`,
+`--requires`, or each other. Explicit unknown targets, lines and identities exit
+with `2` rather than widening to the full suite.
+
+A targeted run is a restricted run. It never prunes failure-history entries from
+files it did not discover, never clears the incomplete full-run marker and never
+claims full inventory validation. Its `scope.selection` is `targeted` and
+`inventoryRestricted` is `true`.
 
 By default, a full run discovers every directory declared by
 `SelectionConfig::tests()`. When no selection file exists, that is `tests`. An
@@ -146,7 +163,7 @@ resource (`scope`, `acquisitions`, `acquisitionMs`, `cleanupMs`). Each test
 exposes `id`, `status`, `message`, `location`, `assertions`, `durationMs`,
 `acquisitionMs`, `testMs`, `cleanupMs`, `resources`, `workerId`, `evidenceStatus`
 (`validation-reuse` or `executed`), `evidenceAssertions`, `evidenceCommit` and
-`evidenceProducer`.
+`evidenceProducer`, `definitionLocation` and `callbackLocation`.
 
 `--junit=FILE` writes JUnit XML generated from the consolidated supervisor
 result; a validation-reused passed case carries `<system-out>validation reuse</system-out>`. `<testsuites>` is named after the composition and `<testsuite>` elements
@@ -155,7 +172,14 @@ identities remain stable across sequential and parallel runs.
 
 `emptyReason` is `no_workspace_changes`, `no_relevant_changes`,
 `excluded_by_filters` or `no_tests_found`, or `null` for a non-empty run.
-`scope` reports `selection` (`full` or `changed`), `inventoryRestricted` and
+`definitionLocation` exposes the logical declaration `file` and `line`;
+`callbackLocation` exposes the executable closure `file`, `startLine` and
+`endLine` when reflection can determine them. Files inside the project are
+project-relative; unknown values remain explicit `null` values. These locations
+are navigation metadata, never part of the test identity. The existing failure
+`location` is unchanged and remains assertion-specific.
+
+`scope` reports `selection` (`full`, `changed` or `targeted`), `inventoryRestricted` and
 `filtered`, so an agent can tell a full run from a selected or filtered one.
 This schema is an experimental output for tooling, not a frozen format; changes
 are recorded in the changelog.
@@ -212,6 +236,16 @@ produces a JUnit report.
             "caseIds": [
                 "examples/invitations/service.test.php::each scenario starts with an empty invitation store"
             ],
+            "line": 30,
+            "declarationLocation": {
+                "file": "examples/invitations/service.test.php",
+                "line": 30
+            },
+            "callbackLocation": {
+                "file": "examples/invitations/service.test.php",
+                "startLine": 30,
+                "endLine": 32
+            },
             "skip": null
         }
     ],
@@ -230,7 +264,8 @@ timings; the execution, acquisition, test and cleanup phases are `0` because a
 plan runs nothing.
 
 `totals` counts planned definitions, planned cases and planning errors.
-`tests` lists each planned definition with its file, the union of its case
+`tests` lists each planned definition with its file, declaration line,
+`declarationLocation`, `callbackLocation`, the union of its case
 resources, its tags, its case count and ids, and an optional skip reason.
 `planningErrors` keeps the per-test `id` and `message`; a plan with errors exits
 with `1` and still writes the document.

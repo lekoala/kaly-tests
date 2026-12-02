@@ -11,9 +11,24 @@ use Psr\Http\Message\ResponseInterface;
 use Kaly\Tests\Definition\TestDefinition;
 use Kaly\Tests\Execution\SkipSignal;
 
+use function debug_backtrace;
+use function is_int;
+use function is_string;
+
+use const DEBUG_BACKTRACE_IGNORE_ARGS;
+
 function test(string $name, Closure $callback): TestDefinition
 {
-    return new TestDefinition($name, $callback);
+    $frames = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 1);
+    /** @var array{file?: string, line?: int} $frame */
+    $frame = $frames === [] ? [] : $frames[0];
+
+    return new TestDefinition(
+        $name,
+        $callback,
+        is_string($frame['file'] ?? null) ? $frame['file'] : null,
+        is_int($frame['line'] ?? null) ? $frame['line'] : null,
+    );
 }
 
 /**

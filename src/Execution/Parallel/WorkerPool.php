@@ -15,6 +15,7 @@ use RecursiveIteratorIterator;
 use RuntimeException;
 use SplFileInfo;
 
+use function array_key_exists;
 use function array_keys;
 use function array_shift;
 use function array_slice;
@@ -659,6 +660,8 @@ final class WorkerPool
             $this->stringList($event['resources'] ?? null),
             is_string($event['location'] ?? null) ? $event['location'] : null,
             $slot->id,
+            definitionLocation: $this->definitionLocation($event['definitionLocation'] ?? null),
+            callbackLocation: $this->callbackLocation($event['callbackLocation'] ?? null),
         );
 
         $slot->metrics['cases']++;
@@ -1033,6 +1036,33 @@ final class WorkerPool
         }
 
         return 0.0;
+    }
+
+    /** @return array{file: ?string, line: ?int}|null */
+    private function definitionLocation(mixed $value): ?array
+    {
+        if (!is_array($value) || !array_key_exists('line', $value)) {
+            return null;
+        }
+
+        return [
+            'file' => is_string($value['file'] ?? null) ? $value['file'] : null,
+            'line' => is_int($value['line'] ?? null) ? $value['line'] : null,
+        ];
+    }
+
+    /** @return array{file: ?string, startLine: ?int, endLine: ?int}|null */
+    private function callbackLocation(mixed $value): ?array
+    {
+        if (!is_array($value)) {
+            return null;
+        }
+
+        return [
+            'file' => is_string($value['file'] ?? null) ? $value['file'] : null,
+            'startLine' => is_int($value['startLine'] ?? null) ? $value['startLine'] : null,
+            'endLine' => is_int($value['endLine'] ?? null) ? $value['endLine'] : null,
+        ];
     }
 
     /** @return list<string> */

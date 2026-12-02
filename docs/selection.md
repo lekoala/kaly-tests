@@ -3,7 +3,9 @@
 The default safety net is the full suite. For local iteration, `--changed` uses
 Git and project conventions to select candidate test files before loading
 definitions or acquiring resources. The unit of selection is the test file, not
-individual closure calls.
+individual closure calls. For direct local work, positional and exact-identity
+targets can also run one file, one source location or one dataset case without
+regex matching.
 
 The workflow is:
 
@@ -97,6 +99,32 @@ dependencies still come from the selection file, so a nested path such as
 Without a selection file, the built-in `tests` root is the convention root; a
 custom root must declare itself in `selection.php`.
 
+## Explicit targets
+
+A positional argument selects one test file inside the configured inventory:
+
+```sh
+vendor/bin/kaly-tests tests/Booking/Service.test.php
+vendor/bin/kaly-tests tests/Booking/Service.test.php:42
+vendor/bin/kaly-tests --id="tests/Booking/Service.test.php::rejects expired bookings"
+```
+
+`FILE` runs every definition in that file without loading unrelated definition
+files. `FILE:LINE` resolves the single definition declared at that line, or the
+definition whose callback source range contains that line. It is an invocation
+error when no definition or several definitions match; the runner never widens
+such a miss to the whole file or suite.
+
+`--id` is exact identity matching, not `--filter`: no regular expression, no
+substring expansion and no wildcard. A test identity selects all its dataset
+cases; an exact case identity selects only that case. Unknown identities exit
+with `2`.
+
+Explicit targets are mutually exclusive with `--changed`, `--tests`, `--filter`,
+`--without`, `--requires` and each other. A targeted run is restricted: it never
+prunes failure-history entries outside the files it discovered, never clears an
+incomplete full-run marker and never counts as full inventory validation.
+
 ## Built-in rules
 
 - A changed or added `.test.php` file inside the configured test directories
@@ -141,9 +169,9 @@ The store also keeps a global incomplete marker. A worker lifecycle error or a
 planned case without a result marks the run incomplete. The next `--changed`
 run then selects the whole inventory instead of a subset. Only a complete,
 successful, unrestricted full run clears the marker; `--tests`, `--filter`,
-`--without` and `--requires` still narrow the run and cannot clear it. `--plan`
-reads the marker but never writes it. The marker carries a generation, so a
-concurrent run cannot clear a marker written after it started.
+`--without`, `--requires` and explicit targets still narrow the run and cannot
+clear it. `--plan` reads the marker but never writes it. The marker carries a
+generation, so a concurrent run cannot clear a marker written after it started.
 
 The default store is `.kaly-tests/failed.json`; change it with
 `--failed-history=FILE`, or disable it with `--no-failed-history`. The file is

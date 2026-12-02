@@ -7,7 +7,11 @@ namespace Kaly\Tests\Execution;
 /** @internal */
 final class TestResult
 {
-    /** @param list<string> $resources */
+    /**
+     * @param list<string> $resources
+     * @param array{file: ?string, line: ?int}|null $definitionLocation
+     * @param array{file: ?string, startLine: ?int, endLine: ?int}|null $callbackLocation
+     */
     public function __construct(
         public readonly string $id,
         public readonly TestStatus $status,
@@ -26,5 +30,7 @@ final class TestResult
         public readonly ?string $evidenceSource = null,
         public readonly ?string $evidenceCommit = null,
         public readonly ?string $evidenceProducer = null,
+        public readonly ?array $definitionLocation = null,
+        public readonly ?array $callbackLocation = null,
     ) {}
 }
