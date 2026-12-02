@@ -23,8 +23,32 @@ Methods:
 | `toHaveBody(string $expected)` | Exact decoded body string |
 | `toHaveBodyContaining(string $expected)` | Body substring |
 | `toHaveJson(mixed $expected)` | Strict structural JSON comparison |
+| `toHaveJsonSubset(mixed $expected)` | Recursive object subset, strict lists and strictly typed scalars |
 
-Every method counts as exactly one assertion, including a malformed-JSON or unreadable-stream failure. Failure context, caller file/line and reporting are the same as for `expect()`.
+Every method counts as exactly one assertion, including a malformed-JSON or unreadable-stream failure.
+
+## JSON subsets
+
+`toHaveJsonSubset()` is the partial counterpart of `toHaveJson()`. Objects are
+recursive subsets: extra properties in the actual document are allowed. Lists
+are strict: same length, same order, and each item is matched recursively.
+Scalars and `null` use strict identity, including their type (`1`, `1.0` and
+`"1"` differ). An empty JSON object `(object) []` and an empty JSON array `[]`
+remain distinct.
+
+```php
+$client->get('/api/v1/contact/42')
+    ->assertStatus(422);
+
+expectResponse($response)
+    ->toHaveJsonSubset([
+        'status' => 422,
+        'errors' => [['field' => 'email']],
+    ]);
+```
+
+`toHaveJson()` is unchanged: it remains the complete, strict document
+comparison. There is no JSONPath and no other assertion abstraction. Failure context, caller file/line and reporting are the same as for `expect()`.
 
 ## Installation
 

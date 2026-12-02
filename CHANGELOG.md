@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0 - 2026-12-02
+
+### Added
+
+- `ResponseExpectation::toHaveJsonSubset()`: recursive object subset matching
+  with extra actual properties allowed, strict lists (length and order), and
+  strictly typed scalars and null. An empty JSON object and an empty JSON array
+  remain distinct. `toHaveJson()` is unchanged; no JSONPath or new assertion
+  abstraction is introduced.
+
 ## 0.5.1 - 2026-12-02
 
 ### Fixed

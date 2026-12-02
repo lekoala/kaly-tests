@@ -174,6 +174,33 @@ $recursive->self = $recursive;
 $failure = failure(static fn () => expectResponse(new Response(200, [], '{}'))->toHaveJson($recursive));
 check(str_contains($failure->reason(), '512 levels'), 'Recursive expected JSON values become bounded assertion failures.');
 
+$subset = new Response(200, [], '{"id":1,"name":"Bike","extra":true,"nested":{"a":1,"b":2},"list":[{"x":1,"y":2},{"x":3}]}');
+expectResponse($subset)->toHaveJsonSubset([
+    'id' => 1,
+    'nested' => ['a' => 1],
+    'list' => [['x' => 1], ['x' => 3]],
+]);
+Assertions::reset();
+expectResponse($subset)->toHaveJsonSubset(['id' => 1]);
+checkSame(1, Assertions::count(), 'A successful subset check counts as one assertion.');
+expectResponse(new Response(200, [], '{"empty":{},"list":[]}'))->toHaveJsonSubset(['empty' => (object) [], 'list' => []]);
+$failure = failure(static fn () => expectResponse(new Response(200, [], '{"empty":{}}'))->toHaveJsonSubset(['empty' => []]));
+check(str_contains($failure->reason(), 'JSON list at $.empty'), 'An empty object is not an empty list in a subset.');
+$failure = failure(static fn () => expectResponse(new Response(200, [], '{"id":1}'))->toHaveJsonSubset(['id' => 1.0]));
+check(str_contains($failure->reason(), 'JSON value at $.id'), 'Subset scalars are strictly typed.');
+$failure = failure(static fn () => expectResponse(new Response(200, [], '{"id":"1"}'))->toHaveJsonSubset(['id' => 1]));
+check(str_contains($failure->reason(), 'JSON value at $.id'), 'Subset integers differ from numeric strings.');
+$failure = failure(static fn () => expectResponse(new Response(200, [], '{"id":1}'))->toHaveJsonSubset(['name' => 'Bike']));
+check(str_contains($failure->reason(), 'property $.name'), 'A missing subset property is explicit.');
+$failure = failure(static fn () => expectResponse(new Response(200, [], '{"list":[1,2]}'))->toHaveJsonSubset(['list' => [1]]));
+check(str_contains($failure->reason(), 'to have 1 items, got 2'), 'Subset lists are strict in length.');
+$failure = failure(static fn () => expectResponse(new Response(200, [], '{"list":[1,2]}'))->toHaveJsonSubset(['list' => [2,1]]));
+check(str_contains($failure->reason(), 'JSON value at $.list.0'), 'Subset lists are strict in order.');
+$resource = fopen('php://memory', 'rb');
+check(is_resource($resource), 'An invalid expected JSON fixture must exist.');
+$failure = failure(static fn () => expectResponse(new Response(200, [], '{"bad":1}'))->toHaveJsonSubset(['bad' => $resource]));
+check(str_contains($failure->reason(), 'JSON-compatible'), 'A non-JSON expected value is an explicit failure.');
+
 $stream = Stream::create('abcdef');
 $stream->seek(3);
 expectResponse(new Response(200, [], $stream))->toHaveBody('abcdef');
