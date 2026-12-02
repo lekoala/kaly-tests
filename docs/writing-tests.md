@@ -43,6 +43,15 @@ Test identity is the relative file path plus the declared name:
 `::<case name>` or `::#<index>`. Renaming a file, a test or a named case changes
 the identity used by failure history and selection.
 
+The declaration file and line are retained as navigation metadata, together with
+the callback closure's file and line range when reflection can determine them.
+They are exposed in plan and run JSON as `declarationLocation` and
+`callbackLocation`. This metadata supports file and line selection (`kaly-tests
+tests/Booking/Service.test.php:42`) but is never part of the test identity:
+moving a test within its file does not rename the test. An external callback can
+therefore have a callback location in another file while keeping the identity of
+the declaring test file.
+
 Final case ids must be unique across the whole plan, including across files.
 For example, a dataset case named `vat` in a test named `price` and a separate
 test named `price::vat` produce the same id; the planner refuses the later

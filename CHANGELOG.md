@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Test addressability: plan and run JSON expose declaration and callback source
+  locations, positional `FILE[:LINE]` selection runs one inventory file or one
+  source-resolved definition, and `--id` selects one exact test or dataset-case
+  identity without regex or substring matching. Explicit targets are restricted
+  runs and preserve unrelated failure-history entries and incomplete-run
+  markers.
+
 ## 0.6.0 - 2026-12-02
 
 ### Added
