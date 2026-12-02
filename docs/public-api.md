@@ -81,7 +81,8 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--reuse-from=REF` | off | Reuse validation evidence attested for REF in Git notes (experimental spike) |
 | `--write-evidence=FILE` | off | Execute reusable cases and write a validation evidence artifact |
 | `--evidence-producer=NAME` | `local` | Producer name written to evidence |
-| `--trust-producer=NAME` | none | Accept evidence only from this producer |
+| `--trust-producer=NAME` | none | Accept evidence only from this original execution producer |
+| `--environment-fingerprint=VALUE` | none | Mix an explicit reproducible execution-environment identity into evidence fingerprints |
 | `--filter=REGEX` | none | Keep cases whose id matches; a bare value is a literal substring |
 | `--without=TAG[,TAG]` | none | Skip plans using any listed resource tag; repeatable, values accumulate |
 | `--requires=TAG[,TAG]` | none | Keep only plans using all listed tags; repeatable, values accumulate |
@@ -110,7 +111,7 @@ The CLI writes the final report, the plan and an empty-selection outcome to
 stdout. Selection diagnostics, warnings, history pruning and configuration
 errors go to stderr. No diagnostic is printed to stdout before the tests run.
 
-`--write-evidence` requires real execution and cannot be combined with `--plan`.
+`--write-evidence` requires real execution and cannot be combined with `--plan`. Evidence reuse and production are sequential-only in this experimental release and are rejected with `--workers` greater than 1.
 `--json`, `--junit` and `--write-evidence` must use distinct files. A successful
 empty selection writes an empty evidence manifest so publishers never mistake a
 stale artifact for the current result; a failed inventory writes nothing.
