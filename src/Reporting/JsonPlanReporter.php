@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Reporting;
 
+use Kaly\Tests\Definition\TestSource;
 use Kaly\Tests\Planning\PlanningResult;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Resource\RunContext;
@@ -31,6 +32,7 @@ final class JsonPlanReporter
         RunContext $runContext,
         ResourceDefinitions $resources,
         ?string $emptyReason = null,
+        ?string $root = null,
     ): array {
         $cases = 0;
         $tests = [];
@@ -39,6 +41,7 @@ final class JsonPlanReporter
         foreach ($planning->plans as $plan) {
             $planResources = [];
             $caseIds = [];
+            $source = TestSource::fromDefinition($plan->definition, $root);
 
             foreach ($plan->cases as $case) {
                 ++$cases;
@@ -58,6 +61,9 @@ final class JsonPlanReporter
             $tests[] = [
                 'id' => $plan->id,
                 'file' => $plan->file,
+                'line' => $source->declarationLine,
+                'declarationLocation' => $source->declaration(),
+                'callbackLocation' => $source->callback(),
                 'resources' => array_keys($planResources),
                 'tags' => $plan->tags(),
                 'cases' => count($plan->cases),

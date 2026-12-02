@@ -8,11 +8,15 @@ use Closure;
 use InvalidArgumentException;
 
 use function array_keys;
+use function debug_backtrace;
 use function get_debug_type;
 use function is_array;
+use function is_int;
 use function is_string;
 use function sprintf;
 use function trim;
+
+use const DEBUG_BACKTRACE_IGNORE_ARGS;
 
 /**
  * One test definition returned by a test file.
@@ -30,13 +34,30 @@ final class TestDefinition
     /** @var list<string>|null */
     private ?array $reusableClasses = null;
 
+    private readonly ?string $declarationFile;
+
+    private readonly ?int $declarationLine;
+
     public function __construct(
         private readonly string $name,
         private readonly Closure $callback,
+        ?string $declarationFile = null,
+        ?int $declarationLine = null,
     ) {
         if (trim($name) === '') {
             throw new InvalidArgumentException('A test definition requires a non-empty name.');
         }
+
+        if ($declarationFile === null || $declarationLine === null) {
+            $frames = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 1);
+            /** @var array{file?: string, line?: int} $frame */
+            $frame = $frames === [] ? [] : $frames[0];
+            $declarationFile ??= is_string($frame['file'] ?? null) ? $frame['file'] : null;
+            $declarationLine ??= is_int($frame['line'] ?? null) ? $frame['line'] : null;
+        }
+
+        $this->declarationFile = $declarationFile;
+        $this->declarationLine = $declarationLine;
     }
 
     /**
@@ -138,6 +159,18 @@ final class TestDefinition
     public function callback(): Closure
     {
         return $this->callback;
+    }
+
+    /** @internal */
+    public function declarationFile(): ?string
+    {
+        return $this->declarationFile;
+    }
+
+    /** @internal */
+    public function declarationLine(): ?int
+    {
+        return $this->declarationLine;
     }
 
     /**

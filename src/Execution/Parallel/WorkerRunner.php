@@ -269,6 +269,8 @@ final class WorkerRunner
                         'testMs' => $result->testMs,
                         'cleanupMs' => $result->cleanupMs,
                         'resources' => $result->resources,
+                        'definitionLocation' => $result->definitionLocation,
+                        'callbackLocation' => $result->callbackLocation,
                     ]);
                 },
             );

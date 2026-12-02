@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Validation;
 
+use Kaly\Tests\Definition\TestSource;
 use Kaly\Tests\Execution\TestResult;
 use Kaly\Tests\Execution\TestStatus;
 use Kaly\Tests\Planning\CasePlan;
@@ -57,6 +58,9 @@ final class Verification
 
             $definitionFingerprint = null;
             $definitionError = null;
+            $source = TestSource::fromDefinition($plan->definition, null);
+            $definitionLocation = $source->declaration();
+            $callbackLocation = $source->callback();
 
             if ($plan->skipReason !== null) {
                 $definitionError = 'declarative skip';
@@ -120,6 +124,8 @@ final class Verification
                             'git-notes',
                             $record['provenance']['commit'],
                             $record['provenance']['producer'],
+                            definitionLocation: $definitionLocation,
+                            callbackLocation: $callbackLocation,
                         );
 
                         continue;
