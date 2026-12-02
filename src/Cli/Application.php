@@ -391,7 +391,6 @@ final class Application
         if ($options['reuseFrom'] !== null || $options['writeEvidence'] !== null) {
             $notes = new GitEvidenceNotes();
             $evidenceCases = [];
-            $evidenceProducer = null;
 
             if ($options['writeEvidence'] !== null) {
                 $evidenceCommit = $notes->resolveCommit($this->root, 'HEAD');
@@ -406,18 +405,32 @@ final class Application
 ");
                 }
 
-                $trusted = $options['trustProducer'] === null
-                    || $evidence->producer === $options['trustProducer'];
-
-                if ($trusted) {
+                if ($options['trustProducer'] === null) {
                     $evidenceCases = $evidence->cases;
-                    $evidenceProducer = $evidence->producer;
-                } elseif ($evidence->producer !== null) {
-                    fwrite(STDERR, sprintf(
-                        "kaly-tests: validation evidence producer '%s' is not trusted; executing reusable cases.
+                } else {
+                    $totalRecords = 0;
+                    $trustedRecords = 0;
+
+                    foreach ($evidence->cases as $caseId => $records) {
+                        foreach ($records as $key => $record) {
+                            $totalRecords++;
+
+                            if ($record['provenance']['producer'] !== $options['trustProducer']) {
+                                continue;
+                            }
+
+                            $evidenceCases[$caseId][$key] = $record;
+                            $trustedRecords++;
+                        }
+                    }
+
+                    if ($trustedRecords < $totalRecords) {
+                        fwrite(STDERR, sprintf(
+                            "kaly-tests: %d validation evidence record(s) from untrusted original producers are not trusted; executing those cases.
 ",
-                        $evidence->producer,
-                    ));
+                            $totalRecords - $trustedRecords,
+                        ));
+                    }
                 }
             }
 
@@ -433,8 +446,6 @@ final class Application
                 $verificationStats,
                 $evidenceCases,
                 $evidenceBuilder,
-                null,
-                $evidenceProducer,
             );
             $verificationApplication = $verification->apply($plans, $history?->testIds() ?? []);
             $executionPlans = $verificationApplication->plans;

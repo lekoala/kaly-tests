@@ -361,6 +361,11 @@ check(in_array($initialCommit, $records, true), 'Carried-forward evidence retain
 check(in_array($completionCommit, $records, true), 'Fresh evidence receives the current provenance commit.');
 check(in_array('ci-a', $producers, true), 'Carried-forward evidence retains its original producer.');
 check(in_array('ci-b', $producers, true), 'Fresh evidence receives the current producer.');
+runGit($clone, ['notes', '--ref=kaly-tests', 'add', '-f', '-F', 'completed.json', $completionCommit], false);
+$mixedTrust = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $completionCommit, '--trust-producer=ci-a']);
+checkSame(1, $mixedTrust['json']['verification']['reused'] ?? null, 'Producer trust accepts evidence whose original producer is approved.');
+checkSame(1, $mixedTrust['json']['verification']['missingEvidence'] ?? null, 'Producer trust rejects records introduced by another original producer even when the manifest publisher differs.');
+check(str_contains($mixedTrust['stderr'], 'untrusted original producers'), 'Mixed-producer rejection is explicit.');
 
 // Previous failures are really re-executed even when matching evidence exists again.
 putFile($clone, 'src/Subject.php', subjectCode(41, 'failing'));

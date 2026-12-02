@@ -36,8 +36,6 @@ final class Verification
         private readonly VerificationStats $stats,
         private readonly array $evidence = [],
         private readonly ?EvidenceManifestBuilder $builder = null,
-        private readonly ?string $evidenceCommit = null,
-        private readonly ?string $evidenceProducer = null,
     ) {}
 
     /**
