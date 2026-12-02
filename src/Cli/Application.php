@@ -440,6 +440,7 @@ final class Application
                 $bootstrapPath,
                 $resourcesPath,
                 $options['workers'] > 1 ? 'parallel' : 'sequential',
+                $options['environmentFingerprint'],
             );
             $verification = new Verification(
                 $fingerprinter,
@@ -669,6 +670,7 @@ final class Application
             'writeEvidence' => null,
             'evidenceProducer' => 'local',
             'trustProducer' => null,
+            'environmentFingerprint' => null,
             'help' => false,
         ];
 
@@ -725,6 +727,16 @@ final class Application
 
                 if ($options['trustProducer'] === '') {
                     throw new InvalidArgumentException('--trust-producer requires a non-empty producer name.');
+                }
+
+                continue;
+            }
+
+            if (str_starts_with($argument, '--environment-fingerprint=')) {
+                $options['environmentFingerprint'] = trim(substr($argument, 26));
+
+                if ($options['environmentFingerprint'] === '') {
+                    throw new InvalidArgumentException('--environment-fingerprint requires a non-empty value.');
                 }
 
                 continue;
@@ -1557,7 +1569,9 @@ Usage: kaly-tests [options]
   --write-evidence=FILE Execute reusable cases and write validation evidence artifact
   --evidence-producer=NAME
                         Producer name written to evidence (default: local)
-  --trust-producer=NAME Accept evidence only from this producer
+  --trust-producer=NAME Accept evidence only from this original producer
+  --environment-fingerprint=VALUE
+                        Additional explicit execution-environment identity
   --filter=REGEX        Run cases whose id matches
   --without=TAG[,TAG]   Skip tests using any of these resource tags
   --requires=TAG[,TAG]  Run only tests using all of these tags

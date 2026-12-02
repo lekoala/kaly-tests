@@ -326,6 +326,29 @@ check(str_contains($changedDependency['stdout'], 'PASSED'), 'A changed dependenc
 putFile($clone, 'src/Subject.php', subjectCode());
 $changedEnvironment = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit], ['-d', 'serialize_precision=1']);
 checkSame(1, $changedEnvironment['json']['verification']['missingEvidence'] ?? null, 'An incompatible PHP environment executes.');
+
+// An explicit reproducible environment identity participates in the environment fingerprint.
+$explicitWrite = runJson($clone, [
+    '--bootstrap=bootstrap.php',
+    '--write-evidence=explicit.json',
+    '--evidence-producer=ci-a',
+    '--environment-fingerprint=container-image@sha256:contract',
+]);
+checkSame(0, $explicitWrite['exit'], 'Evidence can be produced with an explicit environment identity.');
+$explicitCommit = head($clone);
+runGit($clone, ['notes', '--ref=kaly-tests', 'add', '-f', '-F', 'explicit.json', $explicitCommit]);
+$explicitReuse = runJson($clone, [
+    '--bootstrap=bootstrap.php',
+    '--reuse-from=' . $explicitCommit,
+    '--environment-fingerprint=container-image@sha256:contract',
+]);
+checkSame(1, $explicitReuse['json']['verification']['reused'] ?? null, 'The same explicit environment identity reuses evidence.');
+$explicitMismatch = runJson($clone, [
+    '--bootstrap=bootstrap.php',
+    '--reuse-from=' . $explicitCommit,
+    '--environment-fingerprint=container-image@sha256:other',
+]);
+checkSame(1, $explicitMismatch['json']['verification']['missingEvidence'] ?? null, 'A different explicit environment identity executes.');
 $parallel = runCli($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit, '--workers=2']);
 checkSame(2, $parallel['exit'], 'Parallel evidence reuse is rejected in the experimental release.');
 check(str_contains($parallel['stderr'], 'sequential-only'), 'The parallel evidence restriction is explicit.');
@@ -408,6 +431,8 @@ checkSame(true, $incomplete['json']['verification']['reuseDisabled'] ?? null, 'T
 // Evidence production rejects ambiguous or unusable output configuration.
 $badProducer = runCli($clone, ['--bootstrap=bootstrap.php', '--write-evidence=x.json', '--evidence-producer=']);
 checkSame(2, $badProducer['exit'], 'An empty evidence producer is rejected.');
+$emptyEnvironment = runCli($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit, '--environment-fingerprint=']);
+checkSame(2, $emptyEnvironment['exit'], 'An empty explicit environment fingerprint is rejected.');
 $collision = runCli($clone, ['--bootstrap=bootstrap.php', '--write-evidence=same.json', '--json=same.json']);
 checkSame(2, $collision['exit'], 'Evidence and JSON report paths cannot collide.');
 $planWrite = runCli($clone, ['--bootstrap=bootstrap.php', '--plan', '--write-evidence=plan.json']);

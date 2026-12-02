@@ -45,6 +45,8 @@ use const PHP_VERSION;
  */
 final class EnvironmentFingerprint
 {
+    public function __construct(private readonly ?string $explicitIdentity = null) {}
+
     private ?string $value = null;
 
     private ?string $validationValue = null;
@@ -65,6 +67,7 @@ final class EnvironmentFingerprint
             'ini' => $this->iniSettings(),
             'engine' => $this->engineVersion(),
             'engineFiles' => $this->engineFiles(false),
+            'explicit' => $this->explicitIdentity,
         ]));
     }
 
@@ -84,6 +87,7 @@ final class EnvironmentFingerprint
             'ini' => $this->iniSettings(),
             'engine' => $this->engineVersion(),
             'engineFiles' => $this->engineFiles(true),
+            'explicit' => $this->explicitIdentity,
         ]));
     }
 
