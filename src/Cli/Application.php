@@ -107,6 +107,7 @@ use const STDOUT;
  *   writeEvidence: ?string,
  *   evidenceProducer: string,
  *   trustProducer: ?string,
+ *   environmentFingerprint: ?string,
  *   help: bool
  * }
  *
@@ -639,6 +640,7 @@ final class Application
      *   writeEvidence: ?string,
      *   evidenceProducer: string,
      *   trustProducer: ?string,
+     *   environmentFingerprint: ?string,
      *   help: bool
      * }
      */
