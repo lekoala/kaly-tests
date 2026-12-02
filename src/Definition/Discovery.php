@@ -147,6 +147,10 @@ final class Discovery
         $diagnostics = [];
         ob_start();
         set_error_handler(static function (int $severity, string $message, string $errorFile, int $line) use (&$diagnostics): bool {
+            if ((error_reporting() & $severity) === 0) {
+                return true;
+            }
+
             $diagnostics[] = [
                 'severity' => $severity,
                 'message' => $message,

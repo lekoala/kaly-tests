@@ -303,6 +303,9 @@ expectDiscoveryError('echo "noise"; return [\Kaly\Tests\test("x", function (): v
 expectDiscoveryError('echo "noise"; return [\Kaly\Tests\test("x", function (): void {})];', '\'noise\'');
 expectDiscoveryError('use Fiber; return [\Kaly\Tests\test("x", function (): void {})];', 'Discovery failed in test.test.php');
 expectDiscoveryError('use Fiber; return [\Kaly\Tests\test("x", function (): void {})];', 'PHP Warning:');
+
+$suppressedDirectory = fixture('@trigger_error("expected", E_USER_WARNING); return [\Kaly\Tests\test("x", function (): void {})];');
+checkSame(1, count((new Discovery())->discover([$suppressedDirectory], $suppressedDirectory)), 'A deliberately suppressed warning does not reject discovery.');
 expectDiscoveryError('return [', 'Could not load');
 
 $duplicateDirectory = fixture(<<<'PHP'
