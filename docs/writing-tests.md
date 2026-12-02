@@ -132,6 +132,36 @@ There is no `__call()` and no dynamically generated assertion. Assert the
 smallest set of meaningful invariants and do not couple assertions to private
 method names.
 
+## External assertions
+
+A library can own an assertion the built-in surface does not express: an
+OpenAPI contract, an XML schema, a rendered snapshot. `check()` integrates it
+without exposing the internal assertion counter:
+
+```php
+use Kaly\Tests\Assertion\CheckFailure;
+
+check('the response matches the OpenAPI contract', function () use ($validator, $operation, $response): void {
+    try {
+        $validator->validate($operation, $response);
+    } catch (\League\OpenAPIValidation\PSR7\Exception\ValidationFailed $exception) {
+        throw new CheckFailure($exception->getMessage(), $exception);
+    }
+});
+```
+
+- The check counts as one assertion, so a passing external check is not risky.
+- `CheckFailure` means the check did not hold: the case is **failed**, the
+  description becomes the context, and the location is the test line that
+  called `check()`.
+- Any other throwable is an **execution error**, not a failed assertion. A
+  broken validator must not look like a rejected value.
+- An `AssertionFailure` raised inside the callback (for example by `expect()`)
+  traverses `check()` unchanged.
+
+Wrap the library's validation exception in `CheckFailure` at the adapter
+boundary. Do not make applications call `Assertions::increment()`.
+
 ## Skips, risky tests and filters
 
 `->skip('reason')` marks a test as skipped. A skipped test acquires no resource

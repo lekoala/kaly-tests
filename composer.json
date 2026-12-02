@@ -36,7 +36,8 @@
             "Kaly\\Tests\\": "src/"
         },
         "files": [
-            "src/functions.php"
+            "src/functions.php",
+            "src/Assertion/functions.php"
         ]
     },
     "autoload-dev": {
