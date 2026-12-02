@@ -376,6 +376,9 @@ $incomplete = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $i
 checkSame(2, $incomplete['json']['verification']['forced'] ?? null, 'The incomplete marker forces execution.');
 checkSame(true, $incomplete['json']['verification']['reuseDisabled'] ?? null, 'The incomplete marker is explicit in verification reporting.');
 
+$badProducer = runCli($clone, ['--bootstrap=bootstrap.php', '--write-evidence=x.json', '--evidence-producer=']);
+checkSame(2, $badProducer['exit'], 'An empty evidence producer is rejected.');
+
 $emptyEvidence = runJson($clone, ['--bootstrap=bootstrap.php', '--filter=/no-such-case/', '--write-evidence=empty.json']);
 checkSame(0, $emptyEvidence['exit'], 'An empty filtered run can complete successfully.');
 $emptyManifest = readJsonFile($clone . '/empty.json');

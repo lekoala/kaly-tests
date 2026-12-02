@@ -710,11 +710,21 @@ final class Application
 
             if (str_starts_with($argument, '--evidence-producer=')) {
                 $options['evidenceProducer'] = trim(substr($argument, 20));
+
+                if ($options['evidenceProducer'] === '') {
+                    throw new InvalidArgumentException('--evidence-producer requires a non-empty producer name.');
+                }
+
                 continue;
             }
 
             if (str_starts_with($argument, '--trust-producer=')) {
                 $options['trustProducer'] = trim(substr($argument, 17));
+
+                if ($options['trustProducer'] === '') {
+                    throw new InvalidArgumentException('--trust-producer requires a non-empty producer name.');
+                }
+
                 continue;
             }
 
