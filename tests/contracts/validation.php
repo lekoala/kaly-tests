@@ -396,6 +396,10 @@ $emptyEvidence = runJson($clone, ['--bootstrap=bootstrap.php', '--filter=/no-suc
 checkSame(0, $emptyEvidence['exit'], 'An empty filtered run can complete successfully.');
 $emptyManifest = readJsonFile($clone . '/empty.json');
 checkSame([], $emptyManifest['cases'] ?? null, 'An empty run writes an empty manifest instead of leaving a stale artifact.');
+putFile($clone, 'stale.json', 'stale');
+$missingInventory = runCli($clone, ['--bootstrap=bootstrap.php', '--tests=missing-tests', '--write-evidence=stale.json']);
+checkSame(2, $missingInventory['exit'], 'A missing test inventory is a configuration error before evidence writing.');
+checkSame('stale', (string) file_get_contents($clone . '/stale.json'), 'A failed inventory does not overwrite an existing evidence artifact.');
 
 // Injected resources remain ineligible for evidence.
 $resourceRoot = makeGitProject(<<<'PHP'

@@ -263,6 +263,7 @@ final class Application
             }
 
             if ($selection->isEmpty()) {
+                $this->writeEmptyEvidence($options['writeEvidence'], $options['evidenceProducer']);
                 $this->reportEmpty(
                     $selection->changes === [] ? 'no_workspace_changes' : 'no_relevant_changes',
                     $options['json'],
@@ -332,18 +333,8 @@ final class Application
         if ($plans === [] && $planning->errors === []) {
             $emptyReason = $planning->plans === [] ? 'no_tests_found' : 'excluded_by_filters';
 
-            if ($options['writeEvidence'] !== null) {
-                $evidenceCommit = (new GitEvidenceNotes())->resolveCommit($this->root, 'HEAD');
-
-                if (!(new EvidenceManifestBuilder())->writeTo(
-                    $this->absolute($options['writeEvidence']),
-                    $evidenceCommit,
-                    $options['evidenceProducer'],
-                )) {
-                    throw new InvalidArgumentException(
-                        'Cannot write validation evidence: ' . $this->absolute($options['writeEvidence']),
-                    );
-                }
+            if ($emptyReason !== 'no_tests_found') {
+                $this->writeEmptyEvidence($options['writeEvidence'], $options['evidenceProducer']);
             }
 
             $this->reportEmpty(
@@ -1133,6 +1124,21 @@ final class Application
         }
 
         return $this->absolute('.kaly-tests/compositions/' . $this->compositionSlug($resourcesPath) . '.json');
+    }
+
+    private function writeEmptyEvidence(?string $path, string $producer): void
+    {
+        if ($path === null) {
+            return;
+        }
+
+        $commit = (new GitEvidenceNotes())->resolveCommit($this->root, 'HEAD');
+
+        if (!(new EvidenceManifestBuilder())->writeTo($this->absolute($path), $commit, $producer)) {
+            throw new InvalidArgumentException(
+                'Cannot write validation evidence: ' . $this->absolute($path),
+            );
+        }
     }
 
     /**
