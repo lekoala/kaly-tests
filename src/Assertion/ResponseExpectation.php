@@ -165,14 +165,35 @@ final class ResponseExpectation
 
         try {
             $position = $stream->tell();
+        } catch (Throwable $exception) {
+            $this->fail('Response body stream position could not be read.', $exception);
+        }
+
+        try {
             $stream->rewind();
             $contents = $stream->getContents();
-            $stream->seek($position);
-
-            return $contents;
         } catch (Throwable $exception) {
-            $this->fail('Response body stream could not be read while preserving its position.', $exception);
+            $restored = true;
+
+            try {
+                $stream->seek($position);
+            } catch (Throwable) {
+                $restored = false;
+            }
+
+            $reason = $restored
+                ? 'Response body stream could not be read while preserving its position.'
+                : 'Response body stream could not be read, and its original position could not be restored.';
+            $this->fail($reason, $exception);
         }
+
+        try {
+            $stream->seek($position);
+        } catch (Throwable $exception) {
+            $this->fail('Response body stream position could not be restored.', $exception);
+        }
+
+        return $contents;
     }
 
     /** @return array{0: string, 1: mixed} */
@@ -215,7 +236,7 @@ final class ResponseExpectation
             $normalized[(string) $key] = $this->jsonStructure($value);
         }
 
-        ksort($normalized);
+        ksort($normalized, SORT_STRING);
 
         return $normalized;
     }

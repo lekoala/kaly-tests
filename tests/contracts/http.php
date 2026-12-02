@@ -13,6 +13,14 @@ use function Kaly\Tests\expectResponse;
 
 echo 'HTTP contract harness running with zend.assertions=' . ini_get('zend.assertions') . ".\n";
 
+final class FailingReadStream extends Stream
+{
+    public function getContents(): string
+    {
+        throw new RuntimeException('Intentional read failure.');
+    }
+}
+
 final class HttpHarnessState
 {
     public static int $checks = 0;
@@ -134,6 +142,7 @@ $json = new Response(200, ['Content-Type' => 'application/json'], '{"outer":{"z"
 expectResponse($json)->toHaveJson(['outer' => ['a' => [true, null], 'z' => 1], 'empty' => (object) [], 'list' => []]);
 expectResponse(new Response(200, [], '"scalar"'))->toHaveJson('scalar');
 expectResponse(new Response(200, [], 'null'))->toHaveJson(null);
+expectResponse(new Response(200, [], '{"01":1,"1e0":2}'))->toHaveJson((object) ['1e0' => 2, '01' => 1]);
 $failure = failure(static fn () => expectResponse(new Response(200, [], '[1,2]'))->toHaveJson([2,1]));
 check(str_contains($failure->reason(), 'Expected JSON response'), 'JSON array order is significant.');
 $failure = failure(static fn () => expectResponse(new Response(200, [], '{}'))->toHaveJson([]));
@@ -152,6 +161,14 @@ check(is_resource($output), 'A non-seekable stream fixture must exist.');
 $nonSeekable = Stream::create($output);
 $failure = failure(static fn () => expectResponse(new Response(200, [], $nonSeekable))->toHaveBody(''));
 check(str_contains($failure->reason(), 'seekable'), 'Non-seekable bodies are explicit assertion failures.');
+$resource = fopen('php://memory', 'rb+');
+check(is_resource($resource), 'A failing stream fixture must exist.');
+fwrite($resource, 'abcdef');
+$failingStream = new FailingReadStream($resource);
+$failingStream->seek(3);
+$failure = failure(static fn () => expectResponse(new Response(200, [], $failingStream))->toHaveBody('abcdef'));
+check(str_contains($failure->reason(), 'could not be read'), 'Stream read failures are explicit assertion failures.');
+checkSame(3, $failingStream->tell(), 'A failed body read restores the original stream position.');
 
 // Runner integration: ordinary reporting, failure location and parallel execution.
 $root = tempdir('kaly-http-runner-');
