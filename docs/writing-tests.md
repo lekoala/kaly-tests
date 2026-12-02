@@ -145,7 +145,7 @@ check('the response matches the OpenAPI contract', function () use ($validator, 
     try {
         $validator->validate($operation, $response);
     } catch (\League\OpenAPIValidation\PSR7\Exception\ValidationFailed $exception) {
-        throw new CheckFailure($exception->getMessage(), $exception);
+        throw new CheckFailure($exception->getMessage(), previous: $exception);
     }
 });
 ```
