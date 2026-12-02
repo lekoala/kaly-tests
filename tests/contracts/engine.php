@@ -607,6 +607,57 @@ $surfaceText = (new TextReporter())->report($surfaceResult, true);
 checkContains('        at ', $surfaceText, 'The text report prints the location.');
 
 // ---------------------------------------------------------------------------
+// External checks
+// ---------------------------------------------------------------------------
+
+$checkCode = <<<'PHP'
+return [
+    \Kaly\Tests\test('external check passes', function (): void {
+        \Kaly\Tests\check('the document is valid', function (): void {
+        });
+    }),
+    \Kaly\Tests\test('external check fails', function (): void {
+        \Kaly\Tests\check('the document matches the contract', function (): void {
+            throw new \Kaly\Tests\Assertion\CheckFailure('body does not match');
+        });
+    }),
+    \Kaly\Tests\test('external check errors', function (): void {
+        \Kaly\Tests\check('the document matches the contract', function (): void {
+            throw new \RuntimeException('the validator crashed');
+        });
+    }),
+    \Kaly\Tests\test('external check with an inner assertion', function (): void {
+        \Kaly\Tests\check('the document matches the contract', function (): void {
+            \Kaly\Tests\expect(1)->toBe(2);
+        });
+    }),
+];
+PHP;
+
+[, $checkResult] = runCode($checkCode, ResourceDefinitions::create());
+$checks = [];
+foreach ($checkResult->results as $case) {
+    $checks[$case->id] = $case;
+}
+
+checkSame(TestStatus::Passed, $checks['test.test.php::external check passes']->status, 'An external check passes.');
+checkSame(1, $checks['test.test.php::external check passes']->assertions, 'An external check counts as one assertion.');
+checkSame(TestStatus::Failed, $checks['test.test.php::external check fails']->status, 'A CheckFailure is a failed assertion.');
+checkContains(
+    'the document matches the contract: body does not match',
+    $checks['test.test.php::external check fails']->message,
+    'The check description is the failure context.',
+);
+check(
+    preg_match('#test\.test\.php:\d+$#', (string) $checks['test.test.php::external check fails']->location) === 1,
+    'A check failure points at the test line, not at the adapter.',
+);
+checkSame(TestStatus::Error, $checks['test.test.php::external check errors']->status, 'Another exception stays an execution error.');
+checkSame(1, $checks['test.test.php::external check errors']->assertions, 'A failed external check is still counted.');
+checkSame(TestStatus::Failed, $checks['test.test.php::external check with an inner assertion']->status, 'An assertion failure traverses check().');
+checkSame(2, $checks['test.test.php::external check with an inner assertion']->assertions, 'The check and its inner assertion are counted.');
+
+// ---------------------------------------------------------------------------
 // Dynamic skip
 // ---------------------------------------------------------------------------
 

@@ -12,6 +12,7 @@ namespace Kaly\Tests;
 function test(string $name, Closure $callback): TestDefinition;
 function expect(mixed $actual, string $context = ''): Expectation;
 function expectResponse(\Psr\Http\Message\ResponseInterface $response, string $context = ''): ResponseExpectation;
+function check(string $description, Closure $callback): void;
 function skip(string $reason): never;
 ```
 
@@ -57,6 +58,7 @@ its message.
 | Exception | Namespace | Meaning |
 | --- | --- | --- |
 | `AssertionFailure` | `Kaly\Tests\Assertion` | An assertion failed; extends `RuntimeException` |
+| `CheckFailure` | `Kaly\Tests\Assertion` | An external check reported by `check()` did not hold; extends `RuntimeException` |
 | `ResourceException` | `Kaly\Tests\Resource` | Resource definition, acquisition or cleanup failure, or an invalid `Runtime` signature |
 | `SelectionError` | `Kaly\Tests\Selection` | Invalid selection configuration or Git context |
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0 - 2026-12-02
+
+### Added
+
+- `Kaly\Tests\check()` integrates assertions owned by another library. A check
+  counts as one assertion, its `CheckFailure` is reported as a failed case with
+  the description as context and the test line as location, and any other
+  throwable stays an execution error. `Assertions::increment()` remains
+  internal; applications no longer need a placeholder assertion to avoid a
+  risky case.
+
 ## 0.4.0 - 2026-12-02
 
 ### Changed
