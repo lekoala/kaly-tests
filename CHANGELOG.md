@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 - 2026-12-02
+
+### Fixed
+
+- Corrected the `CheckFailure` example to pass the previous exception as the
+  named `previous:` argument. No behavior change.
+
 ## 0.5.0 - 2026-12-02
 
 ### Added
