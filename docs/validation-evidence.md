@@ -34,18 +34,18 @@ vendor/bin/kaly-tests --write-evidence=evidence.json --evidence-producer=ci
 
 This performs real execution and writes a compact deterministic JSON artifact. Only passed, stable, eligible cases become evidence. A failed run writes no evidence artifact. Reused cases are never rewritten as fresh executions.
 
-The manifest schema is experimental:
+The manifest schema is experimental (currently version 2):
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "commit": "<commit-that-contextualizes-the-run>",
   "producer": "ci",
   "cases": {
     "tests/date.test.php::adds days": {
       "<evidence-key>": {
         "assertions": 1,
-        "provenance": {"commit": "<original-execution-commit>"}
+        "provenance": {"commit": "<original-execution-commit>", "producer": "<original-producer>"}
       }
     }
   }

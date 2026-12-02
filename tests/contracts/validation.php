@@ -261,7 +261,7 @@ checkSame(0, $write['exit'], 'Evidence production run passes.');
 checkSame(1, $write['json']['verification']['written'] ?? null, 'One fresh success is written as evidence.');
 $manifest = readJsonFile($root . '/evidence.json');
 $initialCommit = head($root);
-checkSame(2, $manifest['schemaVersion'] ?? null, 'Evidence manifest uses schema version 1.');
+checkSame(2, $manifest['schemaVersion'] ?? null, 'Evidence manifest uses schema version 2.');
 checkSame($initialCommit, $manifest['commit'] ?? null, 'The manifest is contextualized by HEAD.');
 checkSame('ci-a', $manifest['producer'] ?? null, 'The producer is explicit.');
 checkSame(1, count($manifest['cases'] ?? []), 'One case is attested.');
