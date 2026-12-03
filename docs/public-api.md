@@ -134,7 +134,7 @@ The CLI writes the final report, the plan and an empty-selection outcome to
 stdout. Selection diagnostics, warnings, history pruning and configuration
 errors go to stderr. No diagnostic is printed to stdout before the tests run.
 
-`--write-evidence` requires real execution and cannot be combined with `--plan`. Evidence reuse and production are sequential-only in this experimental release and are rejected with `--workers` greater than 1.
+`--write-evidence` requires real execution and cannot be combined with `--plan`. With `--workers` greater than 1, evidence reuse and production use the validation environment measured inside the persistent workers after bootstrap loading. The current conservative contract requires one homogeneous worker environment; differing or unverifiable worker environments disable reuse and evidence output while still executing the selected validation.
 `--json`, `--junit`, `--write-evidence` and `--events` must use distinct files.
 A successful empty selection writes an empty evidence manifest so publishers
 never mistake a stale artifact for the current result; a failed inventory writes

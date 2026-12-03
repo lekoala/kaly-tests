@@ -4,6 +4,12 @@
 
 ### Added
 
+- Parallel portable validation evidence: workers report their effective
+  post-bootstrap validation environment, evidence-enabled parallel dispatch is
+  gated on that measurement, homogeneous workers can produce and reuse evidence,
+  and heterogeneous or unverifiable workers safely fall back to execution without
+  overwriting evidence output. Sequential and parallel evidence remain distinct;
+  no cross-mode equivalence is claimed.
 - Optional execution observability: `--events=FILE` writes an incremental,
   supervisor-owned NDJSON stream with run, selection, planning, case, worker
   error and finish events; reused validations are explicit terminal results
