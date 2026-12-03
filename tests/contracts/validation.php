@@ -630,15 +630,28 @@ $resourceWrite = runJson($resourceRoot, ['--bootstrap=bootstrap.php', '--write-e
 checkSame(1, $resourceWrite['json']['verification']['ineligible'] ?? null, 'Injected resources are ineligible.');
 checkSame(0, $resourceWrite['json']['verification']['written'] ?? null, 'Injected resources produce no evidence.');
 
-// A parallel input mutation invalidates fresh successes instead of publishing unstable evidence.
+// A parallel input mutation invalidates only the affected fresh success instead of publishing unstable evidence.
 $mutationRoot = makeGitProject(<<<'PHP'
 return [
     \Kaly\Tests\test('mutates dependency input', function (): void {
-        $path = dirname(__DIR__) . '/src/Subject.php';
+        $path = dirname(__DIR__) . '/src/MutableInput.php';
         file_put_contents($path, str_replace('return 42;', 'return 42; // mutated', (string) file_get_contents($path)));
-        \Kaly\Tests\expect(\CacheFixture\Subject::value())->toBe(42);
-    })->reusable(\CacheFixture\Subject::class),
+        \Kaly\Tests\expect(\CacheFixture\MutableInput::value())->toBe(42);
+    })->reusable(\CacheFixture\MutableInput::class),
 ];
+PHP);
+putFile($mutationRoot, 'src/MutableInput.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace CacheFixture;
+
+final class MutableInput
+{
+    public static function value(): int
+    {
+        return 42;
+    }
+}
 PHP);
 putFile($mutationRoot, 'tests/mutation-second.test.php', <<<'PHP'
 <?php
@@ -652,10 +665,10 @@ return [
 PHP);
 $mutationWrite = runJson($mutationRoot, ['--bootstrap=bootstrap.php', '--workers=2', '--write-evidence=evidence.json']);
 checkSame(0, $mutationWrite['exit'], 'The mutation probe itself passes.');
-checkSame(2, $mutationWrite['json']['verification']['unstable'] ?? null, 'Parallel input mutation is detected for affected evidence.');
-checkSame(0, $mutationWrite['json']['verification']['written'] ?? null, 'Mutated inputs produce no evidence.');
+checkSame(1, $mutationWrite['json']['verification']['unstable'] ?? null, 'Parallel input mutation is detected for affected evidence.');
+checkSame(1, $mutationWrite['json']['verification']['written'] ?? null, 'Stable parallel evidence is still written.');
 $mutationManifest = readJsonFile($mutationRoot . '/evidence.json');
-checkSame([], $mutationManifest['cases'] ?? null, 'Mutated parallel executions leave no attested cases.');
+checkSame(1, count($mutationManifest['cases'] ?? []), 'Mutated parallel executions leave only stable cases attested.');
 
 // A failed parallel validation never overwrites a pre-existing evidence artifact.
 $failingRoot = makeGitProject(<<<'PHP'
