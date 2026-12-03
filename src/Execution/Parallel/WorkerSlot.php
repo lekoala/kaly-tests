@@ -66,7 +66,7 @@ final class WorkerSlot
         'resourceStats' => [],
     ];
 
-    /** @var array{id: int, expectedIds: list<string>, received: array<string, true>}|null */
+    /** @var array{id: int, expectedIds: list<string>, started: array<string, true>, received: array<string, true>}|null */
     public ?array $currentUnit = null;
 
     /** @var resource|null */
@@ -140,6 +140,7 @@ final class WorkerSlot
         $this->currentUnit = [
             'id' => $unitId,
             'expectedIds' => $expectedIds,
+            'started' => [],
             'received' => [],
         ];
         $this->timing['lastActivityNs'] = $this->nowNs();
@@ -153,6 +154,27 @@ final class WorkerSlot
         ]);
     }
 
+    public function hasCaseStarted(string $id): bool
+    {
+        return isset($this->currentUnit['started'][$id]);
+    }
+
+    public function hasCaseReceived(string $id): bool
+    {
+        return isset($this->currentUnit['received'][$id]);
+    }
+
+    public function markCaseStarted(string $id): void
+    {
+        if ($this->currentUnit === null) {
+            return;
+        }
+
+        $started = $this->currentUnit['started'];
+        $started[$id] = true;
+        $this->currentUnit['started'] = $started;
+    }
+
     public function markCaseReceived(string $id): void
     {
         if ($this->currentUnit === null) {
@@ -162,11 +184,7 @@ final class WorkerSlot
         $received = $this->currentUnit['received'];
         $received[$id] = true;
 
-        $this->currentUnit = [
-            'id' => $this->currentUnit['id'],
-            'expectedIds' => $this->currentUnit['expectedIds'],
-            'received' => $received,
-        ];
+        $this->currentUnit['received'] = $received;
     }
 
     public function sendShutdown(): void

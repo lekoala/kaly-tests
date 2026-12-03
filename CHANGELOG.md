@@ -4,6 +4,12 @@
 
 ### Added
 
+- Optional execution observability: `--events=FILE` writes an incremental,
+  supervisor-owned NDJSON stream with run, selection, planning, case, worker
+  error and finish events; reused validations are explicit terminal results
+  without fabricated starts. `--progress` writes throttled outcome counters to
+  stderr without changing reports. Event outputs are collision-checked against
+  reports, evidence manifests and failure history.
 - Test addressability: plan and run JSON expose declaration and callback source
   locations, positional `FILE[:LINE]` selection runs one inventory file or one
   source-resolved definition, and `--id` selects one exact test or dataset-case

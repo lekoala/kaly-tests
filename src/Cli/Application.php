@@ -16,9 +16,11 @@ use Kaly\Tests\Execution\TestResult;
 use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Planning\PlanningResult;
 use Kaly\Tests\Planning\TestPlan;
+use Kaly\Tests\Reporting\EventStream;
 use Kaly\Tests\Reporting\JsonPlanReporter;
 use Kaly\Tests\Reporting\JsonReporter;
 use Kaly\Tests\Reporting\JUnitReporter;
+use Kaly\Tests\Reporting\ProgressReporter;
 use Kaly\Tests\Reporting\PlanReporter;
 use Kaly\Tests\Reporting\TextReporter;
 use Kaly\Tests\Resource\ResourceDefinitions;
@@ -113,6 +115,8 @@ use const STDOUT;
  *   evidenceProducer: string,
  *   trustProducer: ?string,
  *   environmentFingerprint: ?string,
+ *   events: ?string,
+ *   progress: bool,
  *   target: ?string,
  *   targetLine: ?int,
  *   id: ?string,
@@ -227,8 +231,19 @@ final class Application
             $options['json'],
             $options['plan'] ? null : $options['junit'],
             $options['writeEvidence'],
+            $options['events'],
             $historyPath,
         );
+
+        $eventStream = null;
+
+        if ($options['events'] !== null) {
+            $eventStream = new EventStream($this->absolute($options['events']), $this->runId);
+            $eventStream->emit('run:start', [
+                'workers' => $options['workers'],
+                'plan' => $options['plan'],
+            ]);
+        }
 
         $history = $options['noFailedHistory']
             ? null
@@ -287,9 +302,22 @@ final class Application
             }
 
             if ($selection->isEmpty()) {
+                $emptyReason = $selection->changes === [] ? 'no_workspace_changes' : 'no_relevant_changes';
+                $eventStream?->emit('selection:complete', [
+                    'paths' => 0,
+                    'selection' => $scope['selection'],
+                    'inventoryRestricted' => $scope['inventoryRestricted'],
+                    'filtered' => $scope['filtered'],
+                ]);
+                $eventStream?->emit('plan:complete', [
+                    'definitions' => 0,
+                    'cases' => 0,
+                    'planningErrors' => 0,
+                    'workers' => $options['workers'],
+                ]);
                 $this->writeEmptyEvidence($options['writeEvidence'], $options['evidenceProducer']);
                 $this->reportEmpty(
-                    $selection->changes === [] ? 'no_workspace_changes' : 'no_relevant_changes',
+                    $emptyReason,
                     $options['json'],
                     $options['junit'],
                     $this->phases($selectionMs, 0.0, 0.0),
@@ -300,11 +328,30 @@ final class Application
                     $options['plan'],
                 );
 
-                return 0;
+                $eventStream?->emit('run:finish', [
+                    'emptyReason' => $emptyReason,
+                    'exitCode' => 0,
+                    'successful' => true,
+                    'counts' => ['passed' => 0, 'failed' => 0, 'error' => 0, 'skipped' => 0, 'risky' => 0],
+                    'assertions' => 0,
+                    'missing' => 0,
+                    'planningErrors' => 0,
+                    'runtimeErrors' => 0,
+                    'reused' => 0,
+                ]);
+
+                return $this->exitWithEventReportingStatus(0, $eventStream);
             }
 
             $discoveryPaths = $selection->files();
         }
+
+        $eventStream?->emit('selection:complete', [
+            'paths' => count($discoveryPaths),
+            'selection' => $scope['selection'],
+            'inventoryRestricted' => $scope['inventoryRestricted'],
+            'filtered' => $scope['filtered'],
+        ]);
 
         $discoveryStartedAt = hrtime(true);
         $tests = (new Discovery())->discover($discoveryPaths, $this->root, true);
@@ -343,7 +390,25 @@ final class Application
                 $options['plan'],
             );
 
-            return 1;
+            $eventStream?->emit('plan:complete', [
+                'definitions' => 0,
+                'cases' => 0,
+                'planningErrors' => 0,
+                'workers' => $options['workers'],
+            ]);
+            $eventStream?->emit('run:finish', [
+                'emptyReason' => 'no_tests_found',
+                'exitCode' => 1,
+                'successful' => false,
+                'counts' => ['passed' => 0, 'failed' => 0, 'error' => 0, 'skipped' => 0, 'risky' => 0],
+                'assertions' => 0,
+                'missing' => 0,
+                'planningErrors' => 0,
+                'runtimeErrors' => 0,
+                'reused' => 0,
+            ]);
+
+            return $this->exitWithEventReportingStatus(1, $eventStream);
         }
 
         if ($history !== null && !$options['plan']) {
@@ -396,6 +461,18 @@ final class Application
         }
 
         $effective = new PlanningResult($plans, $effectiveErrors);
+        $plannedCaseCount = 0;
+
+        foreach ($plans as $plan) {
+            $plannedCaseCount += count($plan->cases);
+        }
+
+        $eventStream?->emit('plan:complete', [
+            'definitions' => count($plans),
+            'cases' => $plannedCaseCount,
+            'planningErrors' => count($effectiveErrors),
+            'workers' => $options['workers'],
+        ]);
 
         if ($plans === [] && $effectiveErrors === []) {
             $emptyReason = $planning->plans === [] ? 'no_tests_found' : 'excluded_by_filters';
@@ -416,7 +493,20 @@ final class Application
                 $options['plan'],
             );
 
-            return $emptyReason === 'no_tests_found' ? 1 : 0;
+            $emptyExitCode = $emptyReason === 'no_tests_found' ? 1 : 0;
+            $eventStream?->emit('run:finish', [
+                'emptyReason' => $emptyReason,
+                'exitCode' => $emptyExitCode,
+                'successful' => $emptyExitCode === 0,
+                'counts' => ['passed' => 0, 'failed' => 0, 'error' => 0, 'skipped' => 0, 'risky' => 0],
+                'assertions' => 0,
+                'missing' => 0,
+                'planningErrors' => 0,
+                'runtimeErrors' => 0,
+                'reused' => 0,
+            ]);
+
+            return $this->exitWithEventReportingStatus($emptyExitCode, $eventStream);
         }
 
         if ($options['plan']) {
@@ -439,7 +529,21 @@ final class Application
                 );
             }
 
-            return $effectiveErrors === [] ? 0 : 1;
+            $planExitCode = $effectiveErrors === [] ? 0 : 1;
+            $eventStream?->emit('run:finish', [
+                'exitCode' => $planExitCode,
+                'successful' => $planExitCode === 0,
+                'planningErrors' => count($effectiveErrors),
+                'runtimeErrors' => 0,
+                'counts' => ['passed' => 0, 'failed' => 0, 'error' => 0, 'skipped' => 0, 'risky' => 0],
+                'assertions' => 0,
+                'missing' => 0,
+                'reused' => 0,
+                'emptyReason' => null,
+                'cases' => $plannedCaseCount,
+            ]);
+
+            return $this->exitWithEventReportingStatus($planExitCode, $eventStream);
         }
 
         $expectedIds = [];
@@ -521,6 +625,46 @@ final class Application
             $executionPlans = $verificationApplication->plans;
         }
 
+        $progress = $options['progress']
+            ? new ProgressReporter(count($expectedIds), $options['workers'])
+            : null;
+        $recordCaseStart = $eventStream === null ? null : function (string $id, int $workerId) use ($eventStream): void {
+            $eventStream->emit('case:start', [
+                'id' => $id,
+                'workerId' => $workerId,
+            ]);
+        };
+        $recordCaseResult = $eventStream === null && $progress === null ? null : function (TestResult $case) use ($eventStream, $progress): void {
+            $eventStream?->emit('case:result', [
+                'id' => $case->id,
+                'status' => $case->status->value,
+                'workerId' => $case->workerId,
+                'assertions' => $case->assertions,
+                'durationMs' => $case->durationMs,
+                'evidenceStatus' => $case->evidenceReused ? 'validation-reuse' : 'executed',
+                'message' => $case->message,
+                'location' => $case->location,
+                'definitionLocation' => JsonReporter::normalizeLocation($case->definitionLocation, $this->root),
+                'callbackLocation' => JsonReporter::normalizeLocation($case->callbackLocation, $this->root),
+            ]);
+            $progress?->caseResult($case);
+        };
+        $recordWorkerError = $eventStream === null ? null : function (string $id, string $message, ?int $workerId) use ($eventStream): void {
+            $eventStream->emit('worker:error', [
+                'id' => $id,
+                'message' => $message,
+                'workerId' => $workerId,
+            ]);
+        };
+
+        $progress?->start();
+
+        if ($verificationApplication !== null && $recordCaseResult !== null) {
+            foreach ($verificationApplication->reusedResults as $reusedResult) {
+                $recordCaseResult($reusedResult);
+            }
+        }
+
         $executionStartedAt = hrtime(true);
 
         if ($options['workers'] > 1) {
@@ -532,12 +676,26 @@ final class Application
                 $resourcesPath,
                 $runContext,
                 $options['workerTimeout'],
+                null,
+                $recordCaseStart,
+                $recordCaseResult,
+                $recordWorkerError,
             );
             $raw = $pool->run($executionPlans, $effectiveErrors);
         } else {
             $pid = getmypid();
             $workerContext = new WorkerContext($runContext, 1, $pid === false ? 0 : $pid);
-            $raw = (new Runner($resources, $workerContext))->run($executionPlans);
+            $raw = (new Runner($resources, $workerContext))->run(
+                $executionPlans,
+                $recordCaseResult,
+                $recordCaseStart === null ? null : static fn (string $id) => $recordCaseStart($id, 1),
+            );
+
+            if ($recordWorkerError !== null) {
+                foreach ($raw->runtimeErrors as $runtimeError) {
+                    $recordWorkerError($runtimeError['id'], $runtimeError['message'], 1);
+                }
+            }
         }
 
         $executionMs = (hrtime(true) - $executionStartedAt) / 1_000_000;
@@ -571,6 +729,8 @@ final class Application
             $raw->workers,
             $raw->resourceStats,
         );
+
+        $progress?->finish(count($result->missingIds()));
 
         $evidencePath = $options['writeEvidence'];
 
@@ -677,7 +837,22 @@ final class Application
             );
         }
 
-        return $result->exitCode($options['allowRisky']);
+        $exitCode = $result->exitCode($options['allowRisky']);
+        $counts = $result->counts();
+        $eventStream?->emit('run:finish', [
+            'exitCode' => $exitCode,
+            'successful' => $result->isSuccessful($options['allowRisky']),
+            'counts' => $counts,
+            'assertions' => $result->assertions(),
+            'missing' => count($result->missingIds()),
+            'planningErrors' => count($effectiveErrors),
+            'runtimeErrors' => count($result->runtimeErrors),
+            'reused' => $result->validationReusedCount(),
+            'emptyReason' => null,
+            'cases' => count($expectedIds),
+        ]);
+
+        return $this->exitWithEventReportingStatus($exitCode, $eventStream);
     }
 
     /**
@@ -709,6 +884,8 @@ final class Application
      *   evidenceProducer: string,
      *   trustProducer: ?string,
      *   environmentFingerprint: ?string,
+     *   events: ?string,
+     *   progress: bool,
      *   target: ?string,
      *   targetLine: ?int,
      *   id: ?string,
@@ -744,6 +921,8 @@ final class Application
             'evidenceProducer' => 'local',
             'trustProducer' => null,
             'environmentFingerprint' => null,
+            'events' => null,
+            'progress' => false,
             'target' => null,
             'targetLine' => null,
             'id' => null,
@@ -899,6 +1078,16 @@ final class Application
                 continue;
             }
 
+            if (str_starts_with($argument, '--events=')) {
+                $options['events'] = $this->pathValue($argument, 9, '--events');
+                continue;
+            }
+
+            if ($argument === '--progress') {
+                $options['progress'] = true;
+                continue;
+            }
+
             if (str_starts_with($argument, '--workers=')) {
                 $options['workers'] = $this->intValue($argument, 10, '--workers', 1);
                 continue;
@@ -964,6 +1153,7 @@ final class Application
             '--json' => $options['json'],
             '--junit' => $options['junit'],
             '--write-evidence' => $options['writeEvidence'],
+            '--events' => $options['events'],
         ];
         $seenOutputs = [];
 
@@ -974,10 +1164,14 @@ final class Application
 
             $absolute = $this->absolute($path);
 
-            if (isset($seenOutputs[$absolute])) {
+            foreach ($seenOutputs as $seenPath => $seenOption) {
+                if (!$this->samePath($absolute, $seenPath)) {
+                    continue;
+                }
+
                 throw new InvalidArgumentException(sprintf(
                     '%s and %s cannot write to the same file: %s',
-                    $seenOutputs[$absolute],
+                    $seenOption,
                     $option,
                     $path,
                 ));
@@ -1570,19 +1764,21 @@ final class Application
      *
      * A plan would replace the store with a planning document, and the next
      * --changed run would silently ignore corrupted history. A run would
-     * overwrite the history it just wrote. The check is lexical: it does not
-     * follow symlinks.
+     * overwrite the history it just wrote. Existing files and symlinked parent
+     * directories are resolved when detectable.
      */
     private function assertOutputsDoNotOverwriteHistory(
         ?string $json,
         ?string $junit,
         ?string $evidenceManifest,
+        ?string $events,
         string $historyPath,
     ): void {
         $outputs = [
             '--json' => $json,
             '--junit' => $junit,
             '--write-evidence' => $evidenceManifest,
+            '--events' => $events,
         ];
 
         foreach ($outputs as $option => $path) {
@@ -1858,6 +2054,20 @@ final class Application
         ];
     }
 
+    private function exitWithEventReportingStatus(int $exitCode, ?EventStream $eventStream): int
+    {
+        $failure = $eventStream?->failure();
+
+        if ($failure === null) {
+            return $exitCode;
+        }
+
+        fwrite(STDERR, 'kaly-tests: event stream reporting failed and was disabled: ' . $failure . "
+");
+
+        return 2;
+    }
+
     private function writeJson(string $path, array $document, string $label = 'JSON report'): void
     {
         $contents = json_encode($document, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
@@ -1907,12 +2117,72 @@ final class Application
 
     private function samePath(string $left, string $right): bool
     {
-        $left = $this->canonicalPath($left);
-        $right = $this->canonicalPath($right);
+        $left = $this->canonicalExistingPath($left);
+        $right = $this->canonicalExistingPath($right);
 
         return PHP_OS_FAMILY === 'Windows'
             ? strtolower($left) === strtolower($right)
             : $left === $right;
+    }
+
+    /**
+     * Collapse lexical aliases, then resolve the existing file or its nearest
+     * existing parent so symlinked report directories compare correctly even
+     * when the output file itself does not exist yet.
+     */
+    private function canonicalExistingPath(string $path, int $depth = 0): string
+    {
+        $path = $this->normalizePath($path);
+
+        if ($depth >= 10) {
+            return $this->canonicalPath($path);
+        }
+
+        if (is_link($path)) {
+            $target = readlink($path);
+
+            if (is_string($target)) {
+                $target = $this->normalizePath($target);
+
+                if (!str_starts_with($target, '/') && preg_match('/^[A-Za-z]:\//', $target) !== 1) {
+                    $target = dirname($path) . '/' . $target;
+                }
+
+                return $this->canonicalExistingPath($target, $depth + 1);
+            }
+        }
+
+        $missing = [];
+        $current = $path;
+
+        $steps = 0;
+
+        while ($steps < 64) {
+            $steps++;
+            $real = realpath($current);
+
+            if ($real !== false) {
+                $resolved = $this->normalizePath($real);
+
+                for ($index = count($missing) - 1; $index >= 0; $index--) {
+                    $resolved .= '/' . $missing[$index];
+                }
+
+                return $this->canonicalPath($resolved);
+            }
+
+            $base = basename($current);
+            $parent = dirname($current);
+
+            if ($base === '' || $parent === $current) {
+                break;
+            }
+
+            $missing[] = $base;
+            $current = $parent;
+        }
+
+        return $this->canonicalPath($path);
     }
 
     /**
@@ -1952,6 +2222,8 @@ Usage: kaly-tests [options] [FILE[:LINE]]
   --worker-timeout=SEC  Worker inactivity timeout in seconds (default: 600, 0 disables)
   --json=FILE           Write a JSON report (a plan document with --plan)
   --junit=FILE          Write a JUnit XML report (ignored with --plan)
+  --events=FILE         Write incremental NDJSON execution events
+  --progress            Write throttled progress to stderr
   --allow-risky         Accept tests without assertions
   --bootstrap=FILE      Load a project bootstrap before discovery
   --help                Show this help

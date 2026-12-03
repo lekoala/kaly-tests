@@ -86,6 +86,15 @@ final class WorkerPool
     /** @var (callable(int, string): list<string>)|null */
     private readonly mixed $commandFactory;
 
+    /** @var (callable(string, int): void)|null */
+    private readonly mixed $caseStartCallback;
+
+    /** @var (callable(TestResult): void)|null */
+    private readonly mixed $caseResultCallback;
+
+    /** @var (callable(string, string, ?int): void)|null */
+    private readonly mixed $workerErrorCallback;
+
     /**
      * @param (callable(int, string): list<string>)|null $commandFactory
      */
@@ -97,8 +106,14 @@ final class WorkerPool
         private readonly RunContext $runContext,
         private readonly int $workerTimeoutSeconds = self::DEFAULT_WORKER_TIMEOUT,
         ?callable $commandFactory = null,
+        ?callable $caseStartCallback = null,
+        ?callable $caseResultCallback = null,
+        ?callable $workerErrorCallback = null,
     ) {
         $this->commandFactory = $commandFactory;
+        $this->caseStartCallback = $caseStartCallback;
+        $this->caseResultCallback = $caseResultCallback;
+        $this->workerErrorCallback = $workerErrorCallback;
     }
 
     /**
@@ -167,7 +182,7 @@ final class WorkerPool
 
             while ($this->hasActiveSlots($slots)) {
                 if ($interrupted) {
-                    $runtimeErrors[] = ['id' => '<supervisor>', 'message' => 'Run interrupted by signal.'];
+                    $this->recordRuntimeError($runtimeErrors, '<supervisor>', 'Run interrupted by signal.', null);
 
                     foreach ($slots as $slot) {
                         if (!$slot->isTerminal()) {
@@ -236,13 +251,15 @@ final class WorkerPool
             }
 
             if ($pendingUnits !== [] && !$interrupted) {
-                $runtimeErrors[] = [
-                    'id' => '<supervisor>',
-                    'message' => sprintf(
+                $this->recordRuntimeError(
+                    $runtimeErrors,
+                    '<supervisor>',
+                    sprintf(
                         'All workers terminated with %d pending unit(s) remaining.',
                         count($pendingUnits),
                     ),
-                ];
+                    null,
+                );
             }
         } finally {
             foreach ($slots as $slot) {
@@ -333,10 +350,12 @@ final class WorkerPool
             $event = json_decode($line, true);
 
             if (!is_array($event)) {
-                $runtimeErrors[] = [
-                    'id' => '<worker-' . $slot->id . '>',
-                    'message' => 'Malformed protocol line from worker #' . $slot->id . ': ' . $line,
-                ];
+                $this->recordRuntimeError(
+                    $runtimeErrors,
+                    '<worker-' . $slot->id . '>',
+                    'Malformed protocol line from worker #' . $slot->id . ': ' . $line,
+                    $slot->id,
+                );
 
                 continue;
             }
@@ -344,10 +363,12 @@ final class WorkerPool
             $version = $event['v'] ?? null;
 
             if ($version !== WorkerRunner::PROTOCOL_VERSION) {
-                $runtimeErrors[] = [
-                    'id' => '<worker-' . $slot->id . '>',
-                    'message' => 'Unsupported protocol version from worker #' . $slot->id . '.',
-                ];
+                $this->recordRuntimeError(
+                    $runtimeErrors,
+                    '<worker-' . $slot->id . '>',
+                    'Unsupported protocol version from worker #' . $slot->id . '.',
+                    $slot->id,
+                );
 
                 continue;
             }
@@ -423,7 +444,7 @@ final class WorkerPool
         if ($type === 'runtime:error') {
             $id = is_string($event['id'] ?? null) ? $event['id'] : '<worker-' . $slot->id . '>';
             $message = is_string($event['message'] ?? null) ? $event['message'] : 'Unknown worker runtime error.';
-            $runtimeErrors[] = ['id' => $id, 'message' => $message];
+            $this->recordRuntimeError($runtimeErrors, $id, $message, $slot->id);
 
             return;
         }
@@ -568,7 +589,23 @@ final class WorkerPool
                 'Case start "' . $id . '" is not assigned to active unit #' . $slot->currentUnit['id'] . '.',
                 $id,
             );
+
+            return;
         }
+
+        if ($slot->hasCaseStarted($id) || $slot->hasCaseReceived($id)) {
+            $this->slotError(
+                $slot,
+                $runtimeErrors,
+                'Duplicate or late case start "' . $id . '" received from worker #' . $slot->id . '.',
+                $id,
+            );
+
+            return;
+        }
+
+        $slot->markCaseStarted($id);
+        $this->emitCaseStart($id, $slot->id);
     }
 
     /**
@@ -667,15 +704,42 @@ final class WorkerPool
         $slot->metrics['cases']++;
         $slot->markCaseReceived($id);
         $resultsById[$id] = $result;
+        $this->emitCaseResult($result);
     }
 
     /** @param list<array{id: string, message: string}> $runtimeErrors */
     private function slotError(WorkerSlot $slot, array &$runtimeErrors, string $message, ?string $id = null): void
     {
-        $runtimeErrors[] = [
-            'id' => $id ?? '<worker-' . $slot->id . '>',
-            'message' => $message,
-        ];
+        $this->recordRuntimeError(
+            $runtimeErrors,
+            $id ?? '<worker-' . $slot->id . '>',
+            $message,
+            $slot->id,
+        );
+    }
+
+    /** @param list<array{id: string, message: string}> $runtimeErrors */
+    private function recordRuntimeError(array &$runtimeErrors, string $id, string $message, ?int $workerId): void
+    {
+        $runtimeErrors[] = ['id' => $id, 'message' => $message];
+
+        if ($this->workerErrorCallback !== null) {
+            ($this->workerErrorCallback)($id, $message, $workerId);
+        }
+    }
+
+    private function emitCaseStart(string $id, int $workerId): void
+    {
+        if ($this->caseStartCallback !== null) {
+            ($this->caseStartCallback)($id, $workerId);
+        }
+    }
+
+    private function emitCaseResult(TestResult $result): void
+    {
+        if ($this->caseResultCallback !== null) {
+            ($this->caseResultCallback)($result);
+        }
     }
 
     /**
@@ -708,16 +772,18 @@ final class WorkerPool
 
         if (!$slot->metrics['helloReceived']) {
             $slot->status = WorkerSlot::STATUS_CRASHED;
-            $runtimeErrors[] = [
-                'id' => '<worker-' . $slot->id . '>',
-                'message' => sprintf(
+            $this->recordRuntimeError(
+                $runtimeErrors,
+                '<worker-' . $slot->id . '>',
+                sprintf(
                     'Worker #%d failed to start for composition "%s" (exit %d)%s',
                     $slot->id,
                     $this->runContext->composition,
                     $exitCode,
                     $stderrSuffix,
                 ),
-            ];
+                $slot->id,
+            );
 
             return;
         }
@@ -750,7 +816,7 @@ final class WorkerPool
                 $stderrSuffix,
             ),
         };
-        $runtimeErrors[] = ['id' => '<worker-' . $slot->id . '>', 'message' => $detail];
+        $this->recordRuntimeError($runtimeErrors, '<worker-' . $slot->id . '>', $detail, $slot->id);
 
         foreach ($slot->currentUnit['expectedIds'] ?? [] as $id) {
             if (!isset($slot->currentUnit['received'][$id]) && !isset($resultsById[$id])) {
@@ -767,6 +833,7 @@ final class WorkerPool
                     null,
                     $slot->id,
                 );
+                $this->emitCaseResult($resultsById[$id]);
             }
         }
     }
@@ -790,7 +857,7 @@ final class WorkerPool
             $this->workerTimeoutSeconds,
             $stderrSuffix,
         );
-        $runtimeErrors[] = ['id' => '<worker-' . $slot->id . '>', 'message' => $detail];
+        $this->recordRuntimeError($runtimeErrors, '<worker-' . $slot->id . '>', $detail, $slot->id);
 
         foreach ($slot->currentUnit['expectedIds'] ?? [] as $id) {
             if (!isset($slot->currentUnit['received'][$id]) && !isset($resultsById[$id])) {
@@ -807,6 +874,7 @@ final class WorkerPool
                     null,
                     $slot->id,
                 );
+                $this->emitCaseResult($resultsById[$id]);
             }
         }
     }

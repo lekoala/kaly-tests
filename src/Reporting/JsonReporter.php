@@ -57,8 +57,8 @@ final class JsonReporter
                 'status' => $case->status->value,
                 'message' => $case->message,
                 'location' => $case->location,
-                'definitionLocation' => $this->normalizeLocation($case->definitionLocation, $root),
-                'callbackLocation' => $this->normalizeLocation($case->callbackLocation, $root),
+                'definitionLocation' => self::normalizeLocation($case->definitionLocation, $root),
+                'callbackLocation' => self::normalizeLocation($case->callbackLocation, $root),
                 'assertions' => $case->assertions,
                 'durationMs' => $case->durationMs,
                 'acquisitionMs' => $case->acquisitionMs,
@@ -82,7 +82,7 @@ final class JsonReporter
      * @param array<string, mixed>|null $location
      * @return array<string, mixed>|null
      */
-    private function normalizeLocation(?array $location, ?string $root): ?array
+    public static function normalizeLocation(?array $location, ?string $root): ?array
     {
         if ($location === null) {
             return null;
