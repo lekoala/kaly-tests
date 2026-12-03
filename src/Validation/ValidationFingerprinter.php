@@ -55,10 +55,11 @@ final class ValidationFingerprinter
         private readonly ?string $resourcesPath,
         private readonly string $executionMode,
         ?string $explicitEnvironmentIdentity = null,
+        ?string $validationEnvironmentHash = null,
     ) {
         $this->hasher = new FileHasher();
         $this->locator = new ComposerClassFileLocator();
-        $this->environment = new EnvironmentFingerprint($explicitEnvironmentIdentity);
+        $this->environment = new EnvironmentFingerprint($explicitEnvironmentIdentity, $validationEnvironmentHash);
     }
 
     /** @return array{fingerprint: ?DefinitionFingerprint, error: ?string} */

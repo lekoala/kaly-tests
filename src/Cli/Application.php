@@ -37,6 +37,7 @@ use Kaly\Tests\Validation\EvidenceManifestBuilder;
 use Kaly\Tests\Validation\GitEvidenceNotes;
 use Kaly\Tests\Validation\ValidationFingerprinter;
 use Kaly\Tests\Validation\Verification;
+use Kaly\Tests\Validation\VerificationApplication;
 use Kaly\Tests\Validation\VerificationStats;
 use Throwable;
 
@@ -560,10 +561,11 @@ final class Application
         $verificationApplication = null;
         $evidenceBuilder = null;
         $evidenceCommit = null;
+        /** @var array<string, array<string, array{assertions: int, provenance: array{commit: string, producer: string}}>> $evidenceCases */
+        $evidenceCases = [];
 
         if ($options['reuseFrom'] !== null || $options['writeEvidence'] !== null) {
             $notes = new GitEvidenceNotes();
-            $evidenceCases = [];
 
             if ($options['writeEvidence'] !== null) {
                 $evidenceCommit = $notes->resolveCommit($this->root, 'HEAD');
@@ -621,8 +623,13 @@ final class Application
                 $evidenceCases,
                 $evidenceBuilder,
             );
-            $verificationApplication = $verification->apply($plans, $history?->testIds() ?? []);
-            $executionPlans = $verificationApplication->plans;
+
+            if ($options['workers'] === 1) {
+                $verificationApplication = $verification->apply($plans, $history?->testIds() ?? []);
+                $executionPlans = $verificationApplication->plans;
+            } else {
+                $verification = null;
+            }
         }
 
         $progress = $options['progress']
@@ -657,6 +664,84 @@ final class Application
             ]);
         };
 
+        $parallelPlanPreparer = null;
+        $parallelEvidenceUnsafe = false;
+
+        if (($options['reuseFrom'] !== null || $options['writeEvidence'] !== null) && $options['workers'] > 1) {
+            /** @param list<TestPlan> $parallelPlans
+             * @param array<int, string> $workerEnvironments
+             * @return list<TestPlan>
+             */
+            $parallelPlanPreparer = function (array $parallelPlans, array $workerEnvironments) use (
+                $options,
+                $bootstrapPath,
+                $resourcesPath,
+                $evidenceCases,
+                $evidenceBuilder,
+                $verificationStats,
+                $history,
+                $recordCaseResult,
+                &$verification,
+                &$verificationApplication,
+                &$parallelEvidenceUnsafe,
+            ): array {
+                if ($verificationStats === null) {
+                    return $parallelPlans;
+                }
+
+                $environmentValues = array_values($workerEnvironments);
+                $uniqueEnvironments = array_values(array_unique($environmentValues));
+                $workerEnvironmentHash = $uniqueEnvironments[0] ?? null;
+                $homogeneousEnvironment = count($uniqueEnvironments) === 1 && is_string($workerEnvironmentHash) && $workerEnvironmentHash !== '';
+
+                if (!$homogeneousEnvironment) {
+                    $parallelEvidenceUnsafe = true;
+                    fwrite(STDERR, "kaly-tests: validation evidence reuse and production are disabled because worker execution environments are not homogeneous or could not be verified.
+");
+                    $fingerprinter = new ValidationFingerprinter(
+                        $this->root,
+                        $bootstrapPath,
+                        $resourcesPath,
+                        'parallel',
+                        $options['environmentFingerprint'],
+                    );
+                    $verification = new Verification(
+                        $fingerprinter,
+                        $verificationStats,
+                        [],
+                        $evidenceBuilder,
+                    );
+                    $verificationApplication = new VerificationApplication($parallelPlans, [], []);
+
+                    return $parallelPlans;
+                }
+
+                $fingerprinter = new ValidationFingerprinter(
+                    $this->root,
+                    $bootstrapPath,
+                    $resourcesPath,
+                    'parallel',
+                    $options['environmentFingerprint'],
+                    $workerEnvironmentHash,
+                );
+                $verification = new Verification(
+                    $fingerprinter,
+                    $verificationStats,
+                    $evidenceCases,
+                    $evidenceBuilder,
+                );
+                $verificationApplication = $verification->apply($parallelPlans, $history?->testIds() ?? []);
+
+                if ($recordCaseResult !== null) {
+                    foreach ($verificationApplication->reusedResults as $reusedResult) {
+                        $recordCaseResult($reusedResult);
+                    }
+                }
+
+                return $verificationApplication->plans;
+            };
+        }
+
         $progress?->start();
 
         if ($verificationApplication !== null && $recordCaseResult !== null) {
@@ -680,6 +765,8 @@ final class Application
                 $recordCaseStart,
                 $recordCaseResult,
                 $recordWorkerError,
+                $options['environmentFingerprint'],
+                $parallelPlanPreparer,
             );
             $raw = $pool->run($executionPlans, $effectiveErrors);
         } else {
@@ -735,7 +822,10 @@ final class Application
         $evidencePath = $options['writeEvidence'];
 
         if ($evidenceBuilder !== null && $evidenceCommit !== null && $evidencePath !== null) {
-            if (!$result->isSuccessful($options['allowRisky'])) {
+            if ($parallelEvidenceUnsafe) {
+                fwrite(STDERR, "kaly-tests: validation evidence was not written because worker execution environments were not homogeneous or could not be verified.
+");
+            } elseif (!$result->isSuccessful($options['allowRisky'])) {
                 fwrite(STDERR, "kaly-tests: validation evidence was not written because the run was not successful.
 ");
             } elseif ((new GitEvidenceNotes())->resolveCommit($this->root, 'HEAD') !== $evidenceCommit) {
@@ -1141,12 +1231,6 @@ final class Application
 
         if ($options['plan'] && $options['writeEvidence'] !== null) {
             throw new InvalidArgumentException('--write-evidence requires real execution and cannot be combined with --plan.');
-        }
-
-        if ($options['workers'] > 1 && ($options['reuseFrom'] !== null || $options['writeEvidence'] !== null)) {
-            throw new InvalidArgumentException(
-                'Validation evidence reuse and production are sequential-only in this experimental release; use --workers=1.',
-            );
         }
 
         $reportOutputs = [

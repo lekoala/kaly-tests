@@ -45,7 +45,10 @@ use const PHP_VERSION;
  */
 final class EnvironmentFingerprint
 {
-    public function __construct(private readonly ?string $explicitIdentity = null) {}
+    public function __construct(
+        private readonly ?string $explicitIdentity = null,
+        private readonly ?string $validationValueOverride = null,
+    ) {}
 
     private ?string $value = null;
 
@@ -73,6 +76,10 @@ final class EnvironmentFingerprint
 
     public function validationValue(): string
     {
+        if ($this->validationValueOverride !== null) {
+            return $this->validationValueOverride;
+        }
+
         if ($this->validationValue !== null) {
             return $this->validationValue;
         }

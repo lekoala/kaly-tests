@@ -15,6 +15,7 @@ use Kaly\Tests\Planning\TestPlan;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Resource\RunContext;
 use Kaly\Tests\Resource\WorkerContext;
+use Kaly\Tests\Validation\EnvironmentFingerprint;
 use Throwable;
 
 use function array_key_exists;
@@ -106,6 +107,7 @@ final class WorkerRunner
             'type' => 'hello',
             'workerId' => $job['workerId'],
             'pid' => $workerContext->pid,
+            'environment' => (new EnvironmentFingerprint($job['environmentFingerprint']))->validationValue(),
         ]);
 
         $inboxOffset = 0;
@@ -463,7 +465,8 @@ final class WorkerRunner
      *   root: string,
      *   bootstrap: ?string,
      *   resources: ?string,
-     *   supervisorLock: ?string
+     *   supervisorLock: ?string,
+     *   environmentFingerprint: ?string
      * }
      */
     private function readJob(string $path): array
@@ -493,6 +496,7 @@ final class WorkerRunner
         $bootstrap = $decoded['bootstrap'] ?? null;
         $resources = $decoded['resources'] ?? null;
         $supervisorLock = $decoded['supervisorLock'] ?? null;
+        $environmentFingerprint = $decoded['environmentFingerprint'] ?? null;
 
         if ($version !== self::PROTOCOL_VERSION
             || !is_string($runId)
@@ -503,6 +507,7 @@ final class WorkerRunner
             || ($bootstrap !== null && !is_string($bootstrap))
             || ($resources !== null && !is_string($resources))
             || ($supervisorLock !== null && !is_string($supervisorLock))
+            || ($environmentFingerprint !== null && !is_string($environmentFingerprint))
         ) {
             throw new InvalidArgumentException('Malformed worker job manifest: ' . $path);
         }
@@ -516,6 +521,7 @@ final class WorkerRunner
             'bootstrap' => $bootstrap,
             'resources' => $resources,
             'supervisorLock' => $supervisorLock,
+            'environmentFingerprint' => $environmentFingerprint,
         ];
     }
 
