@@ -57,6 +57,7 @@ final class Runner
                     'idleMs' => 0.0,
                     'status' => $summary['runtimeErrors'] === [] ? 'completed' : 'error',
                     'exitCode' => 0,
+                    'started' => true,
                 ],
             ],
             $summary['resourceStats'],

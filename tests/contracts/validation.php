@@ -349,9 +349,211 @@ $explicitMismatch = runJson($clone, [
     '--environment-fingerprint=container-image@sha256:other',
 ]);
 checkSame(1, $explicitMismatch['json']['verification']['missingEvidence'] ?? null, 'A different explicit environment identity executes.');
-$parallel = runCli($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $initialCommit, '--workers=2']);
-checkSame(2, $parallel['exit'], 'Parallel evidence reuse is rejected in the experimental release.');
-check(str_contains($parallel['stderr'], 'sequential-only'), 'The parallel evidence restriction is explicit.');
+// Parallel evidence is produced only after all worker environments are verified homogeneous.
+putFile($clone, 'tests/parallel-second.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+return [
+    \Kaly\Tests\test('second pure value', function (): void {
+        \Kaly\Tests\expect(\CacheFixture\Subject::value())->toBe(42);
+    })->reusable(\CacheFixture\Subject::class),
+];
+PHP);
+$parallelWrite = runJson($clone, [
+    '--bootstrap=bootstrap.php',
+    '--workers=2',
+    '--write-evidence=parallel.json',
+    '--evidence-producer=ci-parallel',
+    '--environment-fingerprint=parallel-contract',
+]);
+checkSame(0, $parallelWrite['exit'], 'Parallel evidence production passes when worker environments match.');
+checkSame(2, $parallelWrite['json']['verification']['written'] ?? null, 'Homogeneous parallel executions write evidence.');
+$parallelManifest = readJsonFile($clone . '/parallel.json');
+checkSame('ci-parallel', $parallelManifest['producer'] ?? null, 'Parallel evidence records the current publisher.');
+$parallelRepeat = runJson($clone, [
+    '--bootstrap=bootstrap.php',
+    '--workers=2',
+    '--write-evidence=parallel-repeat.json',
+    '--evidence-producer=ci-parallel',
+    '--environment-fingerprint=parallel-contract',
+]);
+checkSame(0, $parallelRepeat['exit'], 'Repeated parallel evidence production passes.');
+checkSame(
+    (string) file_get_contents($clone . '/parallel.json'),
+    (string) file_get_contents($clone . '/parallel-repeat.json'),
+    'Parallel evidence documents are deterministic.',
+);
+$parallelCommit = head($clone);
+runGit($clone, ['notes', '--ref=kaly-tests', 'add', '-f', '-F', 'parallel.json', $parallelCommit]);
+$parallelReuse = runJson($clone, ['--bootstrap=bootstrap.php', '--workers=2', '--reuse-from=' . $parallelCommit, '--environment-fingerprint=parallel-contract']);
+checkSame(0, $parallelReuse['exit'], 'Parallel evidence reuse passes in a compatible worker environment.');
+checkSame(2, $parallelReuse['json']['verification']['reused'] ?? null, 'Parallel evidence is reused by multiple persistent workers.');
+checkSame('validation-reuse', $parallelReuse['json']['tests'][0]['evidenceStatus'] ?? null, 'Parallel reuse remains distinguishable.');
+$parallelClone = cloneProject($clone);
+putFile($parallelClone, 'tests/parallel-second.test.php', (string) file_get_contents($clone . '/tests/parallel-second.test.php'));
+$parallelCrossCheckout = runJson($parallelClone, [
+    '--bootstrap=bootstrap.php',
+    '--workers=2',
+    '--reuse-from=' . $parallelCommit,
+    '--environment-fingerprint=parallel-contract',
+]);
+checkSame(2, $parallelCrossCheckout['json']['verification']['reused'] ?? null, 'Parallel evidence is reusable in an independent checkout.');
+$parallelEnvironmentMismatch = runJson($clone, ['--bootstrap=bootstrap.php', '--workers=2', '--reuse-from=' . $parallelCommit, '--environment-fingerprint=other-contract']);
+checkSame(2, $parallelEnvironmentMismatch['json']['verification']['missingEvidence'] ?? null, 'A different explicit environment identity invalidates parallel evidence.');
+
+// Previous failures and incomplete history are enforced by parallel verification as well.
+putFile($clone, 'src/Subject.php', subjectCode(41, 'parallel failing'));
+$parallelFailure = runJson($clone, ['--bootstrap=bootstrap.php', '--workers=2', '--reuse-from=' . $parallelCommit, '--environment-fingerprint=parallel-contract']);
+checkSame(1, $parallelFailure['exit'], 'The changed implementation fails in parallel verification.');
+putFile($clone, 'src/Subject.php', subjectCode());
+$parallelForced = runJson($clone, ['--bootstrap=bootstrap.php', '--workers=2', '--reuse-from=' . $parallelCommit, '--environment-fingerprint=parallel-contract']);
+checkSame(2, $parallelForced['json']['verification']['forced'] ?? null, 'Previous failures force real execution in parallel verification.');
+check(str_contains($parallelForced['stdout'], 'PASSED'), 'The parallel forced case really executes.');
+$parallelAfterFailure = runJson($clone, ['--bootstrap=bootstrap.php', '--workers=2', '--reuse-from=' . $parallelCommit, '--environment-fingerprint=parallel-contract']);
+checkSame(2, $parallelAfterFailure['json']['verification']['reused'] ?? null, 'Parallel evidence can be reused after the failure is cleared by execution.');
+putFile($clone, '.kaly-tests/failed.json', json_encode([
+    'version' => 2,
+    'generation' => 10,
+    'marker' => ['runId' => 'parallel-contract', 'reasons' => ['missing_results'], 'at' => gmdate('c')],
+    'failed' => [],
+    'planning' => [],
+], JSON_PRETTY_PRINT) . "\n");
+$parallelIncomplete = runJson($clone, ['--bootstrap=bootstrap.php', '--workers=2', '--reuse-from=' . $parallelCommit, '--environment-fingerprint=parallel-contract']);
+checkSame(2, $parallelIncomplete['json']['verification']['forced'] ?? null, 'The incomplete marker forces all parallel evidence execution.');
+checkSame(true, $parallelIncomplete['json']['verification']['reuseDisabled'] ?? null, 'The incomplete marker is explicit in parallel verification reporting.');
+$parallelAfterIncomplete = runJson($clone, ['--bootstrap=bootstrap.php', '--workers=2', '--reuse-from=' . $parallelCommit, '--environment-fingerprint=parallel-contract']);
+checkSame(2, $parallelAfterIncomplete['json']['verification']['reused'] ?? null, 'A clean parallel run clears the incomplete marker and restores reuse.');
+
+// When workers cannot establish one homogeneous execution environment, reuse is rejected and production writes nothing.
+putFile($clone, 'heterogeneous-bootstrap.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+$loader = new \Composer\Autoload\ClassLoader();
+$loader->addPsr4('CacheFixture\\', __DIR__ . '/src/');
+$loader->register(true);
+
+$workerTarget = $_SERVER['argv'][1] ?? '';
+
+if (str_contains($workerTarget, 'worker-1')) {
+    ini_set('serialize_precision', '1');
+} elseif (str_contains($workerTarget, 'worker-2')) {
+    ini_set('serialize_precision', '2');
+}
+PHP);
+putFile($clone, 'stale-parallel.json', 'stale');
+$heterogeneous = runJson($clone, [
+    '--bootstrap=heterogeneous-bootstrap.php',
+    '--workers=2',
+    '--reuse-from=' . $parallelCommit,
+    '--write-evidence=stale-parallel.json',
+]);
+checkSame(0, $heterogeneous['exit'], 'Heterogeneous workers fall back to real execution rather than failing the validation.');
+check(str_contains($heterogeneous['stderr'], 'not homogeneous'), 'Heterogeneous worker evidence rejection is explicit.');
+checkSame(0, $heterogeneous['json']['verification']['reused'] ?? null, 'Heterogeneous workers do not reuse evidence.');
+check(str_contains($heterogeneous['stdout'], 'PASSED'), 'Heterogeneous workers really execute the cases.');
+checkSame('stale', (string) file_get_contents($clone . '/stale-parallel.json'), 'Heterogeneous workers never overwrite evidence output.');
+checkSame('worker-environment-heterogeneous-or-unverifiable', $heterogeneous['json']['verification']['disabledReason'] ?? null, 'Heterogeneous evidence fallback has a machine-readable reason.');
+checkSame('not-written', $heterogeneous['json']['verification']['manifestStatus'] ?? null, 'Heterogeneous evidence fallback reports that this invocation wrote no manifest.');
+unlink($clone . '/heterogeneous-bootstrap.php');
+
+// A worker that exits before reporting its environment cannot attest evidence; surviving workers still execute and no evidence is written.
+putFile($clone, 'crash-bootstrap.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+$loader = new \Composer\Autoload\ClassLoader();
+$loader->addPsr4('CacheFixture\\', __DIR__ . '/src/');
+$loader->register(true);
+
+if (str_contains($_SERVER['argv'][1] ?? '', 'worker-2')) {
+    exit(0);
+}
+PHP);
+putFile($clone, 'crash-stale.json', 'stale');
+$startupCrash = runJson($clone, [
+    '--bootstrap=crash-bootstrap.php',
+    '--workers=2',
+    '--worker-timeout=5',
+    '--write-evidence=crash-stale.json',
+]);
+checkSame(1, $startupCrash['exit'], 'A worker startup crash fails the run without hanging evidence verification.');
+checkSame('stale', (string) file_get_contents($clone . '/crash-stale.json'), 'A worker startup crash never overwrites evidence output.');
+$crashWorkers = $startupCrash['json']['workers'] ?? [];
+checkSame(2, count($crashWorkers), 'The parallel report exposes the requested worker count.');
+checkSame(1, count(array_filter($crashWorkers, static fn (array $worker): bool => ($worker['started'] ?? false) === true)), 'The parallel report exposes how many workers actually started.');
+if (is_file($clone . '/.kaly-tests/failed.json')) {
+    unlink($clone . '/.kaly-tests/failed.json');
+}
+unlink($clone . '/crash-bootstrap.php');
+
+// The combined parallel workflow carries original provenance forward and reports mixed reused/executed results accurately.
+putFile($clone, 'tests/parallel-third.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+return [
+    \Kaly\Tests\test('third pure value', function (): void {
+        \Kaly\Tests\expect(\CacheFixture\Subject::value())->toBe(42);
+    })->reusable(\CacheFixture\Subject::class),
+];
+PHP);
+$parallelCombined = runJson($clone, [
+    '--bootstrap=bootstrap.php',
+    '--workers=2',
+    '--reuse-from=' . $parallelCommit,
+    '--write-evidence=parallel-completed.json',
+    '--trust-producer=ci-parallel',
+    '--evidence-producer=ci-parallel-completion',
+    '--environment-fingerprint=parallel-contract',
+    '--events=parallel-events.ndjson',
+]);
+checkSame(0, $parallelCombined['exit'], 'The combined parallel evidence workflow passes.');
+checkSame(2, $parallelCombined['json']['verification']['reused'] ?? null, 'The combined parallel workflow reuses compatible evidence.');
+checkSame(1, $parallelCombined['json']['verification']['written'] ?? null, 'The combined parallel workflow writes only fresh evidence.');
+checkSame(1, $parallelCombined['json']['totals']['assertions'] ?? null, 'The combined parallel report counts only fresh assertions in the execution total.');
+$parallelCompleted = readJsonFile($clone . '/parallel-completed.json');
+checkSame(3, count($parallelCompleted['cases'] ?? []), 'The parallel completed manifest covers reused and fresh cases.');
+$parallelProducers = [];
+foreach (($parallelCompleted['cases'] ?? []) as $caseRecords) {
+    foreach ($caseRecords as $record) {
+        $parallelProducers[] = $record['provenance']['producer'] ?? null;
+    }
+}
+check(in_array('ci-parallel', $parallelProducers, true), 'Parallel carried-forward evidence retains the original producer.');
+check(in_array('ci-parallel-completion', $parallelProducers, true), 'Parallel fresh evidence receives the current producer.');
+runGit($clone, ['notes', '--ref=kaly-tests', 'add', '-f', '-F', 'parallel-completed.json', 'HEAD']);
+$parallelMixedTrust = runJson($clone, [
+    '--bootstrap=bootstrap.php',
+    '--workers=2',
+    '--reuse-from=' . head($clone),
+    '--trust-producer=ci-parallel-completion',
+    '--environment-fingerprint=parallel-contract',
+]);
+checkSame(1, $parallelMixedTrust['json']['verification']['reused'] ?? null, 'Parallel producer trust accepts evidence whose original producer is approved.');
+checkSame(2, $parallelMixedTrust['json']['verification']['missingEvidence'] ?? null, 'Parallel producer trust rejects records from untrusted original producers.');
+check(str_contains($parallelMixedTrust['stderr'], 'untrusted original producers'), 'Parallel mixed-producer rejection is explicit.');
+$eventLines = file($clone . '/parallel-events.ndjson', FILE_IGNORE_NEW_LINES);
+check(is_array($eventLines), 'Parallel evidence events can be read.');
+$eventResults = [];
+foreach ($eventLines ?: [] as $line) {
+    $event = json_decode($line, true);
+    if (is_array($event) && ($event['event'] ?? null) === 'case:result') {
+        $eventResults[] = $event;
+    }
+}
+checkSame(3, count($eventResults), 'Parallel events report reused and executed cases.');
+$reusedEvents = array_values(array_filter($eventResults, static fn (array $event): bool => ($event['evidenceStatus'] ?? null) === 'validation-reuse'));
+$executedEvents = array_values(array_filter($eventResults, static fn (array $event): bool => ($event['evidenceStatus'] ?? null) === 'executed'));
+checkSame(2, count($reusedEvents), 'Parallel event stream keeps reused cases distinguishable.');
+checkSame(1, count($executedEvents), 'Parallel event stream keeps fresh executions distinguishable.');
+checkSame(0, $reusedEvents[0]['assertions'] ?? null, 'Reused parallel events do not claim fresh assertions.');
+checkSame(1, $executedEvents[0]['assertions'] ?? null, 'Executed parallel events retain accurate assertion counts.');
+unlink($clone . '/tests/parallel-third.test.php');
+unlink($clone . '/tests/parallel-second.test.php');
+$crossMode = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=' . $parallelCommit]);
+checkSame(1, $crossMode['json']['verification']['missingEvidence'] ?? null, 'Parallel evidence is not silently treated as sequential evidence.');
 
 // Combining reuse and production carries original evidence forward and adds only fresh executions.
 putFile($clone, 'tests/more.test.php', <<<'PHP'
@@ -466,5 +668,227 @@ runGit($resourceRoot, ['-c', 'user.name=Probe', '-c', 'user.email=probe@example.
 $resourceWrite = runJson($resourceRoot, ['--bootstrap=bootstrap.php', '--write-evidence=evidence.json']);
 checkSame(1, $resourceWrite['json']['verification']['ineligible'] ?? null, 'Injected resources are ineligible.');
 checkSame(0, $resourceWrite['json']['verification']['written'] ?? null, 'Injected resources produce no evidence.');
+
+// A parallel input mutation invalidates only the affected fresh success instead of publishing unstable evidence.
+$mutationRoot = makeGitProject(<<<'PHP'
+return [
+    \Kaly\Tests\test('mutates dependency input', function (): void {
+        $path = dirname(__DIR__) . '/src/MutableInput.php';
+        file_put_contents($path, str_replace('return 42;', 'return 42; // mutated', (string) file_get_contents($path)));
+        \Kaly\Tests\expect(\CacheFixture\MutableInput::value())->toBe(42);
+    })->reusable(\CacheFixture\MutableInput::class),
+];
+PHP);
+putFile($mutationRoot, 'src/MutableInput.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace CacheFixture;
+
+final class MutableInput
+{
+    public static function value(): int
+    {
+        return 42;
+    }
+}
+PHP);
+putFile($mutationRoot, 'tests/mutation-second.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+return [
+    \Kaly\Tests\test('second mutation witness', function (): void {
+        \Kaly\Tests\expect(\CacheFixture\Subject::value())->toBe(42);
+    })->reusable(\CacheFixture\Subject::class),
+];
+PHP);
+$mutationWrite = runJson($mutationRoot, ['--bootstrap=bootstrap.php', '--workers=2', '--write-evidence=evidence.json']);
+checkSame(0, $mutationWrite['exit'], 'The mutation probe itself passes.');
+checkSame(1, $mutationWrite['json']['verification']['unstable'] ?? null, 'Parallel input mutation is detected for affected evidence.');
+checkSame(1, $mutationWrite['json']['verification']['written'] ?? null, 'Stable parallel evidence is still written.');
+$mutationManifest = readJsonFile($mutationRoot . '/evidence.json');
+checkSame(1, count($mutationManifest['cases'] ?? []), 'Mutated parallel executions leave only stable cases attested.');
+
+// A failed parallel validation never overwrites a pre-existing evidence artifact.
+$failingRoot = makeGitProject(<<<'PHP'
+return [
+    \Kaly\Tests\test('failing reusable case', function (): void {
+        \Kaly\Tests\expect(\CacheFixture\Subject::value())->toBe(41);
+    })->reusable(\CacheFixture\Subject::class),
+];
+PHP);
+putFile($failingRoot, 'stale.json', 'stale');
+$failingWrite = runJson($failingRoot, ['--bootstrap=bootstrap.php', '--workers=2', '--write-evidence=stale.json']);
+checkSame(1, $failingWrite['exit'], 'A failing parallel validation fails.');
+check(str_contains($failingWrite['stderr'], 'evidence was not written'), 'Failed parallel evidence production is explicit.');
+checkSame('stale', (string) file_get_contents($failingRoot . '/stale.json'), 'A failed parallel validation never overwrites evidence output.');
+
+
+// A worker that reconstructs different dataset arguments must not attest the supervisor fingerprint.
+$datasetRoot = makeGitProject(<<<'PHP'
+return [
+    \Kaly\Tests\test('environment dependent dataset', function (int $value): void {
+        \Kaly\Tests\expect($value)->toBe(2);
+    })->with(['value' => KALY_FIXTURE_DATASET_VALUE])->reusable(\CacheFixture\Subject::class),
+];
+PHP);
+putFile($datasetRoot, 'dataset-bootstrap.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+$loader = new \Composer\Autoload\ClassLoader();
+$loader->addPsr4('CacheFixture\\', __DIR__ . '/src/');
+$loader->register(true);
+
+$isWorker = str_contains($_SERVER['argv'][1] ?? '', 'worker-');
+define('KALY_FIXTURE_DATASET_VALUE', $isWorker ? 2 : 1);
+PHP);
+commitFiles($datasetRoot, ['dataset-bootstrap.php', 'tests/evidence.test.php'], 'dataset mismatch probe');
+putFile($datasetRoot, 'dataset-stale.json', 'stale');
+$datasetMismatch = runJson($datasetRoot, ['--bootstrap=dataset-bootstrap.php', '--workers=2', '--write-evidence=dataset-stale.json']);
+checkSame(1, $datasetMismatch['exit'], 'A supervisor/worker dataset mismatch makes evidence production fail closed.');
+check(str_contains($datasetMismatch['stderr'] . $datasetMismatch['stdout'], 'dataset fingerprint'), 'A supervisor/worker dataset mismatch is explicit.');
+checkSame(1, $datasetMismatch['json']['verification']['unstable'] ?? null, 'A supervisor/worker dataset mismatch is counted as unstable attestation input.');
+checkSame(0, $datasetMismatch['json']['verification']['written'] ?? null, 'A supervisor/worker dataset mismatch writes no evidence record.');
+checkSame('stale', (string) file_get_contents($datasetRoot . '/dataset-stale.json'), 'A supervisor/worker dataset mismatch never overwrites evidence output.');
+
+// Mutable PHP configuration changed by a case invalidates evidence for the worker run.
+$environmentDriftRoot = makeGitProject(<<<'PHP'
+return [
+    \Kaly\Tests\test('changes mutable environment', function (): void {
+        ini_set('serialize_precision', '17');
+        \Kaly\Tests\expect(\CacheFixture\Subject::value())->toBe(42);
+    }),
+
+    \Kaly\Tests\test('subsequent reusable case sees drift', function (): void {
+        \Kaly\Tests\expect(ini_get('serialize_precision'))->toBe('17');
+        \Kaly\Tests\expect(\CacheFixture\Subject::value())->toBe(42);
+    })->reusable(\CacheFixture\Subject::class),
+];
+PHP);
+putFile($environmentDriftRoot, 'drift-stale.json', 'stale');
+$environmentDrift = runJson($environmentDriftRoot, ['--bootstrap=bootstrap.php', '--workers=2', '--write-evidence=drift-stale.json']);
+checkSame(1, $environmentDrift['exit'], 'Mutable worker environment drift fails evidence-enabled execution closed.');
+check(str_contains($environmentDrift['stderr'] . $environmentDrift['stdout'], 'Mutable worker environment'), 'Mutable worker environment drift is explicit.');
+checkSame(2, $environmentDrift['json']['totals']['passed'] ?? null, 'The subsequent reusable case really executes under the changed mutable setting.');
+checkSame('worker-environment-drift', $environmentDrift['json']['verification']['disabledReason'] ?? null, 'Mutable environment drift has a machine-readable evidence-disabled reason.');
+checkSame('not-written', $environmentDrift['json']['verification']['manifestStatus'] ?? null, 'Mutable environment drift reports that no manifest was written.');
+checkSame('stale', (string) file_get_contents($environmentDriftRoot . '/drift-stale.json'), 'Mutable worker environment drift never overwrites evidence output.');
+
+// A reused case accepted before dispatch cannot make the run successful when drift is detected in the worker.
+$driftReuseRoot = makeGitProject();
+$driftReuseWrite = runJson($driftReuseRoot, ['--bootstrap=bootstrap.php', '--workers=2', '--write-evidence=evidence.json']);
+checkSame(0, $driftReuseWrite['exit'], 'The drift-reuse baseline production passes.');
+runGit($driftReuseRoot, ['notes', '--ref=kaly-tests', 'add', '-f', '-F', 'evidence.json', 'HEAD']);
+putFile($driftReuseRoot, 'tests/mutation.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+return [
+    \Kaly\Tests\test('non-reusable mutable environment change', function (): void {
+        ini_set('serialize_precision', '17');
+        \Kaly\Tests\expect(\CacheFixture\Subject::value())->toBe(42);
+    }),
+];
+PHP);
+putFile($driftReuseRoot, 'drift-reuse-stale.json', 'stale');
+$driftReuse = runJson($driftReuseRoot, [
+    '--bootstrap=bootstrap.php',
+    '--workers=2',
+    '--reuse-from=HEAD',
+    '--write-evidence=drift-reuse-stale.json',
+]);
+checkSame(1, $driftReuse['exit'], 'Detected worker drift makes a run with accepted reuse unsuccessful.');
+checkSame(1, $driftReuse['json']['verification']['reused'] ?? null, 'The compatible case was accepted for reuse before worker drift was detected.');
+checkSame('worker-environment-drift', $driftReuse['json']['verification']['disabledReason'] ?? null, 'Targeted reuse with drift has a machine-readable evidence-disabled reason.');
+checkSame('stale', (string) file_get_contents($driftReuseRoot . '/drift-reuse-stale.json'), 'Targeted reuse with drift never overwrites evidence output.');
+
+// A worker may load version A before the supervisor fingerprints version B; the startup window disables evidence conservatively.
+$startupMutationRoot = makeGitProject(<<<'PHP'
+return [
+    \Kaly\Tests\test('startup mutation witness', function (): void {
+        \Kaly\Tests\expect(\CacheFixture\MutableInput::value())->toBe(42);
+    })->reusable(\CacheFixture\MutableInput::class),
+];
+PHP);
+putFile($startupMutationRoot, 'src/MutableInput.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace CacheFixture;
+
+final class MutableInput
+{
+    public static function value(): int
+    {
+        return 42;
+    }
+}
+PHP);
+putFile($startupMutationRoot, 'startup-bootstrap.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+$loader = new \Composer\Autoload\ClassLoader();
+$loader->addPsr4('CacheFixture\\', __DIR__ . '/src/');
+$loader->register(true);
+
+if (str_contains($_SERVER['argv'][1] ?? '', 'worker-1')) {
+    require_once __DIR__ . '/src/MutableInput.php';
+    $path = __DIR__ . '/src/MutableInput.php';
+    file_put_contents($path, str_replace('return 42;', 'return 42; // changed before fingerprinting', (string) file_get_contents($path)));
+}
+PHP);
+commitFiles($startupMutationRoot, ['src/MutableInput.php', 'startup-bootstrap.php', 'tests/evidence.test.php'], 'startup mutation probe');
+putFile($startupMutationRoot, 'startup-stale.json', 'stale');
+$startupMutation = runJson($startupMutationRoot, ['--bootstrap=startup-bootstrap.php', '--workers=2', '--write-evidence=startup-stale.json']);
+checkSame(0, $startupMutation['exit'], 'Startup input mutation falls back to real execution rather than failing the validation.');
+check(str_contains($startupMutation['stderr'], 'changed during parallel worker startup'), 'Startup input mutation evidence rejection is explicit.');
+checkSame('input-mutated-before-verification', $startupMutation['json']['verification']['disabledReason'] ?? null, 'Startup input mutation has a machine-readable evidence-disabled reason.');
+checkSame(0, $startupMutation['json']['verification']['reused'] ?? null, 'Startup input mutation does not reuse evidence.');
+checkSame(0, $startupMutation['json']['verification']['written'] ?? null, 'Startup input mutation writes no evidence.');
+checkSame('not-written', $startupMutation['json']['verification']['manifestStatus'] ?? null, 'Startup input mutation reports that no manifest was written.');
+checkSame('stale', (string) file_get_contents($startupMutationRoot . '/startup-stale.json'), 'Startup input mutation never overwrites evidence output.');
+
+// Worker cleanup failure is runtime evidence that the invocation is incomplete, so publication is refused.
+$cleanupRoot = makeGitProject();
+putFile($cleanupRoot, 'src/BadResource.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace CacheFixture;
+
+final class BadResource
+{
+}
+PHP);
+putFile($cleanupRoot, 'tests/resources.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+return \Kaly\Tests\Resource\ResourceDefinitions::create()
+    ->factory(
+        \CacheFixture\BadResource::class,
+        static fn (): \CacheFixture\BadResource => new \CacheFixture\BadResource(),
+        static function (): void {
+            throw new \RuntimeException('intentional cleanup failure');
+        },
+    );
+PHP);
+putFile($cleanupRoot, 'tests/cleanup.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+return [
+    \Kaly\Tests\test('resource cleanup failure', function (\CacheFixture\BadResource $resource): void {
+        \Kaly\Tests\expect($resource)->toBeInstanceOf(\CacheFixture\BadResource::class);
+    }),
+];
+PHP);
+commitFiles($cleanupRoot, ['src/BadResource.php', 'tests/resources.php', 'tests/cleanup.test.php'], 'cleanup failure probe');
+putFile($cleanupRoot, 'cleanup-stale.json', 'stale');
+$cleanupFailure = runJson($cleanupRoot, ['--bootstrap=bootstrap.php', '--resources=tests/resources.php', '--workers=2', '--write-evidence=cleanup-stale.json']);
+checkSame(1, $cleanupFailure['exit'], 'Worker cleanup failure fails the parallel validation run.');
+check(str_contains($cleanupFailure['stderr'] . $cleanupFailure['stdout'], 'intentional cleanup failure'), 'Worker cleanup failure remains visible.');
+checkSame('stale', (string) file_get_contents($cleanupRoot . '/cleanup-stale.json'), 'Worker cleanup failure never overwrites evidence output.');
+checkSame('not-written', $cleanupFailure['json']['verification']['manifestStatus'] ?? null, 'Worker cleanup failure reports that no manifest was written.');
 
 echo 'Validation contract harness completed (' . ValidationHarnessState::$checks . " checks).\n";

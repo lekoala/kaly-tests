@@ -55,10 +55,11 @@ final class ValidationFingerprinter
         private readonly ?string $resourcesPath,
         private readonly string $executionMode,
         ?string $explicitEnvironmentIdentity = null,
+        ?string $validationEnvironmentHash = null,
     ) {
         $this->hasher = new FileHasher();
         $this->locator = new ComposerClassFileLocator();
-        $this->environment = new EnvironmentFingerprint($explicitEnvironmentIdentity);
+        $this->environment = new EnvironmentFingerprint($explicitEnvironmentIdentity, $validationEnvironmentHash);
     }
 
     /** @return array{fingerprint: ?DefinitionFingerprint, error: ?string} */
@@ -159,20 +160,11 @@ final class ValidationFingerprinter
             return ['fingerprint' => null, 'error' => 'injected resources'];
         }
 
-        $datasetHash = hash_init('sha256');
-        hash_update($datasetHash, 'arguments:' . count($case->arguments) . ':[');
+        $dataset = $this->datasetFingerprint($case);
 
-        foreach ($case->arguments as $argument) {
-            if ($argument->isResource) {
-                return ['fingerprint' => null, 'error' => 'injected resources'];
-            }
-
-            if (!$this->hashValue($argument->value, $datasetHash)) {
-                return ['fingerprint' => null, 'error' => 'dataset contains a non-scalar value'];
-            }
+        if ($dataset['error'] !== null || $dataset['hash'] === null) {
+            return ['fingerprint' => null, 'error' => $dataset['error'] ?? 'dataset fingerprint is unavailable'];
         }
-
-        hash_update($datasetHash, ']');
 
         if ($definition->validationInputHash === null || $definition->validationEnvironmentHash === null) {
             return ['fingerprint' => null, 'error' => 'validation fingerprint is unavailable'];
@@ -184,10 +176,35 @@ final class ValidationFingerprinter
             'environment' => $definition->validationEnvironmentHash,
             'case' => $case->id,
             'executionMode' => $this->executionMode,
-            'dataset' => hash_final($datasetHash),
+            'dataset' => $dataset['hash'],
         ]));
 
-        return ['fingerprint' => new CaseFingerprint($key, $definition), 'error' => null];
+        return ['fingerprint' => new CaseFingerprint($key, $definition, $dataset['hash']), 'error' => null];
+    }
+
+    /** @return array{hash: ?string, error: ?string} */
+    public function datasetFingerprint(CasePlan $case): array
+    {
+        if ($case->resourceIds !== []) {
+            return ['hash' => null, 'error' => 'injected resources'];
+        }
+
+        $datasetHash = hash_init('sha256');
+        hash_update($datasetHash, 'arguments:' . count($case->arguments) . ':[');
+
+        foreach ($case->arguments as $argument) {
+            if ($argument->isResource) {
+                return ['hash' => null, 'error' => 'injected resources'];
+            }
+
+            if (!$this->hashValue($argument->value, $datasetHash)) {
+                return ['hash' => null, 'error' => 'dataset contains a non-scalar value'];
+            }
+        }
+
+        hash_update($datasetHash, ']');
+
+        return ['hash' => hash_final($datasetHash), 'error' => null];
     }
 
     public function hasher(): FileHasher

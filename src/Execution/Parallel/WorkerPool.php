@@ -14,6 +14,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use SplFileInfo;
+use Throwable;
 
 use function array_key_exists;
 use function array_keys;
@@ -95,8 +96,18 @@ final class WorkerPool
     /** @var (callable(string, string, ?int): void)|null */
     private readonly mixed $workerErrorCallback;
 
+    /** @var (callable(list<TestPlan>, array<int, string>): list<TestPlan>)|null */
+    private readonly mixed $planPreparer;
+
+    private readonly ?string $environmentFingerprint;
+
+    private readonly bool $measureValidationEnvironment;
+
+    private bool $environmentDrifted = false;
+
     /**
      * @param (callable(int, string): list<string>)|null $commandFactory
+     * @param (callable(list<TestPlan>, array<int, string>): list<TestPlan>)|null $planPreparer
      */
     public function __construct(
         private readonly string $root,
@@ -109,11 +120,17 @@ final class WorkerPool
         ?callable $caseStartCallback = null,
         ?callable $caseResultCallback = null,
         ?callable $workerErrorCallback = null,
+        ?string $environmentFingerprint = null,
+        ?callable $planPreparer = null,
+        bool $measureValidationEnvironment = false,
     ) {
         $this->commandFactory = $commandFactory;
         $this->caseStartCallback = $caseStartCallback;
         $this->caseResultCallback = $caseResultCallback;
         $this->workerErrorCallback = $workerErrorCallback;
+        $this->environmentFingerprint = $environmentFingerprint;
+        $this->planPreparer = $planPreparer;
+        $this->measureValidationEnvironment = $measureValidationEnvironment;
     }
 
     /**
@@ -152,8 +169,9 @@ final class WorkerPool
         $workerCount = min($this->runContext->workerCount, count($units));
         /** @var list<WorkerSlot> $slots */
         $slots = [];
+        $executionReady = $this->planPreparer === null;
         /** @var list<array{unitId: int, files: list<string>, expectedIds: list<string>}> $pendingUnits */
-        $pendingUnits = $units;
+        $pendingUnits = $executionReady ? $units : [];
         /** @var array<string, TestResult> $resultsById */
         $resultsById = [];
         /** @var list<array{id: string, message: string}> $runtimeErrors */
@@ -175,6 +193,8 @@ final class WorkerPool
                     'bootstrap' => $this->bootstrapPath,
                     'resources' => $this->resourcesPath,
                     'supervisorLock' => $supervisorLock !== null ? $supervisorLockPath : null,
+                    'environmentFingerprint' => $this->environmentFingerprint,
+                    'measureValidationEnvironment' => $this->measureValidationEnvironment,
                 ]);
                 $slot->start($this->workerCommand($workerId, $slot->directory), $this->root);
                 $slots[] = $slot;
@@ -196,6 +216,16 @@ final class WorkerPool
 
                 $hadActivity = false;
 
+                if (!$executionReady) {
+                    foreach ($slots as $candidate) {
+                        if ($candidate->isTerminal()) {
+                            $this->prepareParallelExecution($slots, $plans, $pendingUnits, $runtimeErrors);
+                            $executionReady = true;
+                            break;
+                        }
+                    }
+                }
+
                 foreach ($slots as $slot) {
                     if ($slot->isTerminal()) {
                         continue;
@@ -208,6 +238,9 @@ final class WorkerPool
                         $expectedLookup,
                         $resultsById,
                         $runtimeErrors,
+                        $slots,
+                        $plans,
+                        $executionReady,
                     )) {
                         $hadActivity = true;
                     }
@@ -219,6 +252,9 @@ final class WorkerPool
                             $expectedLookup,
                             $resultsById,
                             $runtimeErrors,
+                            $slots,
+                            $plans,
+                            $executionReady,
                         );
                         $this->handleExitedSlot($slot, $resultsById, $runtimeErrors);
                         $hadActivity = true;
@@ -234,6 +270,9 @@ final class WorkerPool
                             $expectedLookup,
                             $resultsById,
                             $runtimeErrors,
+                            $slots,
+                            $plans,
+                            $executionReady,
                         )) {
                             $hadActivity = true;
 
@@ -332,6 +371,8 @@ final class WorkerPool
      * @param array<string, true> $expectedLookup
      * @param array<string, TestResult> $resultsById
      * @param list<array{id: string, message: string}> $runtimeErrors
+     * @param list<WorkerSlot> $slots
+     * @param list<TestPlan> $plans
      */
     private function drainSlotEvents(
         WorkerSlot $slot,
@@ -339,6 +380,9 @@ final class WorkerPool
         array $expectedLookup,
         array &$resultsById,
         array &$runtimeErrors,
+        array $slots,
+        array $plans,
+        bool &$executionReady,
     ): bool {
         $lines = $slot->pollEvents();
 
@@ -373,10 +417,64 @@ final class WorkerPool
                 continue;
             }
 
-            $this->handleEvent($slot, $event, $pendingUnits, $expectedLookup, $resultsById, $runtimeErrors);
+            $this->handleEvent(
+                $slot,
+                $event,
+                $pendingUnits,
+                $expectedLookup,
+                $resultsById,
+                $runtimeErrors,
+                $slots,
+                $plans,
+                $executionReady,
+            );
         }
 
         return true;
+    }
+
+    /**
+     * Verifies worker environments once startup has settled, prepares the
+     * execution subset, then releases idle workers. A missing environment is
+     * intentionally represented as an empty value so verification falls back
+     * to real execution instead of trusting the supervisor.
+     *
+     * @param list<WorkerSlot> $slots
+     * @param list<TestPlan> $plans
+     * @param list<array{unitId: int, files: list<string>, expectedIds: list<string>}> $pendingUnits
+     * @param list<array{id: string, message: string}> $runtimeErrors
+     */
+    private function prepareParallelExecution(
+        array $slots,
+        array $plans,
+        array &$pendingUnits,
+        array &$runtimeErrors,
+    ): void {
+        $environments = [];
+
+        foreach ($slots as $candidate) {
+            $environments[$candidate->id] = $candidate->environment ?? '';
+        }
+
+        try {
+            $preparedPlans = $this->planPreparer === null ? $plans : ($this->planPreparer)($plans, $environments);
+        } catch (Throwable $exception) {
+            $this->recordRuntimeError(
+                $runtimeErrors,
+                '<supervisor>',
+                'Parallel validation preparation failed: ' . $exception::class . ': ' . $exception->getMessage(),
+                null,
+            );
+            $preparedPlans = $plans;
+        }
+
+        $pendingUnits = $this->buildUnits($preparedPlans);
+
+        foreach ($slots as $candidate) {
+            if (!$candidate->isTerminal() && $candidate->metrics['helloReceived'] && $candidate->currentUnit === null) {
+                $this->dispatchNextOrShutdown($candidate, $pendingUnits);
+            }
+        }
     }
 
     /**
@@ -385,6 +483,8 @@ final class WorkerPool
      * @param array<string, true> $expectedLookup
      * @param array<string, TestResult> $resultsById
      * @param list<array{id: string, message: string}> $runtimeErrors
+     * @param list<WorkerSlot> $slots
+     * @param list<TestPlan> $plans
      */
     private function handleEvent(
         WorkerSlot $slot,
@@ -393,6 +493,9 @@ final class WorkerPool
         array $expectedLookup,
         array &$resultsById,
         array &$runtimeErrors,
+        array $slots,
+        array $plans,
+        bool &$executionReady,
     ): void {
         $type = $event['type'] ?? null;
 
@@ -422,6 +525,40 @@ final class WorkerPool
 
             if (!is_int($workerId) || $workerId !== $slot->id) {
                 $this->slotError($slot, $runtimeErrors, 'Hello worker id does not match slot #' . $slot->id . '.');
+            }
+
+            $environment = $event['environment'] ?? null;
+            $mutableEnvironment = $event['mutableEnvironment'] ?? null;
+            $environmentError = $event['environmentError'] ?? null;
+
+            if (is_string($environment) && $environment !== '') {
+                $slot->environment = $environment;
+            }
+
+            if (is_string($mutableEnvironment) && $mutableEnvironment !== '') {
+                $slot->mutableEnvironment = $mutableEnvironment;
+            }
+
+            if ($this->planPreparer !== null
+                && (!is_string($environment) || $environment === '' || !is_string($mutableEnvironment) || $mutableEnvironment === '')
+            ) {
+                $detail = is_string($environmentError) && $environmentError !== ''
+                    ? ' ' . $environmentError
+                    : '';
+                $this->slotError($slot, $runtimeErrors, 'Missing or malformed worker environment fingerprint.' . $detail);
+            }
+
+            if (!$executionReady) {
+                foreach ($slots as $candidate) {
+                    if (!$candidate->metrics['helloReceived']) {
+                        return;
+                    }
+                }
+
+                $this->prepareParallelExecution($slots, $plans, $pendingUnits, $runtimeErrors);
+                $executionReady = true;
+
+                return;
             }
 
             $this->dispatchNextOrShutdown($slot, $pendingUnits);
@@ -685,6 +822,21 @@ final class WorkerPool
             return;
         }
 
+        $environmentBefore = $event['environmentBefore'] ?? null;
+        $environmentAfter = $event['environmentAfter'] ?? null;
+
+        if ($this->measureValidationEnvironment) {
+            if (!is_string($environmentBefore) || $environmentBefore === '' || !is_string($environmentAfter) || $environmentAfter === '') {
+                $this->slotError($slot, $runtimeErrors, 'Missing mutable environment measurement for case "' . $id . '".', $id);
+            } elseif ($environmentBefore !== $environmentAfter) {
+                $this->environmentDrifted = true;
+                $this->slotError($slot, $runtimeErrors, 'Mutable worker environment changed during case "' . $id . '"; validation evidence is unsafe.', $id);
+            } elseif ($slot->mutableEnvironment !== null && $environmentBefore !== $slot->mutableEnvironment) {
+                $this->environmentDrifted = true;
+                $this->slotError($slot, $runtimeErrors, 'Mutable worker environment drifted before case "' . $id . '"; validation evidence is unsafe.', $id);
+            }
+        }
+
         $result = new TestResult(
             $id,
             $status,
@@ -699,6 +851,9 @@ final class WorkerPool
             $slot->id,
             definitionLocation: $this->definitionLocation($event['definitionLocation'] ?? null),
             callbackLocation: $this->callbackLocation($event['callbackLocation'] ?? null),
+            validationDatasetHash: is_string($event['datasetHash'] ?? null) ? $event['datasetHash'] : null,
+            validationEnvironmentBefore: is_string($environmentBefore) ? $environmentBefore : null,
+            validationEnvironmentAfter: is_string($environmentAfter) ? $environmentAfter : null,
         );
 
         $slot->metrics['cases']++;
@@ -726,6 +881,11 @@ final class WorkerPool
         if ($this->workerErrorCallback !== null) {
             ($this->workerErrorCallback)($id, $message, $workerId);
         }
+    }
+
+    public function environmentDrifted(): bool
+    {
+        return $this->environmentDrifted;
     }
 
     private function emitCaseStart(string $id, int $workerId): void

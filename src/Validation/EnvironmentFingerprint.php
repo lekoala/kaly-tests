@@ -45,7 +45,10 @@ use const PHP_VERSION;
  */
 final class EnvironmentFingerprint
 {
-    public function __construct(private readonly ?string $explicitIdentity = null) {}
+    public function __construct(
+        private readonly ?string $explicitIdentity = null,
+        private readonly ?string $validationValueOverride = null,
+    ) {}
 
     private ?string $value = null;
 
@@ -73,6 +76,10 @@ final class EnvironmentFingerprint
 
     public function validationValue(): string
     {
+        if ($this->validationValueOverride !== null) {
+            return $this->validationValueOverride;
+        }
+
         if ($this->validationValue !== null) {
             return $this->validationValue;
         }
@@ -88,6 +95,38 @@ final class EnvironmentFingerprint
             'engine' => $this->engineVersion(),
             'engineFiles' => $this->engineFiles(true),
             'explicit' => $this->explicitIdentity,
+        ]));
+    }
+
+    /**
+     * Process conditions that ordinary test execution cannot change.
+     * Engine file contents can change on disk, but they cannot alter code
+     * already loaded in this PHP process.
+     */
+    public function immutableValidationValue(): string
+    {
+        return hash('sha256', serialize([
+            'schema' => 1,
+            'php' => PHP_VERSION,
+            'os' => PHP_OS_FAMILY,
+            'sapi' => PHP_SAPI,
+            'machine' => php_uname('m'),
+            'extensions' => $this->extensions(),
+            'engine' => $this->engineVersion(),
+            'engineFiles' => $this->engineFiles(true),
+            'explicit' => $this->explicitIdentity,
+        ]));
+    }
+
+    /**
+     * Mutable process-local configuration. This intentionally avoids hashing
+     * engine sources again so persistent workers can check drift around cases.
+     */
+    public function mutableValidationValue(): string
+    {
+        return hash('sha256', serialize([
+            'schema' => 1,
+            'ini' => $this->iniSettings(),
         ]));
     }
 

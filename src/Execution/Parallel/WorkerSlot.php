@@ -53,6 +53,10 @@ final class WorkerSlot
 
     public ?int $exitCode = null;
 
+    public ?string $environment = null;
+
+    public ?string $mutableEnvironment = null;
+
     /** @var array{startedAtNs: int, lastActivityNs: int, finishedAtNs: ?int} */
     public array $timing;
 
@@ -341,7 +345,7 @@ final class WorkerSlot
     }
 
     /**
-     * @return array{id: int, pid: int, cases: int, durationMs: float, busyMs: float, idleMs: float, status: string, exitCode: ?int}
+     * @return array{id: int, pid: int, cases: int, durationMs: float, busyMs: float, idleMs: float, status: string, exitCode: ?int, started: bool}
      */
     public function summary(): array
     {
@@ -359,6 +363,7 @@ final class WorkerSlot
             'idleMs' => $idleMs,
             'status' => $this->status,
             'exitCode' => is_int($this->exitCode) ? $this->exitCode : null,
+            'started' => $this->metrics['helloReceived'],
         ];
     }
 

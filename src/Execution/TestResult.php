@@ -32,5 +32,8 @@ final class TestResult
         public readonly ?string $evidenceProducer = null,
         public readonly ?array $definitionLocation = null,
         public readonly ?array $callbackLocation = null,
+        public readonly ?string $validationDatasetHash = null,
+        public readonly ?string $validationEnvironmentBefore = null,
+        public readonly ?string $validationEnvironmentAfter = null,
     ) {}
 }
