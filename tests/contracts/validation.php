@@ -390,6 +390,15 @@ $parallelReuse = runJson($clone, ['--bootstrap=bootstrap.php', '--workers=2', '-
 checkSame(0, $parallelReuse['exit'], 'Parallel evidence reuse passes in a compatible worker environment.');
 checkSame(2, $parallelReuse['json']['verification']['reused'] ?? null, 'Parallel evidence is reused by multiple persistent workers.');
 checkSame('validation-reuse', $parallelReuse['json']['tests'][0]['evidenceStatus'] ?? null, 'Parallel reuse remains distinguishable.');
+$parallelClone = cloneProject($clone);
+putFile($parallelClone, 'tests/parallel-second.test.php', (string) file_get_contents($clone . '/tests/parallel-second.test.php'));
+$parallelCrossCheckout = runJson($parallelClone, [
+    '--bootstrap=bootstrap.php',
+    '--workers=2',
+    '--reuse-from=' . $parallelCommit,
+    '--environment-fingerprint=parallel-contract',
+]);
+checkSame(2, $parallelCrossCheckout['json']['verification']['reused'] ?? null, 'Parallel evidence is reusable in an independent checkout.');
 $parallelEnvironmentMismatch = runJson($clone, ['--bootstrap=bootstrap.php', '--workers=2', '--reuse-from=' . $parallelCommit, '--environment-fingerprint=other-contract']);
 checkSame(2, $parallelEnvironmentMismatch['json']['verification']['missingEvidence'] ?? null, 'A different explicit environment identity invalidates parallel evidence.');
 
