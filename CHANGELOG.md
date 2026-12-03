@@ -8,8 +8,13 @@
   post-bootstrap validation environment, evidence-enabled parallel dispatch is
   gated on that measurement, homogeneous workers can produce and reuse evidence,
   and heterogeneous or unverifiable workers safely fall back to execution without
-  overwriting evidence output. Sequential and parallel evidence remain distinct;
-  no cross-mode equivalence is claimed.
+  overwriting evidence output. Evidence-enabled workers measure mutable PHP
+  configuration around cases, compare reconstructed dataset fingerprints before
+  fresh evidence is recorded, and recheck validation inputs across the worker
+  startup window; drift, mutation or mismatch fails closed or falls back
+  conservatively. JSON verification output exposes the disabled reason,
+  manifest publication status and worker startup state. Sequential and parallel
+  evidence remain distinct; no cross-mode equivalence is claimed.
 - Optional execution observability: `--events=FILE` writes an incremental,
   supervisor-owned NDJSON stream with run, selection, planning, case, worker
   error and finish events; reused validations are explicit terminal results

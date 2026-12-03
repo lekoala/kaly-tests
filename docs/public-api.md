@@ -134,7 +134,7 @@ The CLI writes the final report, the plan and an empty-selection outcome to
 stdout. Selection diagnostics, warnings, history pruning and configuration
 errors go to stderr. No diagnostic is printed to stdout before the tests run.
 
-`--write-evidence` requires real execution and cannot be combined with `--plan`. With `--workers` greater than 1, evidence reuse and production use the validation environment measured inside the persistent workers after bootstrap loading. The current conservative contract requires one homogeneous worker environment; differing or unverifiable worker environments disable reuse and evidence output while still executing the selected validation.
+`--write-evidence` requires real execution and cannot be combined with `--plan`. With `--workers` greater than 1, evidence reuse and production use the validation environment measured inside the persistent workers after bootstrap loading. The current conservative contract requires one homogeneous worker environment; differing or unverifiable worker environments disable reuse and evidence output while still executing the selected validation. Mutable PHP configuration is checked around worker case execution, validation inputs are compared before startup and before verification, and worker-reconstructed dataset fingerprints must match before fresh evidence is recorded. Parallel dataset reuse additionally requires the author contract that dataset construction is deterministic and independent of process identity, execution order, concurrent scenarios and mutable worker state.
 `--json`, `--junit`, `--write-evidence` and `--events` must use distinct files.
 A successful empty selection writes an empty evidence manifest so publishers
 never mistake a stale artifact for the current result; a failed inventory writes
@@ -161,12 +161,14 @@ that produced no terminal result; the text report prints a `MISSING` line for
 each one and the run exits with `1`.
 
 `workers` lists per-worker summaries (`id`, `pid`, `cases`, `durationMs`,
-`busyMs`, `idleMs`, `status`, `exitCode`). `resourceStats` aggregates per
+`busyMs`, `idleMs`, `status`, `exitCode`, `started`). `started` means the worker completed its protocol hello; compare it with `workerCount` when diagnosing startup failures. `resourceStats` aggregates per
 resource (`scope`, `acquisitions`, `acquisitionMs`, `cleanupMs`). Each test
 exposes `id`, `status`, `message`, `location`, `assertions`, `durationMs`,
 `acquisitionMs`, `testMs`, `cleanupMs`, `resources`, `workerId`, `evidenceStatus`
 (`validation-reuse` or `executed`), `evidenceAssertions`, `evidenceCommit` and
 `evidenceProducer`, `definitionLocation` and `callbackLocation`.
+
+When evidence verification is enabled, the `verification` object exposes machine-readable counters (`missingEvidence` for unavailable evidence, `ineligible` for incompatible cases, `reused`, `written`, `forced` and `unstable`), `reuseDisabled`, an optional `disabledReason` for conservative parallel fallback, `manifestPublished` and `manifestStatus` (`written`, `not-written` or `not-requested`). A preserved artifact from an earlier invocation therefore cannot be mistaken for a manifest written by the current invocation.
 
 `--junit=FILE` writes JUnit XML generated from the consolidated supervisor
 result; a validation-reused passed case carries `<system-out>validation reuse</system-out>`. `<testsuites>` is named after the composition and `<testsuite>` elements
@@ -354,7 +356,7 @@ possible.
 `TestDefinition::reusable(string ...$classes)` declares that successful validation
 evidence may be reused while its explicit fingerprint and execution conditions
 remain equivalent. The contract is the author's: the engine does not prove
-purity and does not discover transitive dependencies. Evidence production and
+purity and does not discover transitive dependencies. In parallel evidence runs reusable dataset construction must additionally be deterministic across supervisor and worker processes. Evidence production and
 verification are disabled by default; use `--write-evidence` and
 `--reuse-from` explicitly. See [Portable validation evidence](validation-evidence.md)
 for fingerprints, provenance, trust, failure-history interaction and reporting.
