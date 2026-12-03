@@ -484,6 +484,7 @@ $parallelCombined = runJson($clone, [
 checkSame(0, $parallelCombined['exit'], 'The combined parallel evidence workflow passes.');
 checkSame(2, $parallelCombined['json']['verification']['reused'] ?? null, 'The combined parallel workflow reuses compatible evidence.');
 checkSame(1, $parallelCombined['json']['verification']['written'] ?? null, 'The combined parallel workflow writes only fresh evidence.');
+checkSame(1, $parallelCombined['json']['totals']['assertions'] ?? null, 'The combined parallel report counts only fresh assertions in the execution total.');
 $parallelCompleted = readJsonFile($clone . '/parallel-completed.json');
 checkSame(3, count($parallelCompleted['cases'] ?? []), 'The parallel completed manifest covers reused and fresh cases.');
 $parallelProducers = [];
