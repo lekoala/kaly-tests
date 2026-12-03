@@ -891,4 +891,166 @@ check(str_contains($cleanupFailure['stderr'] . $cleanupFailure['stdout'], 'inten
 checkSame('stale', (string) file_get_contents($cleanupRoot . '/cleanup-stale.json'), 'Worker cleanup failure never overwrites evidence output.');
 checkSame('not-written', $cleanupFailure['json']['verification']['manifestStatus'] ?? null, 'Worker cleanup failure reports that no manifest was written.');
 
+
+// Explicit file dependencies participate in portable evidence without becoming implicit reuse eligibility.
+$fileDependencyRoot = makeGitProject(<<<'PHP'
+return [
+    \Kaly\Tests\test('renders declared template', function (): void {
+        $contents = file_get_contents(dirname(__DIR__) . '/templates/invite.txt');
+        \Kaly\Tests\expect(trim((string) $contents))->toBe('hello');
+    })->reusable(\CacheFixture\Subject::class)->dependsOnFiles('templates/invite.txt'),
+
+    \Kaly\Tests\test('reads declared json fixture', function (): void {
+        $data = json_decode((string) file_get_contents(dirname(__DIR__) . '/fixtures/payload.json'), true);
+        \Kaly\Tests\expect($data['message'] ?? null)->toBe('hello');
+    })->reusable(\CacheFixture\Subject::class)->dependsOnFiles('fixtures/payload.json'),
+];
+PHP);
+putFile($fileDependencyRoot, 'templates/invite.txt', "hello
+");
+putFile($fileDependencyRoot, 'fixtures/payload.json', '{"message":"hello"}' . "
+");
+commitFiles($fileDependencyRoot, ['templates/invite.txt', 'fixtures/payload.json', 'tests/evidence.test.php'], 'file dependencies');
+$fileDependencyWrite = runJson($fileDependencyRoot, ['--bootstrap=bootstrap.php', '--write-evidence=evidence.json']);
+checkSame(0, $fileDependencyWrite['exit'], 'File dependency evidence production passes.');
+checkSame(2, $fileDependencyWrite['json']['verification']['written'] ?? null, 'Both file-dependent reusable cases produce evidence.');
+publishEvidence($fileDependencyRoot);
+$fileDependencyClone = cloneProject($fileDependencyRoot);
+$fileDependencyReuse = runJson($fileDependencyClone, ['--bootstrap=bootstrap.php', '--reuse-from=' . head($fileDependencyRoot)]);
+checkSame(0, $fileDependencyReuse['exit'], 'File dependency evidence reuse passes in an independent checkout.');
+checkSame(2, $fileDependencyReuse['json']['verification']['reused'] ?? null, 'Declared file dependencies remain portable across checkouts.');
+putFile($fileDependencyClone, 'notes.txt', 'unrelated');
+$unrelatedFileChange = runJson($fileDependencyClone, ['--bootstrap=bootstrap.php', '--reuse-from=' . head($fileDependencyRoot)]);
+checkSame(2, $unrelatedFileChange['json']['verification']['reused'] ?? null, 'An unrelated file change does not invalidate declared file evidence.');
+putFile($fileDependencyClone, 'templates/invite.txt', "goodbye
+");
+$templateChange = runJson($fileDependencyClone, ['--bootstrap=bootstrap.php', '--no-failed-history', '--reuse-from=' . head($fileDependencyRoot)]);
+checkSame(1, $templateChange['exit'], 'A changed template executes and fails against the old fixture expectation.');
+checkSame(1, $templateChange['json']['verification']['missingEvidence'] ?? null, 'Changing a template invalidates exactly its dependent evidence.');
+checkSame(1, $templateChange['json']['verification']['reused'] ?? null, 'Changing a template leaves unrelated JSON evidence reusable.');
+putFile($fileDependencyClone, 'templates/invite.txt', "hello
+");
+putFile($fileDependencyClone, 'fixtures/payload.json', '{"message":"goodbye"}' . "
+");
+$jsonFixtureChange = runJson($fileDependencyClone, ['--bootstrap=bootstrap.php', '--no-failed-history', '--reuse-from=' . head($fileDependencyRoot)]);
+checkSame(1, $jsonFixtureChange['exit'], 'A changed JSON fixture executes and fails against the old fixture expectation.');
+checkSame(1, $jsonFixtureChange['json']['verification']['missingEvidence'] ?? null, 'Changing a JSON fixture invalidates exactly its dependent evidence.');
+checkSame(1, $jsonFixtureChange['json']['verification']['reused'] ?? null, 'Changing a JSON fixture leaves unrelated template evidence reusable.');
+
+// Declared file mutation during execution prevents attestation.
+$fileMutationRoot = makeGitProject(<<<'PHP'
+return [
+    \Kaly\Tests\test('mutates declared file input', function (): void {
+        $path = dirname(__DIR__) . '/fixtures/mutable.txt';
+        \Kaly\Tests\expect(trim((string) file_get_contents($path)))->toBe('hello');
+        file_put_contents($path, "hello
+mutated
+");
+    })->reusable(\CacheFixture\Subject::class)->dependsOnFiles('fixtures/mutable.txt'),
+];
+PHP);
+putFile($fileMutationRoot, 'fixtures/mutable.txt', "hello
+");
+commitFiles($fileMutationRoot, ['fixtures/mutable.txt', 'tests/evidence.test.php'], 'mutable file dependency');
+$fileMutation = runJson($fileMutationRoot, ['--bootstrap=bootstrap.php', '--write-evidence=evidence.json']);
+checkSame(0, $fileMutation['exit'], 'The file mutation probe itself passes.');
+checkSame(1, $fileMutation['json']['verification']['unstable'] ?? null, 'Declared file mutation during execution is detected.');
+checkSame(0, $fileMutation['json']['verification']['written'] ?? null, 'A mutated declared file produces no evidence.');
+
+// Missing and escaping file dependencies are safe evidence misses while real execution continues.
+$missingFileRoot = makeGitProject(<<<'PHP'
+return [
+    \Kaly\Tests\test('missing declared file', function (): void {
+        \Kaly\Tests\expect(true)->toBeTrue();
+    })->reusable(\CacheFixture\Subject::class)->dependsOnFiles('fixtures/missing.txt'),
+
+    \Kaly\Tests\test('escaping declared file', function (): void {
+        \Kaly\Tests\expect(true)->toBeTrue();
+    })->reusable(\CacheFixture\Subject::class)->dependsOnFiles('../outside.txt'),
+
+    \Kaly\Tests\test('directory declared as file', function (): void {
+        \Kaly\Tests\expect(true)->toBeTrue();
+    })->reusable(\CacheFixture\Subject::class)->dependsOnFiles('templates'),
+
+    \Kaly\Tests\test('absolute declared file', function (): void {
+        \Kaly\Tests\expect(true)->toBeTrue();
+    })->reusable(\CacheFixture\Subject::class)->dependsOnFiles('/tmp/outside.txt'),
+
+    \Kaly\Tests\test('windows absolute declared file', function (): void {
+        \Kaly\Tests\expect(true)->toBeTrue();
+    })->reusable(\CacheFixture\Subject::class)->dependsOnFiles('C:/outside.txt'),
+
+    \Kaly\Tests\test('file dependency without reuse opt-in', function (): void {
+        \Kaly\Tests\expect(true)->toBeTrue();
+    })->dependsOnFiles('templates/present.txt'),
+];
+PHP);
+putFile($missingFileRoot, 'templates/present.txt', "present
+");
+commitFiles($missingFileRoot, ['templates/present.txt', 'tests/evidence.test.php'], 'invalid file dependencies');
+$missingFile = runJson($missingFileRoot, ['--bootstrap=bootstrap.php', '--write-evidence=evidence.json']);
+checkSame(0, $missingFile['exit'], 'Missing or escaping file dependencies still really execute successfully.');
+checkSame(5, $missingFile['json']['verification']['ineligible'] ?? null, 'Missing, escaping, directory and absolute file dependencies are ineligible.');
+checkSame(0, $missingFile['json']['verification']['written'] ?? null, 'Missing or escaping file dependencies produce no evidence.');
+
+// A symlink staying inside the project is portable; a symlink resolving outside it is ineligible.
+$symlinkTarget = $missingFileRoot . '/templates/present.txt';
+$insideLink = $missingFileRoot . '/templates/present-link.txt';
+$outsideTarget = $missingFileRoot . '-outside.txt';
+$outsideLink = $missingFileRoot . '/outside-link.txt';
+file_put_contents($outsideTarget, 'outside');
+$insideSymlink = function_exists('symlink') && symlink($symlinkTarget, $insideLink);
+$outsideSymlink = function_exists('symlink') && symlink($outsideTarget, $outsideLink);
+
+if ($insideSymlink && $outsideSymlink) {
+    putFile($missingFileRoot, 'tests/symlink.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+return [
+    \Kaly\Tests\test('inside symlink dependency', function (): void {
+        \Kaly\Tests\expect(trim((string) file_get_contents(dirname(__DIR__) . '/templates/present-link.txt')))->toBe('present');
+    })->reusable(\CacheFixture\Subject::class)->dependsOnFiles('templates/present-link.txt'),
+
+    \Kaly\Tests\test('outside symlink dependency', function (): void {
+        \Kaly\Tests\expect(true)->toBeTrue();
+    })->reusable(\CacheFixture\Subject::class)->dependsOnFiles('outside-link.txt'),
+];
+PHP);
+    $symlinkRun = runJson($missingFileRoot, ['--bootstrap=bootstrap.php', '--write-evidence=symlink-evidence.json']);
+    checkSame(1, $symlinkRun['json']['verification']['written'] ?? null, 'A symlink resolving inside the project can be fingerprinted by its logical path.');
+    checkSame(6, $symlinkRun['json']['verification']['ineligible'] ?? null, 'A symlink resolving outside the project adds exactly one ineligible case to the five existing invalid dependencies.');
+}
+
+if (is_link($insideLink)) {
+    unlink($insideLink);
+}
+
+if (is_link($outsideLink)) {
+    unlink($outsideLink);
+}
+
+if (is_file($outsideTarget)) {
+    unlink($outsideTarget);
+}
+
+// Merely reading a file is not a dependency declaration; undeclared mutation does not invalidate evidence.
+$undeclaredFileRoot = makeGitProject(<<<'PHP'
+return [
+    \Kaly\Tests\test('reads undeclared file', function (): void {
+        \Kaly\Tests\expect(trim((string) file_get_contents(dirname(__DIR__) . '/templates/value.txt')))->toBe('hello');
+    })->reusable(\CacheFixture\Subject::class),
+];
+PHP);
+putFile($undeclaredFileRoot, 'templates/value.txt', "hello
+");
+commitFiles($undeclaredFileRoot, ['templates/value.txt', 'tests/evidence.test.php'], 'undeclared file input');
+$undeclaredWrite = runJson($undeclaredFileRoot, ['--bootstrap=bootstrap.php', '--write-evidence=evidence.json']);
+checkSame(0, $undeclaredWrite['exit'], 'Undeclared file baseline production passes.');
+publishEvidence($undeclaredFileRoot);
+putFile($undeclaredFileRoot, 'templates/value.txt', "changed
+");
+$undeclaredReuse = runJson($undeclaredFileRoot, ['--bootstrap=bootstrap.php', '--reuse-from=' . head($undeclaredFileRoot)]);
+checkSame(1, $undeclaredReuse['json']['verification']['reused'] ?? null, 'Undeclared file reads do not implicitly join the evidence boundary.');
+
 echo 'Validation contract harness completed (' . ValidationHarnessState::$checks . " checks).\n";

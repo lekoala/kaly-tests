@@ -34,6 +34,9 @@ final class TestDefinition
     /** @var list<string>|null */
     private ?array $reusableClasses = null;
 
+    /** @var list<string> */
+    private array $dependencyFiles = [];
+
     private readonly ?string $declarationFile;
 
     private readonly ?int $declarationLine;
@@ -149,6 +152,34 @@ final class TestDefinition
         return $this;
     }
 
+    /**
+     * Declare exact project-relative file inputs for validation evidence.
+     *
+     * File dependencies do not imply reuse eligibility by themselves: reusable()
+     * remains the explicit opt-in. Paths are resolved and validated by the
+     * evidence fingerprinter so definitions stay independent of the checkout.
+     */
+    public function dependsOnFiles(string ...$files): self
+    {
+        $declared = [];
+
+        foreach ($this->dependencyFiles as $file) {
+            $declared[$file] = true;
+        }
+
+        foreach ($files as $file) {
+            if (trim($file) === '') {
+                throw new InvalidArgumentException('A file dependency requires a non-empty path.');
+            }
+
+            $declared[$file] = true;
+        }
+
+        $this->dependencyFiles = array_keys($declared);
+
+        return $this;
+    }
+
     /** @internal */
     public function name(): string
     {
@@ -201,5 +232,14 @@ final class TestDefinition
     public function reusableClasses(): ?array
     {
         return $this->reusableClasses;
+    }
+
+    /**
+     * @internal
+     * @return list<string>
+     */
+    public function dependencyFiles(): array
+    {
+        return $this->dependencyFiles;
     }
 }

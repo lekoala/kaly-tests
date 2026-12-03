@@ -9,13 +9,16 @@ use Kaly\Tests\Planning\CasePlan;
 use Kaly\Tests\Planning\TestPlan;
 
 use function array_keys;
+use function array_pop;
 use function array_unique;
 use function bin2hex;
 use function count;
+use function explode;
 use function hash;
 use function hash_final;
 use function hash_init;
 use function hash_update;
+use function implode;
 use function is_array;
 use function is_string;
 use function is_bool;
@@ -85,6 +88,16 @@ final class ValidationFingerprinter
             if (is_file($path)) {
                 $inputs[$path] = null;
             }
+        }
+
+        foreach ($plan->definition->dependencyFiles() as $dependencyFile) {
+            $dependencyInput = $this->dependencyInput($dependencyFile);
+
+            if ($dependencyInput['error'] !== null || $dependencyInput['path'] === null || $dependencyInput['identity'] === null) {
+                return ['fingerprint' => null, 'error' => $dependencyInput['error'] ?? 'validation file dependency is invalid'];
+            }
+
+            $inputs[$dependencyInput['path']] = $dependencyInput['identity'];
         }
 
         $declared = [];
@@ -274,6 +287,56 @@ final class ValidationFingerprinter
         hash_update($context, ']');
 
         return true;
+    }
+
+    /** @return array{path: ?string, identity: ?string, error: ?string} */
+    private function dependencyInput(string $declaredPath): array
+    {
+        $path = str_replace('\\', '/', $declaredPath);
+
+        if (str_starts_with($path, '/') || preg_match('/^[A-Za-z]:/', $path) === 1) {
+            return ['path' => null, 'identity' => null, 'error' => 'validation file dependency must be project-relative: ' . $declaredPath];
+        }
+
+        $segments = [];
+
+        foreach (explode('/', $path) as $segment) {
+            if ($segment === '' || $segment === '.') {
+                continue;
+            }
+
+            if ($segment === '..') {
+                if ($segments === []) {
+                    return ['path' => null, 'identity' => null, 'error' => 'validation file dependency escapes the project root: ' . $declaredPath];
+                }
+
+                array_pop($segments);
+
+                continue;
+            }
+
+            $segments[] = $segment;
+        }
+
+        if ($segments === []) {
+            return ['path' => null, 'identity' => null, 'error' => 'validation file dependency does not name a file: ' . $declaredPath];
+        }
+
+        $relative = implode('/', $segments);
+        $absolute = $this->absolute($relative);
+        $real = realpath($absolute);
+
+        if ($real === false || !is_file($real)) {
+            return ['path' => null, 'identity' => null, 'error' => 'validation file dependency is missing or unreadable: ' . $relative];
+        }
+
+        $normalized = str_replace('\\', '/', $real);
+
+        if ($this->projectIdentity($normalized) === null) {
+            return ['path' => null, 'identity' => null, 'error' => 'validation file dependency resolves outside the project root: ' . $relative];
+        }
+
+        return ['path' => $absolute, 'identity' => 'file:' . $relative, 'error' => null];
     }
 
     private function projectIdentity(string $path): ?string
