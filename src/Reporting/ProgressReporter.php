@@ -36,6 +36,8 @@ final class ProgressReporter
 
     private int $lastWriteAtNs = 0;
 
+    private bool $completionWritten = false;
+
     public function __construct(
         private readonly int $total,
         private readonly int $workers,
@@ -68,15 +70,24 @@ final class ProgressReporter
 
         if ($this->completed === $this->total || $now - $this->lastWriteAtNs >= 1_000_000_000) {
             $this->lastWriteAtNs = $now;
-            $this->write();
+            $this->completionWritten = $this->completed === $this->total;
+            $this->write(0);
         }
     }
 
-    private function write(): void
+    public function finish(int $missing): void
+    {
+        if (!$this->completionWritten) {
+            $this->write($missing);
+        }
+    }
+
+    private function write(int $missing): void
     {
         $percent = $this->total === 0 ? 100 : (int) (($this->completed * 100) / $this->total);
+        $suffix = $missing > 0 ? sprintf(', %d missing', $missing) : '';
         fwrite(STDERR, sprintf(
-            "[%d/%d] %d%% — %d passed, %d failed, %d errors, %d skipped, %d reused, %d risky\n",
+            "[%d/%d] %d%% — %d passed, %d failed, %d errors, %d skipped, %d reused, %d risky%s\n",
             $this->completed,
             $this->total,
             $percent,
@@ -86,6 +97,7 @@ final class ProgressReporter
             $this->skipped,
             $this->reused,
             $this->risky,
+            $suffix,
         ));
     }
 }

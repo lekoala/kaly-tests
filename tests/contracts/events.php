@@ -82,6 +82,11 @@ function removeTree(string $dir): void
 
         $path = $item->getPathname();
 
+        if ($item->isLink()) {
+            unlink($path);
+            continue;
+        }
+
         if (!is_writable($path)) {
             chmod($path, 0o777);
         }
@@ -254,47 +259,50 @@ return [
 PHP_FIXTURE);
 }
 
-// Incremental observation: case:start is visible long before the case result.
+// Incremental observation: case:start is visible long before the case result in both execution modes.
 $incrementalRoot = makeTempDir('kaly-events-incremental-');
 writeBasicFixture($incrementalRoot, true);
-$eventPath = $incrementalRoot . '/incremental.ndjson';
-$stdoutFile = $incrementalRoot . '/stdout.txt';
-$stderrFile = $incrementalRoot . '/stderr.txt';
-$pipes = [];
-$process = proc_open(
-    [PHP_BINARY, dirname(__DIR__, 2) . '/bin/kaly-tests', 'tests/incremental.test.php', '--events=incremental.ndjson', '--no-failed-history'],
-    [0 => ['pipe', 'r'], 1 => ['file', $stdoutFile, 'w'], 2 => ['file', $stderrFile, 'w']],
-    $pipes,
-    $incrementalRoot,
-);
-check(is_resource($process), 'Incremental CLI process starts.');
-fclose($pipes[0]);
-$observedStart = false;
-$observedEarlyResult = false;
-$deadline = microtime(true) + 5.0;
 
-while (microtime(true) < $deadline) {
-    if (is_file($eventPath)) {
-        $partial = (string) file_get_contents($eventPath);
-        $observedStart = $observedStart || str_contains($partial, '"event":"case:start"');
-        $observedEarlyResult = $observedEarlyResult || str_contains($partial, '"event":"case:result"');
+foreach ([[], ['--workers=2']] as $modeIndex => $incrementalMode) {
+    $eventPath = $incrementalRoot . '/incremental-' . $modeIndex . '.ndjson';
+    $stdoutFile = $incrementalRoot . '/stdout-' . $modeIndex . '.txt';
+    $stderrFile = $incrementalRoot . '/stderr-' . $modeIndex . '.txt';
+    $pipes = [];
+    $process = proc_open(
+        array_merge([PHP_BINARY, dirname(__DIR__, 2) . '/bin/kaly-tests', 'tests/incremental.test.php', '--events=' . $eventPath, '--no-failed-history'], $incrementalMode),
+        [0 => ['pipe', 'r'], 1 => ['file', $stdoutFile, 'w'], 2 => ['file', $stderrFile, 'w']],
+        $pipes,
+        $incrementalRoot,
+    );
+    check(is_resource($process), 'Incremental CLI process starts.');
+    fclose($pipes[0]);
+    $observedStart = false;
+    $observedEarlyResult = false;
+    $deadline = microtime(true) + 5.0;
 
-        if ($observedStart) {
-            break;
+    while (microtime(true) < $deadline) {
+        if (is_file($eventPath)) {
+            $partial = (string) file_get_contents($eventPath);
+            $observedStart = $observedStart || str_contains($partial, '"event":"case:start"');
+            $observedEarlyResult = $observedEarlyResult || str_contains($partial, '"event":"case:result"');
+
+            if ($observedStart) {
+                break;
+            }
         }
+
+        usleep(20_000);
     }
 
-    usleep(20_000);
+    check($observedStart, 'An external observer sees case:start while the long-running case is still executing.');
+    check(!$observedEarlyResult, 'The terminal case event is not emitted before execution finishes.');
+    $incrementalExit = proc_close($process);
+    checkSame(0, $incrementalExit, 'The incremental target eventually completes successfully.');
+    $incrementalEvents = readEvents($eventPath);
+    checkSame(1, count(eventsOfType($incrementalEvents, 'case:start')), 'Incremental run emits one case start.');
+    checkSame(1, count(eventsOfType($incrementalEvents, 'case:result')), 'Incremental run emits one terminal result.');
+    checkSame(1, count(eventsOfType($incrementalEvents, 'run:finish')), 'Incremental run ends with exactly one run finish event.');
 }
-
-check($observedStart, 'An external observer sees case:start while the long-running case is still executing.');
-check(!$observedEarlyResult, 'The terminal case event is not emitted before execution finishes.');
-$incrementalExit = proc_close($process);
-checkSame(0, $incrementalExit, 'The incremental target eventually completes successfully.');
-$incrementalEvents = readEvents($eventPath);
-checkSame(1, count(eventsOfType($incrementalEvents, 'case:start')), 'Incremental run emits one case start.');
-checkSame(1, count(eventsOfType($incrementalEvents, 'case:result')), 'Incremental run emits one terminal result.');
-checkSame(1, count(eventsOfType($incrementalEvents, 'run:finish')), 'Incremental run ends with exactly one run finish event.');
 
 // Sequential and parallel modes expose the same conceptual event model.
 $root = makeTempDir('kaly-events-basic-');
@@ -319,6 +327,19 @@ foreach ([['--no-failed-history'], ['--no-failed-history', '--workers=2']] as $i
     checkSame(4, $plan['cases'] ?? null, 'Planning event agrees with four cases.');
     $finish = eventsOfType($events, 'run:finish')[0];
     checkSame(['passed' => 1, 'failed' => 1, 'error' => 1, 'skipped' => 1, 'risky' => 0], $finish['counts'] ?? null, 'Finish counters agree with consolidated results.');
+    $failedEvents = array_values(array_filter(
+        eventsOfType($events, 'case:result'),
+        static fn (array $event): bool => ($event['status'] ?? null) === 'failed',
+    ));
+    checkSame(1, count($failedEvents), 'Exactly one failed terminal event exists.');
+    check(($failedEvents[0]['message'] ?? '') !== '', 'Terminal failure events expose their message.');
+    check(is_string($failedEvents[0]['location'] ?? null), 'Terminal failure events expose assertion location.');
+    check(is_array($failedEvents[0]['definitionLocation'] ?? null), 'Terminal events expose definition location.');
+    check(is_array($failedEvents[0]['callbackLocation'] ?? null), 'Terminal events expose callback location.');
+    $selectionEvent = eventsOfType($events, 'selection:complete')[0];
+    checkSame('full', $selectionEvent['selection'] ?? null, 'Selection events expose the scope selection.');
+    checkSame(false, $selectionEvent['inventoryRestricted'] ?? null, 'Selection events expose inventory restriction.');
+    checkSame(false, $selectionEvent['filtered'] ?? null, 'Selection events expose filtering.');
     $statuses = terminalStatuses($events);
     $actualStatuses = array_values($statuses);
     sort($actualStatuses);
@@ -442,11 +463,74 @@ checkSame(1, eventsOfType($planningEvents, 'plan:complete')[0]['planningErrors']
 checkSame(1, eventsOfType($planningEvents, 'run:finish')[0]['planningErrors'] ?? null, 'Planning errors are represented in run finish.');
 checkSame(0, count(eventsOfType($planningEvents, 'case:start')), 'Planning errors do not fabricate execution starts.');
 
+// Event-stream write failure is isolated from validation execution.
+$failureProbe = $root . '/failure-probe.ndjson';
+$stream = new \Kaly\Tests\Reporting\EventStream($failureProbe, 'probe-run');
+check($stream->emit('run:start'), 'Event stream initially accepts writes.');
+$handleProperty = new ReflectionProperty(\Kaly\Tests\Reporting\EventStream::class, 'handle');
+$handle = $handleProperty->getValue($stream);
+check(is_resource($handle), 'Event stream test can reach its internal test probe handle.');
+fclose($handle);
+check(!$stream->emit('case:start', ['id' => 'probe', 'workerId' => 1]), 'A mid-stream write failure is reported as unsuccessful.');
+check($stream->failure() !== null, 'The first stream failure is remembered.');
+check(!$stream->emit('run:finish'), 'A failed stream cannot later advertise completion.');
+check(!str_contains((string) file_get_contents($failureProbe), 'run:finish'), 'The partial stream has no finish event.');
+
+// Worker cleanup failure after all cases produces diagnostics and a complete unsuccessful run.
+$cleanupRoot = makeTempDir('kaly-events-cleanup-');
+putFile($cleanupRoot, 'tests/resources.php', <<<'PHP_FIXTURE'
+<?php
+declare(strict_types=1);
+use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\Scope;
+
+final class ExplodingWorkerResource {}
+
+return ResourceDefinitions::create()->factory(
+    ExplodingWorkerResource::class,
+    static fn (): ExplodingWorkerResource => new ExplodingWorkerResource(),
+    static function (): void {
+        throw new RuntimeException('worker teardown boom');
+    },
+    Scope::Worker,
+);
+PHP_FIXTURE);
+putFile($cleanupRoot, 'tests/cleanup.test.php', <<<'PHP_FIXTURE'
+<?php
+declare(strict_types=1);
+
+return [
+    \Kaly\Tests\test('passes before cleanup failure', function (ExplodingWorkerResource $resource): void {
+        \Kaly\Tests\expect($resource)->toBeInstanceOf(ExplodingWorkerResource::class);
+    }),
+];
+PHP_FIXTURE);
+$cleanup = runCli($cleanupRoot, ['--workers=2', '--events=cleanup.ndjson', '--progress']);
+checkSame(1, $cleanup['exit'], 'Worker cleanup failure after green cases fails the run.');
+$cleanupEvents = readEvents($cleanupRoot . '/cleanup.ndjson');
+checkSame(1, count(eventsOfType($cleanupEvents, 'case:result')), 'Cleanup fixture completes its case before worker teardown.');
+check(eventsOfType($cleanupEvents, 'worker:error') !== [], 'Worker cleanup failure emits worker:error.');
+checkSame(1, eventsOfType($cleanupEvents, 'run:finish')[0]['runtimeErrors'] ?? null, 'Run finish counts worker cleanup diagnostics.');
+check(str_contains($cleanup['stderr'], '1 passed'), 'Progress reflects the completed case before cleanup failure.');
+
 // Output-path collisions and unwritable streams fail explicitly before a run is advertised complete.
 putFile($root, 'same.json', '{}');
 $collision = runCli($root, ['--json=same.json', '--events=same.json', '--no-failed-history']);
 checkSame(2, $collision['exit'], 'Report/event path collision is invalid.');
 check(str_contains($collision['stderr'], 'cannot write to the same file'), 'Path collision diagnostics are explicit.');
+$dotCollision = runCli($root, ['--json=./same.json', '--events=same.json', '--no-failed-history']);
+checkSame(2, $dotCollision['exit'], 'Dot aliases are rejected as output collisions.');
+$parentCollision = runCli($root, ['--json=reports/../same.json', '--events=same.json', '--no-failed-history']);
+checkSame(2, $parentCollision['exit'], 'Parent-segment aliases are rejected as output collisions.');
+$absoluteCollision = runCli($root, ['--json=' . $root . '/same.json', '--events=same.json', '--no-failed-history']);
+checkSame(2, $absoluteCollision['exit'], 'Absolute/relative aliases are rejected as output collisions.');
+if (PHP_OS_FAMILY !== 'Windows') {
+    $eventsTarget = $root . '/events-target.ndjson';
+    $eventsAlias = $root . '/events-alias.ndjson';
+    check(symlink($eventsTarget, $eventsAlias), 'Fixture symlink can be created.');
+    $symlinkCollision = runCli($root, ['--json=events-target.ndjson', '--events=events-alias.ndjson', '--no-failed-history']);
+    checkSame(2, $symlinkCollision['exit'], 'Existing symlink aliases are rejected as output collisions.');
+}
 $historyCollision = runCli($root, ['--events=.kaly-tests/failed.json']);
 checkSame(2, $historyCollision['exit'], 'Event output cannot overwrite failure history.');
 check(str_contains($historyCollision['stderr'], 'failure history'), 'History collision diagnostics are explicit.');

@@ -305,7 +305,9 @@ final class Application
                 $emptyReason = $selection->changes === [] ? 'no_workspace_changes' : 'no_relevant_changes';
                 $eventStream?->emit('selection:complete', [
                     'paths' => 0,
-                    'selection' => 'changed',
+                    'selection' => $scope['selection'],
+                    'inventoryRestricted' => $scope['inventoryRestricted'],
+                    'filtered' => $scope['filtered'],
                 ]);
                 $eventStream?->emit('plan:complete', [
                     'definitions' => 0,
@@ -330,9 +332,15 @@ final class Application
                     'emptyReason' => $emptyReason,
                     'exitCode' => 0,
                     'successful' => true,
+                    'counts' => ['passed' => 0, 'failed' => 0, 'error' => 0, 'skipped' => 0, 'risky' => 0],
+                    'assertions' => 0,
+                    'missing' => 0,
+                    'planningErrors' => 0,
+                    'runtimeErrors' => 0,
+                    'reused' => 0,
                 ]);
 
-                return 0;
+                return $this->exitWithEventReportingStatus(0, $eventStream);
             }
 
             $discoveryPaths = $selection->files();
@@ -341,6 +349,8 @@ final class Application
         $eventStream?->emit('selection:complete', [
             'paths' => count($discoveryPaths),
             'selection' => $scope['selection'],
+            'inventoryRestricted' => $scope['inventoryRestricted'],
+            'filtered' => $scope['filtered'],
         ]);
 
         $discoveryStartedAt = hrtime(true);
@@ -390,9 +400,15 @@ final class Application
                 'emptyReason' => 'no_tests_found',
                 'exitCode' => 1,
                 'successful' => false,
+                'counts' => ['passed' => 0, 'failed' => 0, 'error' => 0, 'skipped' => 0, 'risky' => 0],
+                'assertions' => 0,
+                'missing' => 0,
+                'planningErrors' => 0,
+                'runtimeErrors' => 0,
+                'reused' => 0,
             ]);
 
-            return 1;
+            return $this->exitWithEventReportingStatus(1, $eventStream);
         }
 
         if ($history !== null && !$options['plan']) {
@@ -482,9 +498,15 @@ final class Application
                 'emptyReason' => $emptyReason,
                 'exitCode' => $emptyExitCode,
                 'successful' => $emptyExitCode === 0,
+                'counts' => ['passed' => 0, 'failed' => 0, 'error' => 0, 'skipped' => 0, 'risky' => 0],
+                'assertions' => 0,
+                'missing' => 0,
+                'planningErrors' => 0,
+                'runtimeErrors' => 0,
+                'reused' => 0,
             ]);
 
-            return $emptyExitCode;
+            return $this->exitWithEventReportingStatus($emptyExitCode, $eventStream);
         }
 
         if ($options['plan']) {
@@ -512,10 +534,16 @@ final class Application
                 'exitCode' => $planExitCode,
                 'successful' => $planExitCode === 0,
                 'planningErrors' => count($effectiveErrors),
+                'runtimeErrors' => 0,
+                'counts' => ['passed' => 0, 'failed' => 0, 'error' => 0, 'skipped' => 0, 'risky' => 0],
+                'assertions' => 0,
+                'missing' => 0,
+                'reused' => 0,
+                'emptyReason' => null,
                 'cases' => $plannedCaseCount,
             ]);
 
-            return $planExitCode;
+            return $this->exitWithEventReportingStatus($planExitCode, $eventStream);
         }
 
         $expectedIds = [];
@@ -614,6 +642,10 @@ final class Application
                 'assertions' => $case->assertions,
                 'durationMs' => $case->durationMs,
                 'evidenceStatus' => $case->evidenceReused ? 'validation-reuse' : 'executed',
+                'message' => $case->message,
+                'location' => $case->location,
+                'definitionLocation' => JsonReporter::normalizeLocation($case->definitionLocation, $this->root),
+                'callbackLocation' => JsonReporter::normalizeLocation($case->callbackLocation, $this->root),
             ]);
             $progress?->caseResult($case);
         };
@@ -697,6 +729,8 @@ final class Application
             $raw->workers,
             $raw->resourceStats,
         );
+
+        $progress?->finish(count($result->missingIds()));
 
         $evidencePath = $options['writeEvidence'];
 
@@ -814,9 +848,11 @@ final class Application
             'planningErrors' => count($effectiveErrors),
             'runtimeErrors' => count($result->runtimeErrors),
             'reused' => $result->validationReusedCount(),
+            'emptyReason' => null,
+            'cases' => count($expectedIds),
         ]);
 
-        return $exitCode;
+        return $this->exitWithEventReportingStatus($exitCode, $eventStream);
     }
 
     /**
@@ -1128,10 +1164,14 @@ final class Application
 
             $absolute = $this->absolute($path);
 
-            if (isset($seenOutputs[$absolute])) {
+            foreach ($seenOutputs as $seenPath => $seenOption) {
+                if (!$this->samePath($absolute, $seenPath)) {
+                    continue;
+                }
+
                 throw new InvalidArgumentException(sprintf(
                     '%s and %s cannot write to the same file: %s',
-                    $seenOutputs[$absolute],
+                    $seenOption,
                     $option,
                     $path,
                 ));
@@ -1724,8 +1764,8 @@ final class Application
      *
      * A plan would replace the store with a planning document, and the next
      * --changed run would silently ignore corrupted history. A run would
-     * overwrite the history it just wrote. The check is lexical: it does not
-     * follow symlinks.
+     * overwrite the history it just wrote. Existing files and symlinked parent
+     * directories are resolved when detectable.
      */
     private function assertOutputsDoNotOverwriteHistory(
         ?string $json,
@@ -2014,6 +2054,20 @@ final class Application
         ];
     }
 
+    private function exitWithEventReportingStatus(int $exitCode, ?EventStream $eventStream): int
+    {
+        $failure = $eventStream?->failure();
+
+        if ($failure === null) {
+            return $exitCode;
+        }
+
+        fwrite(STDERR, 'kaly-tests: event stream reporting failed and was disabled: ' . $failure . "
+");
+
+        return 2;
+    }
+
     private function writeJson(string $path, array $document, string $label = 'JSON report'): void
     {
         $contents = json_encode($document, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
@@ -2063,12 +2117,53 @@ final class Application
 
     private function samePath(string $left, string $right): bool
     {
-        $left = $this->canonicalPath($left);
-        $right = $this->canonicalPath($right);
+        $left = $this->canonicalExistingPath($left);
+        $right = $this->canonicalExistingPath($right);
 
         return PHP_OS_FAMILY === 'Windows'
             ? strtolower($left) === strtolower($right)
             : $left === $right;
+    }
+
+    /**
+     * Collapse lexical aliases, then resolve the existing file or its nearest
+     * existing parent so symlinked report directories compare correctly even
+     * when the output file itself does not exist yet.
+     */
+    private function canonicalExistingPath(string $path, int $depth = 0): string
+    {
+        $canonical = $this->canonicalPath($path);
+
+        if ($depth >= 10) {
+            return $canonical;
+        }
+
+        if (is_link($canonical)) {
+            $target = readlink($canonical);
+
+            if (is_string($target)) {
+                if (!str_starts_with($this->normalizePath($target), '/') && preg_match('/^[A-Za-z]:[\/\\]/', $target) !== 1) {
+                    $target = dirname($canonical) . '/' . $target;
+                }
+
+                return $this->canonicalExistingPath($target, $depth + 1);
+            }
+        }
+
+        $real = realpath($canonical);
+
+        if ($real !== false) {
+            return $this->canonicalPath($this->normalizePath($real));
+        }
+
+        $parent = dirname($canonical);
+        $realParent = realpath($parent);
+
+        if ($realParent !== false) {
+            return $this->canonicalPath($this->normalizePath($realParent) . '/' . basename($canonical));
+        }
+
+        return $canonical;
     }
 
     /**

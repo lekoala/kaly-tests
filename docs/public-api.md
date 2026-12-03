@@ -189,42 +189,56 @@ invocation. The file is written incrementally and flushed as events are emitted;
 it is not generated from the final report. In parallel mode the supervisor owns
 the public stream: workers never append to it directly. The event path is
 independent from the internal worker protocol and does not change stdout or
-stderr. The parent directory must already exist. If the file cannot be opened or
-a complete line cannot be written, the invocation fails explicitly instead of
-advertising an incomplete stream as complete.
+stderr. The parent directory must already exist. If the file cannot be opened,
+the invocation fails before execution. If encoding, writing or flushing fails
+after the stream was opened, the first failure is remembered, the stream is
+disabled, execution and cleanup continue normally, failure history is still
+updated, and the CLI exits with `2` after reporting the consolidated result.
+Because no later `run:finish` is written, the partial stream is never advertised
+as complete.
 
 Every line is a JSON object with `schemaVersion: 1`, the invocation `runId`, a
 contiguous monotonic `seq`, an `event` type and non-negative `elapsedMs`. Event
 types are:
 
 - `run:start`: workers requested and whether this is a plan-only invocation.
-- `selection:complete`: selected path count and selection scope.
+- `selection:complete`: selected path count plus the existing selection scope (`selection`, `inventoryRestricted`, `filtered`).
 - `plan:complete`: definition and case counts, planning-error count and worker count.
 - `case:start`: logical case `id` and `workerId`.
-- `case:result`: logical case `id`, terminal `status`, `workerId`, assertion and duration information, plus `evidenceStatus`.
+- `case:result`: logical case `id`, terminal `status`, `workerId`, assertion and duration information, `evidenceStatus`, failure `message`, assertion `location`, `definitionLocation` and `callbackLocation` using the same normalization as the JSON report.
 - `worker:error`: worker or supervisor diagnostic identity, message and optional `workerId`.
-- `run:finish`: exit code, success flag, consolidated outcome counters, missing-case count, planning/runtime error counts and reused-validation count.
+- `run:finish`: exit code, success flag, consolidated outcome counters, assertion count, missing-case count, planning/runtime error counts, reused-validation count, `emptyReason` and planned case count. Empty selections use zero counters plus their non-null `emptyReason`; plan-only runs use zero outcome counters because no case execution was requested.
 
 A terminal `case:result` is emitted only when the supervisor accepts the result.
-A validation-reused case has `evidenceStatus: "validation-reuse"` and no
-`case:start`: it did not execute in this run. Cases without reused evidence use
-`evidenceStatus: "executed"`. Worker crashes, timeouts and protocol failures
-produce `worker:error` diagnostics; unfinished assigned cases receive terminal
-error results when the supervisor can account for them.
+`case:start` means that the runner started processing a planned case. A
+declaratively skipped case can therefore have both events without executing its
+callback. A validation-reused case has `evidenceStatus: "validation-reuse"` and
+no `case:start`: it did not execute in this run. Cases without reused evidence
+use `evidenceStatus: "executed"`; for a terminal error synthesized after a
+worker crash this means "not reused", not proof that the callback completed.
+Reused passed cases remain inside the passed totals and are also reported in
+`reused`. Worker crashes, timeouts and protocol failures produce
+`worker:error` diagnostics; unfinished assigned cases receive terminal error
+results when the supervisor can account for them.
 
 The final `--json` report remains the authoritative consolidated result. Event
 ordering reflects execution/observation order, especially under parallel
-workers, while report ordering remains deterministic. A hard process
-termination can leave the stream without `run:finish`; consumers must treat that
-stream as incomplete and must not wait for a final event after an uncatchable
-failure.
+workers, while report ordering remains deterministic. `workers` is the requested
+worker count, not proof that every worker started. Catchable configuration or
+execution errors after `run:start` can also leave a partial stream. A hard
+process termination can leave the stream without `run:finish`; consumers must
+treat every stream without that event as incomplete and must not wait for a
+final event after an uncatchable failure. A successful plan-only or restricted
+run is not evidence of full successful validation; consumers must use the
+scope, empty reason, counts and planning errors.
 
 `--progress` writes human-readable progress to stderr only. It starts with the
 planned case and worker counts, then writes at most one counter line per second
 plus the completion line. Lines distinguish passed, failed, errored, skipped,
-reused and risky cases. It has no terminal-UI dependency, does not estimate
-completion time, does not use persistent duration history and does not change
-the final report.
+reused and risky cases. If a run finishes incomplete, a final progress line shows
+the actual completed count and missing cases without pretending that 100% was
+reached. It has no terminal-UI dependency, does not estimate completion time,
+does not use persistent duration history and does not change the final report.
 
 `scope` reports `selection` (`full`, `changed` or `targeted`), `inventoryRestricted` and
 `filtered`, so an agent can tell a full run from a selected or filtered one.
@@ -331,8 +345,9 @@ A `--json`, `--junit` or `--events` path that resolves to the failure history is
 before anything is read or written, and the CLI exits with `2`. A plan would
 otherwise replace the store with a planning document, and the next `--changed`
 run would silently lose the failures it should reselect. The comparison is
-lexical: relative aliases such as `./failed.json` are detected, symlinks are
-not.
+canonical: dot and parent segments are collapsed, relative aliases are
+detected, and existing files or symlinked parent directories are resolved when
+possible.
 
 ## Experimental portable validation evidence
 

@@ -593,6 +593,18 @@ final class WorkerPool
             return;
         }
 
+        if ($slot->hasCaseStarted($id) || $slot->hasCaseReceived($id)) {
+            $this->slotError(
+                $slot,
+                $runtimeErrors,
+                'Duplicate or late case start "' . $id . '" received from worker #' . $slot->id . '.',
+                $id,
+            );
+
+            return;
+        }
+
+        $slot->markCaseStarted($id);
         $this->emitCaseStart($id, $slot->id);
     }
 
