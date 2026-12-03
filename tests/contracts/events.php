@@ -252,7 +252,17 @@ use function Kaly\Tests\test;
 
 return [
     test('slow passing case', function (): void {
-        usleep(1_500_000);
+        $release = dirname(__DIR__) . '/release-observation';
+        $deadline = microtime(true) + 5.0;
+
+        while (!is_file($release) && microtime(true) < $deadline) {
+            usleep(10_000);
+        }
+
+        if (is_file($release)) {
+            unlink($release);
+        }
+
         expect(1)->toBe(1);
     }),
 ];
@@ -294,6 +304,7 @@ foreach ([[], ['--workers=2']] as $modeIndex => $incrementalMode) {
         usleep(20_000);
     }
 
+    putFile($incrementalRoot, 'release-observation', 'release');
     check($observedStart, 'An external observer sees case:start while the long-running case is still executing.');
     check(!$observedEarlyResult, 'The terminal case event is not emitted before execution finishes.');
     $incrementalExit = proc_close($process);
@@ -530,6 +541,11 @@ if (PHP_OS_FAMILY !== 'Windows') {
     check(symlink($eventsTarget, $eventsAlias), 'Fixture symlink can be created.');
     $symlinkCollision = runCli($root, ['--json=events-target.ndjson', '--events=events-alias.ndjson', '--no-failed-history']);
     checkSame(2, $symlinkCollision['exit'], 'Existing symlink aliases are rejected as output collisions.');
+    mkdir($root . '/actual/child', 0o777, true);
+    check(symlink($root . '/actual/child', $root . '/alias'), 'Fixture directory symlink can be created.');
+    putFile($root, 'actual/same.json', '{}');
+    $symlinkParentCollision = runCli($root, ['--json=actual/same.json', '--events=alias/../same.json', '--no-failed-history']);
+    checkSame(2, $symlinkParentCollision['exit'], 'Symlinked parent segments are resolved before dot-dot collapse.');
 }
 $historyCollision = runCli($root, ['--events=.kaly-tests/failed.json']);
 checkSame(2, $historyCollision['exit'], 'Event output cannot overwrite failure history.');

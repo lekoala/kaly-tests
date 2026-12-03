@@ -2132,38 +2132,57 @@ final class Application
      */
     private function canonicalExistingPath(string $path, int $depth = 0): string
     {
-        $canonical = $this->canonicalPath($path);
+        $path = $this->normalizePath($path);
 
         if ($depth >= 10) {
-            return $canonical;
+            return $this->canonicalPath($path);
         }
 
-        if (is_link($canonical)) {
-            $target = readlink($canonical);
+        if (is_link($path)) {
+            $target = readlink($path);
 
             if (is_string($target)) {
-                if (!str_starts_with($this->normalizePath($target), '/') && preg_match('/^[A-Za-z]:[\/\\]/', $target) !== 1) {
-                    $target = dirname($canonical) . '/' . $target;
+                $target = $this->normalizePath($target);
+
+                if (!str_starts_with($target, '/') && preg_match('/^[A-Za-z]:\//', $target) !== 1) {
+                    $target = dirname($path) . '/' . $target;
                 }
 
                 return $this->canonicalExistingPath($target, $depth + 1);
             }
         }
 
-        $real = realpath($canonical);
+        $missing = [];
+        $current = $path;
 
-        if ($real !== false) {
-            return $this->canonicalPath($this->normalizePath($real));
+        $steps = 0;
+
+        while ($steps < 64) {
+            $steps++;
+            $real = realpath($current);
+
+            if ($real !== false) {
+                $resolved = $this->normalizePath($real);
+
+                for ($index = count($missing) - 1; $index >= 0; $index--) {
+                    $resolved .= '/' . $missing[$index];
+                }
+
+                return $this->canonicalPath($resolved);
+            }
+
+            $base = basename($current);
+            $parent = dirname($current);
+
+            if ($base === '' || $parent === $current) {
+                break;
+            }
+
+            $missing[] = $base;
+            $current = $parent;
         }
 
-        $parent = dirname($canonical);
-        $realParent = realpath($parent);
-
-        if ($realParent !== false) {
-            return $this->canonicalPath($this->normalizePath($realParent) . '/' . basename($canonical));
-        }
-
-        return $canonical;
+        return $this->canonicalPath($path);
     }
 
     /**
