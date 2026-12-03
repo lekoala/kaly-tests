@@ -21,9 +21,10 @@ use function str_starts_with;
 /**
  * Decides whether existing evidence is acceptable or a case must execute.
  *
- * The supervisor owns reuse. Workers only execute the cases they receive, so
- * neither the worker protocol nor the scheduler knows that verification
- * evidence exists.
+ * The supervisor owns reuse. Workers only execute the cases they receive and
+ * never read, write or publish evidence. In parallel mode the supervisor makes
+ * the reuse decision after worker environments are reported and before units
+ * are dispatched.
  *
  * @internal
  */
