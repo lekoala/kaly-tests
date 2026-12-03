@@ -25,6 +25,7 @@ use function is_bool;
 use function is_file;
 use function is_float;
 use function is_int;
+use function is_link;
 use function ltrim;
 use function pack;
 use function preg_match;
@@ -324,6 +325,11 @@ final class ValidationFingerprinter
 
         $relative = implode('/', $segments);
         $absolute = $this->absolute($relative);
+
+        if (is_link($absolute)) {
+            return ['path' => null, 'identity' => null, 'error' => 'validation file dependency cannot be a symlink: ' . $relative];
+        }
+
         $real = realpath($absolute);
 
         if ($real === false || !is_file($real)) {

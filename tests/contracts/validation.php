@@ -993,7 +993,7 @@ checkSame(0, $missingFile['exit'], 'Missing or escaping file dependencies still 
 checkSame(5, $missingFile['json']['verification']['ineligible'] ?? null, 'Missing, escaping, directory and absolute file dependencies are ineligible.');
 checkSame(0, $missingFile['json']['verification']['written'] ?? null, 'Missing or escaping file dependencies produce no evidence.');
 
-// A symlink staying inside the project is portable; a symlink resolving outside it is ineligible.
+// Symlinks are conservatively ineligible even when their target stays inside the project.
 $symlinkTarget = $missingFileRoot . '/templates/present.txt';
 $insideLink = $missingFileRoot . '/templates/present-link.txt';
 $outsideTarget = $missingFileRoot . '-outside.txt';
@@ -1009,7 +1009,7 @@ declare(strict_types=1);
 
 return [
     \Kaly\Tests\test('inside symlink dependency', function (): void {
-        \Kaly\Tests\expect(trim((string) file_get_contents(dirname(__DIR__) . '/templates/present-link.txt')))->toBe('present');
+        \Kaly\Tests\expect(true)->toBeTrue();
     })->reusable(\CacheFixture\Subject::class)->dependsOnFiles('templates/present-link.txt'),
 
     \Kaly\Tests\test('outside symlink dependency', function (): void {
@@ -1018,8 +1018,8 @@ return [
 ];
 PHP);
     $symlinkRun = runJson($missingFileRoot, ['--bootstrap=bootstrap.php', '--write-evidence=symlink-evidence.json']);
-    checkSame(1, $symlinkRun['json']['verification']['written'] ?? null, 'A symlink resolving inside the project can be fingerprinted by its logical path.');
-    checkSame(6, $symlinkRun['json']['verification']['ineligible'] ?? null, 'A symlink resolving outside the project adds exactly one ineligible case to the five existing invalid dependencies.');
+    checkSame(0, $symlinkRun['json']['verification']['written'] ?? null, 'A symlink resolving inside the project is not fingerprinted as a regular file.');
+    checkSame(7, $symlinkRun['json']['verification']['ineligible'] ?? null, 'Inside and outside symlinks add exactly two ineligible cases to the five existing invalid dependencies.');
 }
 
 if (is_link($insideLink)) {

@@ -360,9 +360,9 @@ exact project-relative file inputs such as templates, translations, fixtures
 or configuration. File dependencies never imply reuse eligibility by
 themselves; `reusable()` remains the opt-in and its strings remain class names
 only. Missing, unreadable, absolute or root-escaping file dependencies are
-ineligible rather than falsely reusable. Symlinks resolving inside the project
-are fingerprinted through their declared logical path; symlinks resolving
-outside it are ineligible. The contract is the author's: the engine does not
+ineligible rather than falsely reusable. Symlinks are conservatively
+ineligible even when their target stays inside the project. The contract is
+the author's: the engine does not
 prove purity and does not discover transitive dependencies or undeclared file
 reads. In parallel evidence runs reusable dataset construction must
 additionally be deterministic across supervisor and worker processes. Evidence
