@@ -668,6 +668,31 @@ final class Application
         $parallelEvidenceUnsafe = false;
 
         if (($options['reuseFrom'] !== null || $options['writeEvidence'] !== null) && $options['workers'] > 1) {
+            $baselineFingerprinter = new ValidationFingerprinter(
+                $this->root,
+                $bootstrapPath,
+                $resourcesPath,
+                'parallel',
+                $options['environmentFingerprint'],
+            );
+            /** @var array<int, array{inputHash: string, fingerprint: \Kaly\Tests\Validation\DefinitionFingerprint}> $parallelInputBaseline */
+            $parallelInputBaseline = [];
+
+            foreach ($plans as $baselinePlan) {
+                if ($baselinePlan->skipReason !== null || $baselinePlan->definition->reusableClasses() === null) {
+                    continue;
+                }
+
+                $baselineDefinition = $baselineFingerprinter->forDefinition($baselinePlan);
+
+                if ($baselineDefinition['fingerprint'] !== null && $baselineDefinition['fingerprint']->validationInputHash !== null) {
+                    $parallelInputBaseline[spl_object_id($baselinePlan->definition)] = [
+                        'inputHash' => $baselineDefinition['fingerprint']->validationInputHash,
+                        'fingerprint' => $baselineDefinition['fingerprint'],
+                    ];
+                }
+            }
+
             /** @param list<TestPlan> $parallelPlans
              * @param array<int, string> $workerEnvironments
              * @return list<TestPlan>
@@ -681,11 +706,49 @@ final class Application
                 $verificationStats,
                 $history,
                 $recordCaseResult,
+                $baselineFingerprinter,
+                $parallelInputBaseline,
                 &$verification,
                 &$verificationApplication,
                 &$parallelEvidenceUnsafe,
             ): array {
                 if ($verificationStats === null) {
+                    return $parallelPlans;
+                }
+
+                $inputMutatedBeforeVerification = false;
+
+                foreach ($parallelPlans as $parallelPlan) {
+                    $baseline = $parallelInputBaseline[spl_object_id($parallelPlan->definition)] ?? null;
+
+                    if ($baseline === null) {
+                        continue;
+                    }
+
+                    $currentDefinition = $baselineFingerprinter->forDefinition($parallelPlan);
+                    $currentFingerprint = $currentDefinition['fingerprint'];
+
+                    if ($currentFingerprint === null
+                        || $currentFingerprint->validationInputHash !== $baseline['inputHash']
+                        || !$baseline['fingerprint']->inputsUnchanged($baselineFingerprinter->hasher())
+                    ) {
+                        $inputMutatedBeforeVerification = true;
+                        break;
+                    }
+                }
+
+                if ($inputMutatedBeforeVerification) {
+                    $parallelEvidenceUnsafe = true;
+                    $verificationStats->disabledReason = 'input-mutated-before-verification';
+                    fwrite(STDERR, "kaly-tests: validation evidence reuse and production are disabled because validation inputs changed during parallel worker startup.\n");
+                    $verification = new Verification(
+                        $baselineFingerprinter,
+                        $verificationStats,
+                        [],
+                        $evidenceBuilder,
+                    );
+                    $verificationApplication = new VerificationApplication($parallelPlans, [], []);
+
                     return $parallelPlans;
                 }
 
@@ -696,6 +759,7 @@ final class Application
 
                 if (!$homogeneousEnvironment) {
                     $parallelEvidenceUnsafe = true;
+                    $verificationStats->disabledReason = 'worker-environment-heterogeneous-or-unverifiable';
                     fwrite(STDERR, "kaly-tests: validation evidence reuse and production are disabled because worker execution environments are not homogeneous or could not be verified.
 ");
                     $fingerprinter = new ValidationFingerprinter(
@@ -767,6 +831,7 @@ final class Application
                 $recordWorkerError,
                 $options['environmentFingerprint'],
                 $parallelPlanPreparer,
+                $options['reuseFrom'] !== null || $options['writeEvidence'] !== null,
             );
             $raw = $pool->run($executionPlans, $effectiveErrors);
         } else {
@@ -787,15 +852,30 @@ final class Application
 
         $executionMs = (hrtime(true) - $executionStartedAt) / 1_000_000;
         $executedResults = $raw->results;
+        $runtimeErrors = $raw->runtimeErrors;
+
+        if ($options['workers'] > 1 && isset($pool) && $pool->environmentDrifted()) {
+            $parallelEvidenceUnsafe = true;
+
+            if ($verificationStats !== null && $verificationStats->disabledReason === null) {
+                $verificationStats->disabledReason = 'worker-environment-drift';
+            }
+        }
 
         if ($verification !== null && $verificationApplication !== null) {
             if ($evidenceBuilder !== null && $evidenceCommit !== null) {
-                $verification->collectExecutedEvidence(
+                foreach ($verification->collectExecutedEvidence(
                     $executedResults,
                     $verificationApplication->executedFingerprints,
                     $evidenceCommit,
                     $options['evidenceProducer'],
-                );
+                    $options['workers'] > 1,
+                ) as $attestationError) {
+                    $runtimeErrors[] = ['id' => '<validation>', 'message' => $attestationError];
+                    if ($recordWorkerError !== null) {
+                        $recordWorkerError('<validation>', $attestationError, null);
+                    }
+                }
             }
 
             $executedResults = $verification->mergeResults(
@@ -810,7 +890,7 @@ final class Application
             $effectiveErrors,
             $raw->durationMs,
             $raw->workerResources,
-            $raw->runtimeErrors,
+            $runtimeErrors,
             $expectedIds,
             $runContext,
             $raw->workers,
@@ -822,8 +902,18 @@ final class Application
         $evidencePath = $options['writeEvidence'];
 
         if ($evidenceBuilder !== null && $evidenceCommit !== null && $evidencePath !== null) {
+            if ($verificationStats !== null) {
+                $verificationStats->manifestPublished = false;
+            }
+
             if ($parallelEvidenceUnsafe) {
-                fwrite(STDERR, "kaly-tests: validation evidence was not written because worker execution environments were not homogeneous or could not be verified.
+                $unsafeReason = $verificationStats?->disabledReason;
+                $unsafeExplanation = match ($unsafeReason) {
+                    'input-mutated-before-verification' => 'validation inputs changed during parallel worker startup',
+                    'worker-environment-drift' => 'mutable worker environment drift was detected',
+                    default => 'worker execution environments were not homogeneous or could not be verified',
+                };
+                fwrite(STDERR, 'kaly-tests: validation evidence was not written because ' . $unsafeExplanation . ".
 ");
             } elseif (!$result->isSuccessful($options['allowRisky'])) {
                 fwrite(STDERR, "kaly-tests: validation evidence was not written because the run was not successful.
@@ -839,6 +929,8 @@ final class Application
                 throw new InvalidArgumentException(
                     'Cannot write validation evidence: ' . $this->absolute($evidencePath),
                 );
+            } elseif ($verificationStats !== null) {
+                $verificationStats->manifestPublished = true;
             }
         }
 

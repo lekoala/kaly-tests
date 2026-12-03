@@ -167,12 +167,20 @@ final class Verification
      *
      * @param list<TestResult> $results
      * @param array<string, CaseFingerprint> $executedFingerprints
+     * @return list<string> Attestation errors that must make the run unsuccessful.
      */
-    public function collectExecutedEvidence(array $results, array $executedFingerprints, string $commit, string $producer): void
-    {
+    public function collectExecutedEvidence(
+        array $results,
+        array $executedFingerprints,
+        string $commit,
+        string $producer,
+        bool $requireWorkerAttestation = false,
+    ): array {
         if ($this->builder === null) {
-            return;
+            return [];
         }
+
+        $errors = [];
 
         /** @var array<int, bool> $stableDefinitions */
         $stableDefinitions = [];
@@ -183,6 +191,16 @@ final class Verification
             }
 
             $fingerprint = $executedFingerprints[$result->id];
+
+            if (($requireWorkerAttestation || $result->validationDatasetHash !== null)
+                && $result->validationDatasetHash !== $fingerprint->datasetHash
+            ) {
+                $this->stats->counters->unstable++;
+                $errors[] = 'Worker dataset fingerprint does not match the supervisor fingerprint for "' . $result->id . '".';
+
+                continue;
+            }
+
             $definitionId = spl_object_id($fingerprint->definition);
 
             if (!array_key_exists($definitionId, $stableDefinitions)) {
@@ -202,6 +220,8 @@ final class Verification
             $this->stats->timing->writeMs += $this->elapsedMs($startedAt);
             $this->stats->counters->written++;
         }
+
+        return $errors;
     }
 
     /**

@@ -98,6 +98,38 @@ final class EnvironmentFingerprint
         ]));
     }
 
+    /**
+     * Process conditions that ordinary test execution cannot change.
+     * Engine file contents can change on disk, but they cannot alter code
+     * already loaded in this PHP process.
+     */
+    public function immutableValidationValue(): string
+    {
+        return hash('sha256', serialize([
+            'schema' => 1,
+            'php' => PHP_VERSION,
+            'os' => PHP_OS_FAMILY,
+            'sapi' => PHP_SAPI,
+            'machine' => php_uname('m'),
+            'extensions' => $this->extensions(),
+            'engine' => $this->engineVersion(),
+            'engineFiles' => $this->engineFiles(true),
+            'explicit' => $this->explicitIdentity,
+        ]));
+    }
+
+    /**
+     * Mutable process-local configuration. This intentionally avoids hashing
+     * engine sources again so persistent workers can check drift around cases.
+     */
+    public function mutableValidationValue(): string
+    {
+        return hash('sha256', serialize([
+            'schema' => 1,
+            'ini' => $this->iniSettings(),
+        ]));
+    }
+
     /** @return array<string, string> */
     private function extensions(): array
     {

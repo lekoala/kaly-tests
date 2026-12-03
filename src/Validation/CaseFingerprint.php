@@ -10,5 +10,6 @@ final class CaseFingerprint
     public function __construct(
         public readonly string $key,
         public readonly DefinitionFingerprint $definition,
+        public readonly ?string $datasetHash = null,
     ) {}
 }
