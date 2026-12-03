@@ -25,8 +25,15 @@ Before workers start, the supervisor records the validation input fingerprint. W
 ```php
 test('normalizes a name', function (): void {
     // ...
-})->reusable(NameNormalizer::class);
+})
+    ->reusable(NameNormalizer::class)
+    ->dependsOnFiles(
+        'templates/name.php',
+        'fixtures/names.json',
+    );
 ```
+
+`dependsOnFiles()` is optional and declares exact project-relative file inputs. It never implies reuse eligibility by itself; `reusable()` remains the explicit opt-in. Arbitrary strings passed to `reusable()` remain class names only, so dependency types stay unambiguous.
 
 `reusable()` means:
 
@@ -145,7 +152,11 @@ Reused evidence is carried forward with its original provenance. Only cases actu
 
 ## Fingerprint boundaries
 
-Fingerprints include the test file, declared class files resolved through Composer `findFile()` without autoloading, bootstrap and resources files, Composer metadata when present, engine source, scalar/array dataset identity with types and order, PHP/platform/extension/ini conditions, any explicit `--environment-fingerprint`, and execution mode. Paths are project-relative or logical class identities, so evidence can move across clean checkouts. Incidental process ids and absolute checkout paths are not portable evidence inputs. In parallel mode the environment component is the value measured inside the worker process after composition loading, not a supervisor-side guess.
+Fingerprints include the test file, declared class files resolved through Composer `findFile()` without autoloading, files declared with `dependsOnFiles()`, bootstrap and resources files, Composer metadata when present, engine source, scalar/array dataset identity with types and order, PHP/platform/extension/ini conditions, any explicit `--environment-fingerprint`, and execution mode. Paths are project-relative or logical class/file identities, so evidence can move across clean checkouts. Incidental process ids and absolute checkout paths are not portable evidence inputs. In parallel mode the environment component is the value measured inside the worker process after composition loading, not a supervisor-side guess.
+
+File dependencies are exact files only; there are no globs or recursive directory inputs. They are written relative to the project root, normalized across path separators and `.`/`..` segments, and fingerprinted by content before and after execution. Absolute paths and lexical traversal outside the project are ineligible. A symlink whose target resolves inside the project may be fingerprinted under its declared logical path; a symlink resolving outside the project is ineligible. Missing, unreadable or unverifiable files are safe evidence misses and cause real execution. Merely reading a file in a callback does not add it to the evidence boundary; it must be declared explicitly.
+
+These declarations currently belong to evidence verification only. They do not affect `--changed` selection: selection answers which tests should be considered for a workspace change, while evidence verification decides whether an already selected validation must execute again. `SelectionConfig::map()` is not treated as proof of a complete evidence dependency boundary.
 
 Cases with injected resources or runtime contexts, non-scalar datasets, missing declared dependencies, declarative skips, failures, errors and risky results are not attested. If inputs mutate during execution, the success is not recorded.
 
@@ -163,7 +174,7 @@ The earlier local success-cache spike demonstrated conditional economic value. I
 
 ## Verified acceptance properties
 
-The independent contract harness demonstrates reuse between independent Git checkouts after explicit notes fetch, reuse across an unrelated commit, invalidation on dependency/dataset/environment changes, matching and mismatching explicit environment identities, missing/corrupt/untrusted evidence fallback, previous-failure and incomplete-marker execution in sequential and parallel verification, per-record original-producer trust filtering in sequential and parallel verification, parallel evidence production and reuse with multiple persistent workers, rejection of cross-mode equivalence, homogeneous/heterogeneous worker handling, worker mutable-environment drift, supervisor/worker dataset mismatch rejection, dependency mutation during worker startup, input mutation during parallel execution, worker cleanup failure publication prevention, explicit disabled-evidence and manifest-publication reporting, requested versus started worker reporting, failed-run publication prevention, mixed reused/executed event and assertion reporting, duplicate-result preservation, resource ineligibility, no local cache volume and no Git writes during verification. A disposable Alpine Docker container also reused evidence from a separate checkout without a shared cache volume.
+The independent contract harness demonstrates reuse between independent Git checkouts after explicit notes fetch, reuse across an unrelated commit, invalidation on dependency/dataset/environment/template/JSON-fixture changes, selective invalidation while unrelated file evidence remains reusable, missing/escaping file dependency fallback, file mutation during execution, symlink boundary behavior, non-implicit undeclared file reads, matching and mismatching explicit environment identities, missing/corrupt/untrusted evidence fallback, previous-failure and incomplete-marker execution in sequential and parallel verification, per-record original-producer trust filtering in sequential and parallel verification, parallel evidence production and reuse with multiple persistent workers, rejection of cross-mode equivalence, homogeneous/heterogeneous worker handling, worker mutable-environment drift, supervisor/worker dataset mismatch rejection, dependency mutation during worker startup, input mutation during parallel execution, worker cleanup failure publication prevention, explicit disabled-evidence and manifest-publication reporting, requested versus started worker reporting, failed-run publication prevention, mixed reused/executed event and assertion reporting, duplicate-result preservation, resource ineligibility, no local cache volume and no Git writes during verification. A disposable Alpine Docker container also reused evidence from a separate checkout without a shared cache volume.
 
 ## Parallel cost measurement
 
@@ -188,5 +199,5 @@ The branch does not materially regress ordinary parallel execution, which is imp
 - Parallel dataset reuse requires the documented deterministic-construction contract. Fresh production compares worker-reconstructed dataset fingerprints, but reuse does not rediscover every dataset in every worker; implementing that would be general distributed planning and is intentionally out of scope for this spike.
 - Input fingerprints are read before worker startup and again before verification, but filesystem access is not transactional. A concurrent mutation after the second read, or a mutation reverted inside the window, cannot be proven absent.
 - Worker environment measurement is a correctness boundary inside one trusted runner invocation, not a cryptographic attestation. A compromised worker or bootstrap can lie about its environment, just as it can lie about test outcomes. Hidden external side effects and transient mutation/restoration inside one case remain outside the engine's proof boundary.
-- Helper functions, transitive dependencies and side effects outside the declared boundary remain the author's responsibility.
+- Helper functions, transitive dependencies, undeclared file reads and side effects outside the declared boundary remain the author's responsibility.
 - Evidence for expensive external-service tests is out of scope until their service/version/data inputs are representable.

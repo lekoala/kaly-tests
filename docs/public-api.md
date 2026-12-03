@@ -355,9 +355,18 @@ possible.
 
 `TestDefinition::reusable(string ...$classes)` declares that successful validation
 evidence may be reused while its explicit fingerprint and execution conditions
-remain equivalent. The contract is the author's: the engine does not prove
-purity and does not discover transitive dependencies. In parallel evidence runs reusable dataset construction must additionally be deterministic across supervisor and worker processes. Evidence production and
-verification are disabled by default; use `--write-evidence` and
+remain equivalent. `TestDefinition::dependsOnFiles(string ...$files)` may add
+exact project-relative file inputs such as templates, translations, fixtures
+or configuration. File dependencies never imply reuse eligibility by
+themselves; `reusable()` remains the opt-in and its strings remain class names
+only. Missing, unreadable, absolute or root-escaping file dependencies are
+ineligible rather than falsely reusable. Symlinks resolving inside the project
+are fingerprinted through their declared logical path; symlinks resolving
+outside it are ineligible. The contract is the author's: the engine does not
+prove purity and does not discover transitive dependencies or undeclared file
+reads. In parallel evidence runs reusable dataset construction must
+additionally be deterministic across supervisor and worker processes. Evidence
+production and verification are disabled by default; use `--write-evidence` and
 `--reuse-from` explicitly. See [Portable validation evidence](validation-evidence.md)
 for fingerprints, provenance, trust, failure-history interaction and reporting.
 
