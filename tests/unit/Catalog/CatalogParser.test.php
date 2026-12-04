@@ -75,8 +75,10 @@ return [
         expect($exception?->getMessage())->toContain($identifier);
         expect($exception?->getMessage())->toContain('uppercase prefix');
     })
-        ->withNamed('lowercase', ['q04'])
-        ->withNamed('missing digit', ['Q4'])
-        ->withNamed('combined identifiers', ['R03/R04'])
-        ->withNamed('invalid suffix', ['U01.2grid']),
+        ->withDataset([
+            'lowercase' => ['q04'],
+            'missing digit' => ['Q4'],
+            'combined identifiers' => ['R03/R04'],
+            'invalid suffix' => ['U01.2grid'],
+        ]),
 ];
