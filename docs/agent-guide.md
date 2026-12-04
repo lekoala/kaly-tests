@@ -99,37 +99,30 @@ Kaly Tests does not orchestrate a project's whole verification pipeline. The
 application owns its Composer scripts, CI jobs and release policy. A typical
 recipe combines full-scope static analysis with selected tests locally:
 
-```json
-{
-  "scripts": {
-    "verify": [
-      "mago analyze",
-      "kaly-tests --changed"
-    ],
-    "verify:full": [
-      "mago analyze",
-      "kaly-tests --workers=4"
-    ]
-  }
-}
-```
+Define `verify` for the local loop and `verify:full` for complete fresh
+validation; [Getting started](getting-started.md#project-verification-recipes)
+shows the Composer script shape.
 
 Adapt tool names to the project. Static analysis retains its normal project
 scope: do not restrict Mago or PHPStan to changed files merely because Kaly
 Tests selects changed scenarios. `verify` is a local feedback loop, not a
 release gate. `verify:full` (or the project's equivalent CI matrix) remains the
-integration safety net. Evidence reuse must be an explicit recipe such as
-`kaly-tests --reuse-from=origin/main`; do not make it implicit in every local
-run, and do not treat experimental evidence as production-proven merely because
+integration safety net. It must cover every required composition, not merely
+one default invocation: for example SQLite and PostgreSQL compositions need
+explicit recipes when both are required. Evidence reuse must be an explicit
+recipe such as `kaly-tests --reuse-from=origin/main`; do not make it implicit
+in every local run, and do not treat experimental evidence as production-proven merely because
 it exists.
 
 ## Simultaneous agent execution
 
 Do not add a global project lock by default. Correct resource composition allows
-independent agent sessions to validate the same checkout when the application
-resources support it. The engine provides immutable `RunContext` and
-`WorkerContext` values to factories and tests. Use them to namespace every
-mutable external resource:
+independent agent sessions to validate the same stable checkout when application
+resources are isolated. The runner does not isolate concurrent source edits:
+agents actively changing code should use independent Git worktrees or checkouts
+rather than writing different source snapshots into one working tree. The
+engine provides immutable `RunContext` and `WorkerContext` values to factories
+and tests. Use them to namespace every mutable external resource:
 
 ```php
 ->factory(
@@ -159,9 +152,11 @@ Apply these rules:
 - Give each run separate `--json`, `--junit`, `--events`, progress capture and
   evidence artifact paths. These output files are not coordination mechanisms.
 - Concurrent failure-history writers are serialized by the store lock and atomic
-  replacement; entries from independent supervisors are preserved, and the
-  incomplete marker generation prevents a stale run from clearing a newer
-  marker. This protects the history store, not application resources.
+  replacement; unrelated entries from independent supervisors are preserved, and
+  the incomplete marker generation prevents a stale run from clearing a newer
+  marker. This protects atomic updates, not conflicting outcomes for the same
+  test identity across different source snapshots. Use independent worktrees
+  when agents edit source concurrently.
 - Evidence production and publication need their own policy. Concurrent matrix
   jobs should write separate artifacts; one trusted aggregation job should
   publish notes once.
@@ -198,8 +193,10 @@ library's own development instructions):
 - Prefer real components, null objects and typed fakes at external boundaries.
 - Request the smallest resource composition and keep scenario data explicit.
 - Reuse resource definitions; do not duplicate setup and cleanup.
-- Use `kaly-tests --changed --plan` to inspect selection and `--changed` during
-  local iteration. Use exact file, line or identity targets for focused work.
+- Use `kaly-tests --changed --plan` to inspect working-tree selection and
+  `--changed` during local iteration. Use `--changed=REF` when committed branch
+  changes must also be considered. Use exact file, line or identity targets for
+  focused work.
 - Use `Runtime::invoke()` for temporary probes when a permanent regression
   test is unnecessary.
 - Distinguish temporary probes, durable regression tests, reusable validation

@@ -318,7 +318,8 @@ produces a JUnit report.
 ```
 
 The example above is the output of
-`php bin/kaly-tests --tests=examples/invitations --filter="each scenario" --plan --json=plan.json`.
+`php bin/kaly-tests --tests=examples/invitations --filter="each scenario" --plan --json=plan.json`
+from a development checkout.
 Timings and the run id vary between runs.
 
 `runId` identifies the current invocation; a plan and the execution that follows
@@ -376,8 +377,8 @@ for fingerprints, provenance, trust, failure-history interaction and reporting.
 ## Compatibility
 
 - Minimum PHP: 8.3.
-- Kaly DI: `^0.4 || ^0.6` is declared because a supported Kaly application still
-  uses 0.4. Both series are verified by the contract suite, not merely by
+- Kaly DI: `^0.6` is the supported dependency range. The supported minimum and
+  latest 0.6.x releases are verified by the contract suite, not merely by
   callable signatures. The engine uses only `Kaly\Di\Injector`.
 - Default execution is sequential (`--workers=1`). Explicit parallelism via
   `--workers=N` uses a supervisor and persistent child workers communicating

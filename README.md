@@ -1,95 +1,83 @@
 # Kaly Tests
 
+[![Packagist Version](https://img.shields.io/packagist/v/lekoala/kaly-tests)](https://packagist.org/packages/lekoala/kaly-tests)
+[![PHP Version](https://img.shields.io/packagist/php-v/lekoala/kaly-tests)](https://packagist.org/packages/lekoala/kaly-tests)
+[![CI](https://github.com/lekoala/kaly-tests/actions/workflows/ci.yml/badge.svg)](https://github.com/lekoala/kaly-tests/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/lekoala/kaly-tests)](LICENSE)
+
 **Dependency-driven testing for PHP.**
 
-Compose the smallest useful environment, isolate mutable state, select tests for
-the changes in your workspace, and explore application behavior without turning
-every verification into a permanent test.
+**Explicit composition. Durable evidence. Minimal revalidation.**
 
-Kaly Tests is experimental (`0.x`). The public surface described in
-[Public API and compatibility](docs/public-api.md) is the only compatibility
-promise, and it may still change between minor releases.
+Kaly Tests helps you validate real application behavior without booting more of
+your application than a test needs. Test files are plain PHP definitions;
+their typed parameters declare the resources they use. The runner plans those
+dependencies before execution, isolates mutable state, supports focused local
+validation, and reuses the same composition for exploration outside the runner.
 
-## Why Kaly Tests?
+The Kaly application framework is not required. Kaly Tests works with ordinary
+PHP applications and can be adopted progressively next to an existing runner.
 
-The cost of a test is not just its assertions. It is also the environment it
-boots, the state it prepares, the dependencies it hides, and the maintenance it
-introduces.
+Kaly Tests is experimental (`0.x`). The compatibility boundary is documented in
+[Public API and compatibility](docs/public-api.md).
 
-Kaly Tests treats test definitions as PHP data and resource requirements as
-part of a test's signature. Expensive preparation can be shared within a worker
-while mutable scenario state remains isolated. A convention-based selector can
-choose candidate files before loading test definitions.
+## Principles
 
-- **Compose:** use real components; replace external boundaries when necessary.
-- **Isolate:** declare resources explicitly; share preparation, not mutable
-  test state.
-- **Select:** use workspace changes and project conventions to limit local
-  feedback loops.
-- **Explore:** use the same resource composition for temporary verification
-  outside the runner.
+- **Compose** real components and replace only external boundaries that are
+  irrelevant, unsafe or unavailable.
+- **Isolate** mutable scenario state while sharing preparation that is safe to
+  reuse.
+- **Select** a focused validation for local feedback, then keep a full fresh
+  run as the integration and release safety net.
+- **Explore** real behavior with the same resource composition without turning
+  every probe into a permanent test.
 
-### Alongside your existing runner
+## Install and run a first test
 
-Kaly Tests is not an all-or-nothing replacement for PHPUnit, Pest or Crucible.
-Keep the runner your CI already trusts, and add a resource composition next to
-it to compose isolated application environments, investigate real behavior and
-run focused checks. When an exploration reveals a regression worth protecting,
-keep the resulting test in whichever runner best fits your project.
+```sh
+composer require --dev lekoala/kaly-tests
+```
 
-The reusable resource composition is the foundation; the runner and
-`Runtime::invoke()` are two ways to use it.
-
-| Project | Natural adoption |
-| --- | --- |
-| New project | Kaly Tests as the main runner |
-| Existing project | Progressive adoption next to the historical runner |
-| Agent-driven application | Composition and Runtime to explore real services |
-
-## What it looks like
-
-The runnable example is a small invitation domain. The classes live in
-`examples/src`, the tests and composition in `examples/invitations`. They use
-the `Kaly\Tests\Examples` namespace because they ship with this repository; an
-application uses its own namespace and the same shape.
-
-### 1. Test a real service
-
-A test file returns definitions. This one exercises a real domain rule and needs
-no environment:
+Create `tests/Example.test.php`:
 
 ```php
 <?php
 
 declare(strict_types=1);
 
-use Kaly\Tests\Examples\Invitation;
-
 use function Kaly\Tests\expect;
 use function Kaly\Tests\test;
 
 return [
-    test('an invitation expires at its deadline', function (): void {
-        $invitation = new Invitation(
-            'inv-1',
-            'ada@example.com',
-            new DateTimeImmutable('2026-01-01T00:00:00+00:00'),
-        );
-
-        expect($invitation->isExpiredAt(new DateTimeImmutable('2026-01-01T00:00:00+00:00')))->toBeTrue();
+    test('VAT is included in the total', function (): void {
+        expect(100 + 21)->toBe(121);
     }),
 ];
 ```
 
-`examples/invitations/expiry.test.php` contains the full version.
+Run it from the project root:
 
-### 2. Compose the environment
+```sh
+vendor/bin/kaly-tests
+```
 
-An invitation service needs a clock and a repository. The test asks for the
-service and does not build it:
+```text
+PASSED  tests/Example.test.php::VAT is included in the total
+
+Tests: 1, passed: 1, failed: 0, errors: 0, skipped: 0, risky: 0, assertions: 1, time: 1.7 ms
+Phases: selection 0.0 ms, discovery 0.5 ms, planning 0.5 ms, execution 1.9 ms (acquisition 0.0 ms, test 0.8 ms, cleanup 0.0 ms)
+```
+
+## Compose typed resources
+
+A test does not build its environment inside the test body. It declares the
+typed resources it needs:
 
 ```php
-use Kaly\Tests\Examples\InvitationService;
+use App\Invitations\InvitationService;
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
 
 return [
     test('an expired invitation cannot be accepted', function (InvitationService $invitations): void {
@@ -103,13 +91,13 @@ return [
 ];
 ```
 
-The composition in `examples/invitations/resources.php` provides it:
+The application owns the composition in `tests/resources.php`:
 
 ```php
-use Kaly\Tests\Examples\Clock;
-use Kaly\Tests\Examples\FixedClock;
-use Kaly\Tests\Examples\InvitationRepository;
-use Kaly\Tests\Examples\InvitationService;
+use App\Invitations\Clock;
+use App\Invitations\FixedClock;
+use App\Invitations\InvitationRepository;
+use App\Invitations\InvitationService;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Resource\Scope;
 
@@ -132,144 +120,103 @@ return ResourceDefinitions::create()
     );
 ```
 
-The test expresses the behaviour; the composition provides the environment.
+`Scope::Worker` is for immutable or safely reusable preparation within one
+worker. `Scope::Test` is the default and gives each case fresh mutable state.
+The complete runnable version of this example is in
+[`examples/invitations`](examples/invitations); it requires a development
+checkout because example support classes use `autoload-dev`.
 
-### 3. Isolate mutable state
-
-`Clock` is Worker scope: it is immutable and shared by the cases of a worker.
-`InvitationRepository` and `InvitationService` are Test scope: every case gets a
-fresh repository. The isolation is visible in a test:
-
-```php
-test('each scenario starts with an empty invitation store', function (InvitationService $invitations): void {
-    expect($invitations->all())->toBe([]);
-}),
-```
-
-A `setUp`/`tearDown` pair usually hides this. Here the scope is declared next to
-the factory, and the test body stays about invitations.
-
-### 4. Select the tests for a change
-
-`examples/invitations/selection.php` maps the example sources to its tests:
-
-```php
-use Kaly\Tests\Selection\SelectionConfig;
-
-return SelectionConfig::create()
-    ->tests('examples/invitations')
-    ->map('examples/src', 'examples/invitations');
-```
+## Validate and observe
 
 ```sh
-php bin/kaly-tests --tests=examples/invitations --changed --plan
-php bin/kaly-tests --tests=examples/invitations --changed
+vendor/bin/kaly-tests                         # full validation
+vendor/bin/kaly-tests --workers=4             # persistent parallel workers
+vendor/bin/kaly-tests --changed --plan        # inspect working-tree selection
+vendor/bin/kaly-tests --changed               # validate working-tree changes
+vendor/bin/kaly-tests --changed=origin/main   # include committed branch changes
+vendor/bin/kaly-tests tests/Service.test.php:42
+vendor/bin/kaly-tests --id='tests/Service.test.php::rejects expiry'
+vendor/bin/kaly-tests --events=events.ndjson --progress
 ```
 
-In an application, map source directories or exact files to test directories and
-declare module dependencies. `--changed` is a conservative local aid; run the
-full suite before integration.
+`--changed` is conservative local feedback, not a release proof. Parallel
+execution keeps Test resources per case and Worker resources per worker
+process. Structured events are incremental NDJSON for tooling; `--progress` is
+human-readable stderr output.
 
-### 5. Explore outside the runner
+## Explore without a permanent test
 
-The same composition is available through `Runtime`:
+`Runtime` uses the same resource composition for a temporary probe:
 
 ```php
+use App\Invitations\InvitationService;
+use Kaly\Tests\Runtime;
+
+$resources = require __DIR__ . '/tests/resources.php';
 $runtime = new Runtime($resources);
 
-$expired = $runtime->invoke(static function (InvitationService $invitations): array {
-    $invitations->create(
-        'ada@example.com',
-        expiresAt: new DateTimeImmutable('2026-01-01T00:00:00+00:00'),
-    );
-
+$result = $runtime->invoke(static function (InvitationService $invitations): array {
     return $invitations->findExpired();
 });
 ```
 
-Run `php examples/exploration/invitations.php`. This is a temporary probe with no
-test file and no report; it uses the same clock and repository lifecycle.
+Use this to reproduce or inspect behavior. When a probe reveals a defect worth
+protecting, add the smallest durable regression test in the runner that owns
+your permanent suite.
 
-### 6. From exploration to regression
+## Portable validation evidence (experimental)
 
-A probe is evidence about one input and environment, not proof about all
-behavior. When it reveals a real defect, fix it and protect the invariant in
-the runner your project already trusts; the regression may stay in PHPUnit,
-Pest or Crucible. Reuse the composition, not the probe:
+A test author may explicitly mark deterministic validations as reusable and
+declare non-PHP inputs:
 
-```text
-Explore with Runtime -> Discover a defect -> Fix the application -> Protect it in the permanent runner
+```php
+test('renders the invitation', function (): void {
+    // ...
+})
+    ->reusable(App\Invitations\InvitationRenderer::class)
+    ->dependsOnFiles('templates/invitation.php');
 ```
 
-### 7. Use more workers
+Evidence production and reuse are explicit:
 
 ```sh
-php bin/kaly-tests --tests=examples/invitations --workers=4
+vendor/bin/kaly-tests --write-evidence=evidence.json --evidence-producer=ci
+vendor/bin/kaly-tests --reuse-from=origin/main --trust-producer=ci
 ```
 
-Definitions are scheduled dynamically in plan order. Test resources are rebuilt
-per case, Worker resources stay per process, and the report keeps the same case
-ids and statuses as a sequential run. The default remains `--workers=1`.
+The runner does not prove purity or discover hidden dependencies. The author
+remains responsible for the declared boundary, and portable evidence is not a
+replacement for fresh full validation before integration or release.
 
-### Local workflow
+## Progressive adoption
 
-```sh
-composer install
-php bin/kaly-tests --tests=examples/invitations
-php bin/kaly-tests --tests=examples/invitations --workers=4
-php bin/kaly-tests --tests=examples/invitations --changed --plan
-php bin/kaly-tests --tests=examples/invitations --changed
-```
-
-These commands run from this development checkout. In an installed application,
-use `vendor/bin/kaly-tests` and replace `examples/invitations` with `tests`. Run
-the full suite before integration; a green changed-only run is not proof that
-unselected code is unaffected.
+Kaly Tests can run next to PHPUnit, Pest or another existing runner. Start by
+reusing application factories in a resource composition, use `Runtime` for
+investigations, and add focused Kaly definitions where dependency isolation is
+most valuable. There is no requirement to migrate an existing suite all at
+once.
 
 ## Documentation
 
-- [Getting started](docs/getting-started.md)
-- [Writing tests](docs/writing-tests.md)
-- [Resources and isolation](docs/resources.md)
-- [Workspace selection](docs/selection.md)
-- [Portable validation evidence (experimental)](docs/validation-evidence.md)
-- [Exploration with Runtime](docs/exploration.md)
-- [Public API and compatibility](docs/public-api.md)
-- [Guide for application agents](docs/agent-guide.md)
-- [Design and boundaries](docs/design.md)
-
-## Scope
-
-Kaly Tests is not a PHPUnit compatibility layer, a mocking framework, a
-coverage engine, a database framework or a static analyzer. The `0.x` line is
-experimental. Parallel execution, structured events, targeting and portable
-validation evidence are implemented; portable evidence remains experimental and
-is not production-proven or a release-safety replacement for fresh full
-validation. Coverage, native mocking, PHPUnit compatibility, distributed
-workers and a plugin system remain explicit non-goals.
+- [Getting started](docs/getting-started.md) — installation and first project setup
+- [Writing tests](docs/writing-tests.md) — definitions, datasets, assertions and failures
+- [Resources and isolation](docs/resources.md) — composition, scopes and cleanup
+- [Workspace selection](docs/selection.md) — changed-file selection, planning and targeting
+- [Exploration](docs/exploration.md) — temporary verification with `Runtime`
+- [Validation evidence](docs/validation-evidence.md) — experimental reusable validation records
+- [PSR-7 assertions](docs/http-assertions.md) — optional response expectations
+- [Public API](docs/public-api.md) — exact compatibility surface
+- [Agent guide](docs/agent-guide.md) — validation policy for coding agents
+- [Design](docs/design.md) — architecture and explicit boundaries
 
 ## Requirements
 
-PHP 8.3 or later, Composer, and Git for workspace selection. Kaly DI is used for
-the invocation contract. External services are needed only by resources that
-request them.
-
-The package is published as GitHub tags; Packagist is not configured yet. Install
-a tagged release through a Composer VCS repository, or use a checkout through a
-path repository. See [Getting started](docs/getting-started.md).
-
-## Examples
-
-The [`examples/`](examples/README.md) directory contains runnable examples for a
-development checkout: the invitation domain used above, the basic and resource
-examples, the exploration script, and the PostgreSQL composition. Its support
-classes are loaded through `autoload-dev`, so they are not executable from an
-installed dependency.
+PHP 8.3 or later, Composer, Kaly DI 0.6.x (installed automatically), and Git
+when using changed-file selection. External services are required only by the
+resources your project declares.
 
 ## Contributing
 
-Development notes are kept in `CONTRIBUTING.md` and `AGENTS.md` in the
-development repository. The historical spike lives in a separate repository;
-this repository contains the product, not its entire research history.
-[CONTRIBUTING.md](CONTRIBUTING.md) records the exact source commit;
-[docs/design.md](docs/design.md) explains the architecture and current boundaries.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, maintainer
+verification records and the release process. Bug reports and focused pull
+requests are welcome; new public API surface requires a demonstrated use case.

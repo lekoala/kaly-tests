@@ -71,26 +71,18 @@ demonstrated friction in applications.
 
 Parallel execution, structured events and portable validation evidence are
 implemented features, but portable evidence remains experimental rather than
-production-proven. The earlier local success-cache spike is historical research
-and was abandoned in favor of explicit durable evidence; it is not a hidden
-feature or compatibility promise.
-
-## Provenance
-
-The engine was imported from the validated historical spike. The exact source
-commit, imported paths and import evidence are kept in the development
-repository's `CONTRIBUTING.md` for maintainers.
+production-proven.
 
 ## Evidence and limits
 
-Local verification covered PHP 8.3 through 8.6, both declared Kaly DI series,
-the contract suite with assertions enabled and disabled, a disposable
-PostgreSQL 19 database, the examples, and an archive installed in a clean
-Composer consumer. Exact counts and dates belong to the release record, not to
-this design document.
+The implementation is exercised across the supported PHP versions, the
+supported Kaly DI dependency line, the contract suite with assertions enabled
+and disabled, PostgreSQL integration, examples and clean consuming projects.
+Exact counts and dates belong to maintainer release records, not to this design
+document.
 
-The historical experiments support the resource model and selection-before-discovery.
-They do not establish a universal speed advantage, sound impact analysis,
-long-term maintenance savings, Doctrine-specific support or concurrency
-support. The CI workflow declares PHP 8.3, 8.4, 8.5 and 8.6 with Kaly DI 0.4 and
-0.6; local runs do not substitute for that matrix.
+The architecture does not by itself establish a universal speed advantage,
+sound impact analysis, long-term maintenance savings, framework-specific
+support or safe concurrency for shared external services. The CI workflow
+declares PHP 8.3, 8.4, 8.5 and 8.6; local runs do not substitute for that
+matrix.

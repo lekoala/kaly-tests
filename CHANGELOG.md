@@ -37,11 +37,14 @@
 
 ### Changed
 
+- Raised the minimum supported Kaly DI release to 0.6.0 and removed the
+  historical 0.4 compatibility axis; no compatibility layer is added.
 - Agent and project documentation now distinguishes implemented features,
   experimental validation evidence, explicit non-goals and historical research;
   documents economical regression workflow, application-owned verification
   recipes and simultaneous agent execution with run/worker-scoped resources;
-  updates installation guidance for tagged VCS releases.
+  updates installation guidance for the published Packagist package and
+  presents the README as a concise product introduction.
 
 ## 0.6.0 - 2026-12-02
 

@@ -4,6 +4,15 @@ A regression test protects a behavior that matters. Prefer testing an
 observable result through a real component rather than asserting private
 implementation details or arbitrary call sequences.
 
+## Terminology
+
+A **definition** is the declarative `TestDefinition` returned by a test file. A
+**case** is one executable invocation of that definition, including one dataset
+row when datasets are used. A **resource** is an explicitly declared dependency
+with a Test or Worker lifetime. A **worker** is the sequential runner process,
+one persistent parallel worker process, or one `Runtime` invocation. These
+terms are used consistently in reports and documentation.
+
 ## Definitions, not registration side effects
 
 A test file returns one `TestDefinition` or a list of them:
@@ -45,9 +54,9 @@ the identity used by failure history and selection.
 
 The declaration file and line are retained as navigation metadata, together with
 the callback closure's file and line range when reflection can determine them.
-They are exposed in plan and run JSON as `declarationLocation` and
-`callbackLocation`. This metadata supports file and line selection (`kaly-tests
-tests/Booking/Service.test.php:42`) but is never part of the test identity:
+They are exposed in plan JSON as `declarationLocation` and in run JSON as
+`definitionLocation`, together with `callbackLocation`. This metadata supports
+file and line selection (`kaly-tests tests/Booking/Service.test.php:42`) but is never part of the test identity:
 moving a test within its file does not rename the test. An external callback can
 therefore have a callback location in another file while keeping the identity of
 the declaring test file.
@@ -107,7 +116,10 @@ failure history.
 
 ## Assertions
 
-`expect($actual)` returns a typed `Expectation`. For PSR-7 HTTP responses, see the optional [`expectResponse()` surface](http-assertions.md), including the strict `toHaveJson()` and the partial `toHaveJsonSubset()`. The available methods are:
+`expect($actual)` returns a typed `Expectation`. For PSR-7 HTTP responses,
+see the optional [`expectResponse()` surface](http-assertions.md), including
+the strict `toHaveJson()` and the partial `toHaveJsonSubset()`. The available
+methods are:
 
 | Method | Meaning |
 | --- | --- |
@@ -126,9 +138,9 @@ failure history.
 | `toBeFile()`, `toBeDirectory()` | Existing filesystem entry |
 | `toThrow($class, messageContains: $text)` | Invoke a callable and expect an exception |
 
-Every check has a negation: `notToBe`, `notToEqual`, `notToBeNull`,
-`notToContain`, `notToHaveKey`, `notToBeEmpty`. A negation shares the positive
-type check, so `notToContain()` on an integer is an assertion error, never a
+Available negations are `notToBe`, `notToEqual`, `notToBeNull`,
+`notToContain`, `notToHaveKey` and `notToBeEmpty`. A negation shares the
+positive type check, so `notToContain()` on an integer is an assertion error, never a
 passing check.
 
 `expect($value, 'the imported worksheet')` adds a context to every failure of

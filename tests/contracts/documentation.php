@@ -48,6 +48,9 @@ $gettingStarted = documentationFile($root . '/docs/getting-started.md');
 $publicApi = documentationFile($root . '/docs/public-api.md');
 $validationEvidence = documentationFile($root . '/docs/validation-evidence.md');
 $selection = documentationFile($root . '/docs/selection.md');
+$releaseProcess = documentationFile($root . '/docs/release-process.md');
+$composerJson = documentationFile($root . '/composer.json');
+$ciWorkflow = documentationFile($root . '/.github/workflows/ci.yml');
 
 function documentationText(string $contents): string
 {
@@ -55,39 +58,81 @@ function documentationText(string $contents): string
 }
 
 $agentGuideText = documentationText($agentGuide);
-$gettingStartedText = documentationText($gettingStarted);
 $designText = documentationText($design);
 $selectionText = documentationText($selection);
 $readmeText = documentationText($readme);
+$releaseProcessText = documentationText($releaseProcess);
 
 foreach ([
+    '## Economical validation workflow',
+    '### Validation artifacts',
     'Temporary investigation',
     'Durable regression test',
     'Reusable validation record',
     'Full fresh validation',
+    '## Project-level verification recipes',
     'verify:full',
-    'Static analysis retains its normal project scope',
-    'Do not add a global project lock by default',
-    'Use unique temporary directories',
-    'database schema',
-    'mutable scenario state',
-    'separate `--json`, `--junit`, `--events`',
-    'Concurrent failure-history writers are serialized',
-    'Do not treat test count or assertion count as a quality target',
+    'Mago or PHPStan',
+    '## Simultaneous agent execution',
+    'RunContext',
+    'WorkerContext',
+    'worktrees',
+    'external service',
+    '--changed=REF',
+    'failure-history',
 ] as $required) {
     documentationCheck(str_contains($agentGuideText, $required), 'Agent guide documents: ' . $required);
 }
 
-documentationCheck(str_contains($gettingStarted, '"verify"'), 'Getting started documents an application-owned verify recipe.');
+foreach ([
+    '## Principles',
+    '## Install and run a first test',
+    '## Compose typed resources',
+    '## Validate and observe',
+    '## Explore without a permanent test',
+    '## Portable validation evidence (experimental)',
+    '## Progressive adoption',
+    '## Documentation',
+    '## Requirements',
+    '## Contributing',
+] as $required) {
+    documentationCheck(str_contains($readme, $required), 'README keeps section: ' . $required);
+}
+
+documentationCheck(str_contains($readme, 'composer require --dev lekoala/kaly-tests'), 'README uses the published Packagist installation command.');
+documentationCheck(str_contains($readme, 'img.shields.io/packagist/v/lekoala/kaly-tests'), 'README exposes a dynamic Packagist version badge.');
+documentationCheck(str_contains($readme, 'actions/workflows/ci.yml/badge.svg'), 'README exposes a CI status badge.');
+documentationCheck(str_contains($readme, 'img.shields.io/packagist/php-v/lekoala/kaly-tests'), 'README exposes a dynamic PHP requirement badge.');
+documentationCheck(str_contains($gettingStarted, 'composer require --dev lekoala/kaly-tests'), 'Getting started uses the published Packagist installation command.');
+
+documentationCheck(str_contains($gettingStarted, '## Project verification recipes'), 'Getting started has a project verification section.');
 documentationCheck(str_contains($gettingStarted, '"verify:full"'), 'Getting started documents a full verification recipe.');
-documentationCheck(str_contains($gettingStartedText, 'full fresh validation recipe remains the integration and release safety net'), 'Getting started keeps fresh full validation as the safety net.');
 documentationCheck(str_contains($publicApi, 'dependsOnFiles(string ...$files): self'), 'Public API lists the file dependency signature.');
 documentationCheck(str_contains($validationEvidence, '# Portable validation evidence (experimental)'), 'Validation evidence is explicitly experimental.');
 documentationCheck(str_contains($validationEvidence, '## Current limitations'), 'Validation evidence keeps a current limitations section.');
-documentationCheck(str_contains($designText, 'implemented features, but portable evidence remains experimental'), 'Design distinguishes implemented features from experimental evidence.');
-documentationCheck(str_contains($design, 'historical research'), 'Design distinguishes historical research.');
-documentationCheck(str_contains($selectionText, 'full suite before integration'), 'Selection documentation keeps the full-run safety net.');
-documentationCheck(str_contains($readmeText, 'portable evidence remains experimental'), 'README does not overstate validation evidence maturity.');
+documentationCheck(str_contains($designText, 'experimental'), 'Design marks portable evidence maturity.');
+documentationCheck(str_contains($design, '## Non-goals'), 'Design keeps an explicit non-goals section.');
+documentationCheck(str_contains($selection, '--changed=REF'), 'Selection documentation distinguishes referenced changed selection.');
+documentationCheck(str_contains($readmeText, 'experimental'), 'README marks validation evidence maturity.');
+
+documentationCheck(str_contains($composerJson, '"lekoala/kaly-di": "^0.6"'), 'Composer requires the supported Kaly DI 0.6 line.');
+documentationCheck(!str_contains($composerJson, '^0.4'), 'Composer no longer declares Kaly DI 0.4 compatibility.');
+documentationCheck(!str_contains($ciWorkflow, 'matrix.di'), 'CI no longer has a Kaly DI matrix axis.');
+foreach (['8.3', '8.4', '8.5', '8.6', 'windows-latest', 'composer test:postgres', 'composer analyze'] as $required) {
+    documentationCheck(str_contains($ciWorkflow, $required), 'CI preserves coverage: ' . $required);
+}
+
+foreach ([
+    '## Repeatable release checklist',
+    '### Before the release PR',
+    '### After publication',
+    '## Historical release records',
+    'composer validate --strict',
+    'composer require --dev lekoala/kaly-tests',
+    'Kaly DI 0.6.0',
+] as $required) {
+    documentationCheck(str_contains($releaseProcessText, $required), 'Release process documents: ' . $required);
+}
 
 foreach ([
     'README.md' => $readme,
@@ -102,6 +147,8 @@ foreach ([
         'The 0.2 line',
         'For 0.1: parallel execution',
         'experimental spike',
+        'Crucible',
+        'Packagist is not configured',
         'not published on Packagist yet. Until the first release',
     ] as $stale) {
         documentationCheck(!str_contains($contents, $stale), 'Stale documentation statement absent (' . $stale . ') in ' . $documentName);
