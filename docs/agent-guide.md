@@ -55,6 +55,9 @@ its own resources, mappings and integration safety.
 
 ## Suggested application AGENTS.md fragment
 
+For agents that support skills, start with the [Kaly Tests skill template](../skills/kaly-tests/README.md).
+The snippet below can also be used on its own.
+
 Copy and adapt the following policy to the consuming repository (not the
 library's own development instructions):
 

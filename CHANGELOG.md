@@ -9,6 +9,10 @@
   strictly typed scalars and null. An empty JSON object and an empty JSON array
   remain distinct. `toHaveJson()` is unchanged; no JSONPath or new assertion
   abstraction is introduced.
+- The resources guide documents a per-worker PostgreSQL database recipe:
+  strict creation, prefix-only truncation, DSN option preservation, ownership
+  and cleanup, concurrent-run and preparation-failure tests. No PostgreSQL
+  dependency is added to the package.
 
 ## 0.5.1 - 2026-12-02
 

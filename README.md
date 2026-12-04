@@ -256,6 +256,31 @@ The package is published as GitHub tags; Packagist is not configured yet. Instal
 a tagged release through a Composer VCS repository, or use a checkout through a
 path repository. See [Getting started](docs/getting-started.md).
 
+## Agent skill for applications
+
+Kaly Tests ships the [`kaly-tests` skill](skills/kaly-tests/SKILL.md) in
+`vendor/lekoala/kaly-tests/skills/kaly-tests/`. It guides agents working on tests
+and resource composition in PHP applications that use the package.
+
+To make the skill available to Codex, copy the folder from the application root
+on macOS or Linux:
+
+```sh
+mkdir -p .agents/skills
+cp -R vendor/lekoala/kaly-tests/skills/kaly-tests .agents/skills/
+```
+
+In PowerShell, run:
+
+```powershell
+New-Item -ItemType Directory -Force .agents/skills | Out-Null
+Copy-Item -Recurse vendor/lekoala/kaly-tests/skills/kaly-tests .agents/skills/
+```
+
+Invoke `$kaly-tests` in Codex or let Codex select it for relevant tasks. For
+another agent, use its configured project skills directory. Review the copied
+skill when you upgrade Kaly Tests and [adapt it to your project](skills/kaly-tests/README.md).
+
 ## Examples
 
 The [`examples/`](examples/README.md) directory contains runnable examples for a

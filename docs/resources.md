@@ -198,6 +198,97 @@ are outside it. Use a dedicated disposable database and role for destructive
 tests, and keep schema-qualified queries explicit when the behaviour under test
 requires them.
 
+### Per-worker database recipe
+
+A schema is the lighter strategy; a separate database is the stronger one when
+migrations or database-global objects must be isolated. The engine supplies the
+same two contexts; the application owns every SQL statement. Kaly Tests remains
+database-agnostic and has no PostgreSQL dependency.
+
+The rules that make the recipe safe:
+
+1. **Derive the name from both contexts.** `RunContext::$id` separates concurrent
+   runs; `WorkerContext::$id` separates workers of one run.
+2. **Truncate only the prefix.** A PostgreSQL identifier is limited to 63 bytes.
+   If the descriptive prefix is long, truncate *it*; never truncate the run or
+   worker suffix that carries isolation and ownership.
+3. **Create strictly.** `CREATE DATABASE` must fail if the name exists. Reusing a
+   database silently would mix two runs. A failure before creation means the
+   resource owns nothing and must not drop anything.
+4. **Keep the DSN options.** Rebuilding a URL from host/user/database alone drops
+   `sslmode`, `application_name`, timeouts and other options. Preserve the query
+   string and fragment.
+5. **Drop only what you created.** Track ownership after a successful create;
+   drop in release and after a partial preparation failure. Use
+   `DROP DATABASE ... WITH (FORCE)` when the application may still hold a
+   connection.
+6. **Inject the URL, do not mutate the environment.** Pass the worker URL to the
+   application container (for example a `DatabaseConfig` rebind) so one worker
+   cannot change another's composition.
+
+A condensed provider:
+
+```php
+final readonly class PostgresDatabase
+{
+    private function __construct(
+        private PDO $pdo,
+        private string $adminDsn,
+        private string $name,
+    ) {}
+
+    public static function prepare(WorkerContext $context, string $dsn): self
+    {
+        $suffix = sprintf('_r%s_w%d', $context->run->id, $context->id);
+        $name = substr(databaseNameOf($dsn), 0, 63 - strlen($suffix)) . $suffix;
+        $url = withDatabaseName($dsn, $name); // preserves ?options and #fragment
+
+        $admin = new PDO(adminDsnOf($dsn));
+        $admin->exec('CREATE DATABASE "' . $name . '"'); // fails if it exists
+
+        try {
+            $pdo = new PDO($url);
+            // run migrations and seed once
+            return new self($pdo, adminDsnOf($dsn), $name);
+        } catch (Throwable $exception) {
+            $admin->exec('DROP DATABASE IF EXISTS "' . $name . '" WITH (FORCE)');
+            throw $exception;
+        }
+    }
+
+    public function drop(): void
+    {
+        $admin = new PDO($this->adminDsn);
+        $admin->exec('DROP DATABASE IF EXISTS "' . $this->name . '" WITH (FORCE)');
+    }
+}
+```
+
+```php
+->factory(
+    PostgresDatabase::class,
+    static fn (WorkerContext $context): PostgresDatabase => PostgresDatabase::prepare(
+        $context,
+        getenv('KALY_TEST_POSTGRES_DSN') ?: throw new RuntimeException('A disposable DSN is required'),
+    ),
+    static fn (PostgresDatabase $database) => $database->drop(),
+    Scope::Worker,
+)
+```
+
+Test the recipe itself, not only the suite that uses it:
+
+- two real concurrent processes, each preparing and dropping its own database,
+  with distinct names and no residual database;
+- preparation with an existing name fails and leaves the existing database
+  untouched;
+- a failure after creation drops the partial database;
+- a long descriptive prefix still ends with the exact run/worker suffix;
+- a DSN with query options keeps them in the worker URL.
+
+The database is created, migrated and seeded once per worker, then reset between
+cases. Two workers of one run and two concurrent runs never share it.
+
 Test-scope resources decide how each case is isolated:
 
 - a transaction resource opens a transaction and rolls it back; fast, but does
