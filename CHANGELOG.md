@@ -25,6 +25,18 @@
 
 ### Fixed
 
+- A test that calls `exit()` during sequential execution can no longer mask an
+  already failing run with process exit code `0`; the supervisor shutdown guard
+  reports the incomplete execution and exits nonzero.
+- Composition-specific failure-history filenames include a path hash, so
+  `config/db/one.php` and `config/db-one.php` cannot overwrite one another.
+- `--changed=REF` disables Git `diff.relative` for repository diffs, preserving
+  monorepo subdirectory paths before project-prefix normalization.
+- Sequential validation evidence measures mutable PHP configuration around
+  executed cases, refuses evidence written across INI drift and uses a new
+  fingerprint schema so older potentially contaminated evidence is not reused.
+- A source mapping that selects tests no longer hides another matched mapping
+  whose target has no tests; the selection widens conservatively.
 - `--changed` treats renaming a source file to `*.test.php` as a source removal
   requiring a full run instead of selecting only the new test file.
 - Failure-history reintegration now honors the explicit `--tests=DIR` inventory

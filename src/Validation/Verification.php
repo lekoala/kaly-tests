@@ -201,6 +201,16 @@ final class Verification
                 continue;
             }
 
+            if (!$requireWorkerAttestation
+                && ($result->validationEnvironmentBefore !== null || $result->validationEnvironmentAfter !== null)
+                && ($result->validationEnvironmentBefore !== $result->validationEnvironmentAfter
+                    || $result->validationEnvironmentBefore !== $this->fingerprinter->mutableEnvironmentBaseline())
+            ) {
+                $this->stats->counters->unstable++;
+
+                continue;
+            }
+
             $definitionId = spl_object_id($fingerprint->definition);
 
             if (!array_key_exists($definitionId, $stableDefinitions)) {

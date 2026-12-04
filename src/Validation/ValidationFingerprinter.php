@@ -51,6 +51,7 @@ final class ValidationFingerprinter
     private readonly FileHasher $hasher;
     private readonly ComposerClassFileLocator $locator;
     private readonly EnvironmentFingerprint $environment;
+    private readonly string $mutableEnvironmentBaseline;
 
     public function __construct(
         private readonly string $root,
@@ -63,6 +64,12 @@ final class ValidationFingerprinter
         $this->hasher = new FileHasher();
         $this->locator = new ComposerClassFileLocator();
         $this->environment = new EnvironmentFingerprint($explicitEnvironmentIdentity, $validationEnvironmentHash);
+        $this->mutableEnvironmentBaseline = $this->environment->mutableValidationValue();
+    }
+
+    public function mutableEnvironmentBaseline(): string
+    {
+        return $this->mutableEnvironmentBaseline;
     }
 
     /** @return array{fingerprint: ?DefinitionFingerprint, error: ?string} */
@@ -204,7 +211,7 @@ final class ValidationFingerprinter
         }
 
         $key = hash('sha256', serialize([
-            'schema' => 'validation-evidence:1',
+            'schema' => 'validation-evidence:2',
             'input' => $definition->validationInputHash,
             'environment' => $definition->validationEnvironmentHash,
             'case' => $case->id,

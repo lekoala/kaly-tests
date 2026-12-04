@@ -52,7 +52,7 @@ Parallel production uses the same artifact format:
 vendor/bin/kaly-tests --workers=4 --write-evidence=evidence.json --evidence-producer=ci
 ```
 
-This performs real execution and writes a compact deterministic JSON artifact. Only passed, stable, eligible cases become evidence. A failed run writes no evidence artifact. Reused cases are never rewritten as fresh executions. Evidence cannot be written in `--plan` mode. A successful but empty selection writes an empty manifest, so automation never confuses a stale artifact with the current result; a failed inventory writes nothing.
+This performs real execution and writes a compact deterministic JSON artifact. Only passed, stable, eligible cases become evidence. A failed run writes no evidence artifact. Reused cases are never rewritten as fresh executions. In sequential evidence runs the mutable PHP configuration is measured immediately before and after each executed case; drift before or during evidence-enabled execution is a runtime error, makes the invocation unsuccessful and prevents evidence publication. Evidence cannot be written in `--plan` mode. A successful but empty selection writes an empty manifest, so automation never confuses a stale artifact with the current result; a failed inventory writes nothing.
 
 The manifest schema is experimental (currently version 2):
 
@@ -174,7 +174,7 @@ Evidence reuse is not fresh execution evidence and does not erase failure-histor
 
 ## Parallel evidence behavior
 
-The pre-parallel implementation fingerprinted evidence in the supervisor before dispatch. That was sufficient for sequential execution because the supervisor process was the execution process, but it could not attest parallel execution conditions: workers are separate PHP processes, the worker command cannot reproduce every arbitrary PHP `-d` option or runtime INI mutation, bootstrap code may alter process state, and tests or bootstrap code may vary behavior by worker. A supervisor-side fingerprint therefore described the supervisor, not the process that actually executed the case.
+The pre-parallel implementation fingerprinted evidence in the supervisor before dispatch. In sequential execution the supervisor process is the execution process, but mutable PHP configuration can still change between cases, so the runner now measures that component around every executed case. A single pre-run fingerprint could not attest parallel execution conditions either: workers are separate PHP processes, the worker command cannot reproduce every arbitrary PHP `-d` option or runtime INI mutation, bootstrap code may alter process state, and tests or bootstrap code may vary behavior by worker. A supervisor-side fingerprint therefore described the supervisor, not the process that actually executed the case.
 
 The implementation chooses the smallest safe architecture: workers measure their own effective validation environment after bootstrap/resource loading and report it before receiving work; the supervisor barriers evidence-enabled dispatch until startup settles; reuse and production proceed only for one homogeneous worker environment. This avoids speculative per-worker scheduling and avoids pretending that sequential and parallel execution are equivalent. Heterogeneous or unverifiable workers are a safe miss, not a failure of validation: cases execute and no evidence is written.
 
