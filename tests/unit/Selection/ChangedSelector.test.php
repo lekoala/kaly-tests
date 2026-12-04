@@ -47,12 +47,14 @@ return [
         ->withNamed('existing readme', ['path' => 'README.md'])
         ->withNamed('new documentation', ['path' => 'docs/guide.md']),
 
-    test('a test support file forces a full run', function (TemporaryGitRepository $repository): void {
-        $repository->put('tests/support.php', "<?php\n");
+    test('test support file changes force a full run', function (TemporaryGitRepository $repository, string $path): void {
+        $repository->put($path, "<?php // changed\n");
 
         $selection = selectSelfTestRepository($repository);
 
         expect($selection->fullRun)->toBeTrue();
         expect(implode(' ', $selection->fullReasons))->toContain('test support file changed');
-    }),
+    })
+        ->withNamed('modified tracked file', ['path' => 'tests/support.php'])
+        ->withNamed('added support file', ['path' => 'tests/more-support.php']),
 ];

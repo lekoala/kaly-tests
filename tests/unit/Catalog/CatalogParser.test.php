@@ -63,12 +63,17 @@ return [
 
     test('rejects malformed scenario identifiers', function (string $identifier): void {
         $parser = new CatalogParser();
+        $exception = null;
 
-        expect(static fn () => $parser->parse(
-            selfTestCatalogWithScenario($identifier),
-            'catalog.md',
-            'fixture-hash',
-        ))->toThrow(CatalogException::class, 'uppercase prefix');
+        try {
+            $parser->parse(selfTestCatalogWithScenario($identifier), 'catalog.md', 'fixture-hash');
+        } catch (CatalogException $caught) {
+            $exception = $caught;
+        }
+
+        expect($exception)->toBeInstanceOf(CatalogException::class);
+        expect($exception?->getMessage())->toContain($identifier);
+        expect($exception?->getMessage())->toContain('uppercase prefix');
     })
         ->withNamed('lowercase', ['q04'])
         ->withNamed('missing digit', ['Q4'])

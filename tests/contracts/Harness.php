@@ -2,12 +2,19 @@
 
 declare(strict_types=1);
 
+use function Kaly\Tests\TestSupport\create_temp_directory;
+use function Kaly\Tests\TestSupport\remove_tree;
+use function Kaly\Tests\TestSupport\run_process;
+use function Kaly\Tests\TestSupport\write_file;
+
+require_once __DIR__ . '/../Support/Primitives.php';
+
 /**
  * Small procedural support layer for independent contract harnesses.
  *
- * These helpers deliberately use PHP errors and process exits instead of the
- * Kaly assertion or execution machinery. They are shared infrastructure for
- * harness code, not a second test framework.
+ * Assertion helpers deliberately use PHP errors and process exits instead of
+ * the Kaly assertion or execution machinery. Filesystem and process primitives
+ * are runner-neutral and shared with native test resources.
  */
 
 final class ContractHarnessState
@@ -50,10 +57,10 @@ function checkContains(string $needle, string $haystack, string $message): void
 
 function makeTempDir(string $prefix): string
 {
-    $dir = rtrim(sys_get_temp_dir(), '/\\') . '/' . $prefix . '-' . bin2hex(random_bytes(6));
-
-    if (!mkdir($dir, 0o777, true) && !is_dir($dir)) {
-        fwrite(STDERR, 'FAIL: Cannot create temp dir: ' . $dir . "\n");
+    try {
+        $dir = create_temp_directory($prefix);
+    } catch (RuntimeException $exception) {
+        fwrite(STDERR, 'FAIL: ' . $exception->getMessage() . "\n");
         exit(1);
     }
 
@@ -64,54 +71,7 @@ function makeTempDir(string $prefix): string
 
 function removeTree(string $dir): bool
 {
-    if (!is_dir($dir)) {
-        return true;
-    }
-
-    // Git writes read-only object files, which unlink() cannot remove on
-    // Windows. Retry briefly after clearing attributes so a transient handle
-    // cannot turn harness cleanup into a false failure.
-    for ($attempt = 0; $attempt < 5; $attempt++) {
-        set_error_handler(static fn (): bool => true);
-
-        try {
-            $iterator = new RecursiveIteratorIterator(
-                new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
-                RecursiveIteratorIterator::CHILD_FIRST,
-            );
-
-            foreach ($iterator as $item) {
-                if (!$item instanceof SplFileInfo) {
-                    continue;
-                }
-
-                $path = $item->getPathname();
-                chmod($path, $item->isDir() && !$item->isLink() ? 0o777 : 0o666);
-
-                if ($item->isDir() && !$item->isLink()) {
-                    rmdir($path);
-                    continue;
-                }
-
-                unlink($path);
-            }
-
-            chmod($dir, 0o777);
-            rmdir($dir);
-        } finally {
-            restore_error_handler();
-        }
-
-        clearstatcache(true, $dir);
-
-        if (!is_dir($dir)) {
-            return true;
-        }
-
-        usleep(50_000);
-    }
-
-    return false;
+    return remove_tree($dir);
 }
 
 register_shutdown_function(static function (): void {
@@ -122,59 +82,26 @@ register_shutdown_function(static function (): void {
 
 function putFile(string $root, string $relative, string $contents): string
 {
-    $path = $root . '/' . ltrim($relative, '/');
-    $directory = dirname($path);
-
-    if (!is_dir($directory) && !mkdir($directory, 0o777, true) && !is_dir($directory)) {
-        fwrite(STDERR, 'FAIL: Cannot create fixture directory: ' . $directory . "\n");
+    try {
+        return write_file($root, $relative, $contents);
+    } catch (RuntimeException $exception) {
+        fwrite(STDERR, 'FAIL: ' . $exception->getMessage() . "\n");
         exit(1);
     }
-
-    file_put_contents($path, $contents);
-
-    return $path;
 }
 
 /**
- * Runs a process without pipe-buffer deadlocks: both output streams are
- * captured in files before they are read.
- *
  * @param array<int, string>|string $command
  * @return array{exit: int, stdout: string, stderr: string}
  */
 function runProcess(array|string $command, string $cwd): array
 {
-    $stdoutFile = tempnam(sys_get_temp_dir(), 'kaly-contract-out-');
-    $stderrFile = tempnam(sys_get_temp_dir(), 'kaly-contract-err-');
-
-    if ($stdoutFile === false || $stderrFile === false) {
-        fwrite(STDERR, 'FAIL: Cannot create process capture files.' . "\n");
+    try {
+        return run_process($command, $cwd);
+    } catch (RuntimeException $exception) {
+        fwrite(STDERR, 'FAIL: ' . $exception->getMessage() . "\n");
         exit(1);
     }
-
-    $pipes = [];
-    $process = proc_open(
-        $command,
-        [0 => ['pipe', 'r'], 1 => ['file', $stdoutFile, 'w'], 2 => ['file', $stderrFile, 'w']],
-        $pipes,
-        $cwd,
-    );
-
-    if (!is_resource($process)) {
-        unlink($stdoutFile);
-        unlink($stderrFile);
-        fwrite(STDERR, 'FAIL: Cannot launch process.' . "\n");
-        exit(1);
-    }
-
-    fclose($pipes[0]);
-    $exit = proc_close($process);
-    $stdout = (string) file_get_contents($stdoutFile);
-    $stderr = (string) file_get_contents($stderrFile);
-    unlink($stdoutFile);
-    unlink($stderrFile);
-
-    return ['exit' => $exit, 'stdout' => $stdout, 'stderr' => $stderr];
 }
 
 /** @return array<string, mixed> */

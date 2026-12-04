@@ -4,37 +4,19 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\SelfTest;
 
-use FilesystemIterator;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
 use RuntimeException;
-use SplFileInfo;
+use Throwable;
 use Kaly\Tests\Selection\SelectionConfig;
 
+use function Kaly\Tests\TestSupport\create_temp_directory;
+use function Kaly\Tests\TestSupport\remove_tree;
+use function Kaly\Tests\TestSupport\run_process;
+use function Kaly\Tests\TestSupport\write_file;
 use function array_merge;
-use function bin2hex;
-use function chmod;
-use function clearstatcache;
-use function dirname;
-use function fclose;
-use function file_get_contents;
-use function file_put_contents;
+use function file_exists;
 use function implode;
 use function is_dir;
-use function is_resource;
-use function ltrim;
 use function mkdir;
-use function proc_close;
-use function proc_open;
-use function random_bytes;
-use function restore_error_handler;
-use function rmdir;
-use function rtrim;
-use function set_error_handler;
-use function sys_get_temp_dir;
-use function tempnam;
-use function unlink;
-use function usleep;
 
 /**
  * Real disposable Git repository used by the native selection self-tests.
@@ -45,29 +27,61 @@ final class TemporaryGitRepository
 {
     private readonly string $root;
 
-    public function __construct()
-    {
-        $this->root = rtrim(sys_get_temp_dir(), '/\\') . '/kaly-unit-repository-' . bin2hex(random_bytes(6));
+    private readonly string $gitBinary;
 
-        if (!mkdir($this->root, 0o777, true) && !is_dir($this->root)) {
-            throw new RuntimeException('Cannot create temporary Git repository: ' . $this->root);
+    public function __construct(?string $root = null, string $gitBinary = 'git')
+    {
+        if ($root === null) {
+            $root = create_temp_directory('kaly-unit-repository');
+        } else {
+            if (is_dir($root) || file_exists($root)) {
+                throw new RuntimeException('Temporary Git repository path already exists: ' . $root);
+            }
+
+            if (!mkdir($root, 0o777, true) && !is_dir($root)) {
+                throw new RuntimeException('Cannot create temporary Git repository: ' . $root);
+            }
         }
 
-        $this->git(['init', '-b', 'main']);
-        $this->git(['config', 'user.email', 'selftest@example.test']);
-        $this->git(['config', 'user.name', 'Kaly Self Test']);
-        $this->git(['config', 'commit.gpgsign', 'false']);
+        $this->root = $root;
+        $this->gitBinary = $gitBinary;
 
-        $this->put('src/Booking/Service.php', "<?php\n");
-        $this->put('src/Billing/Invoice.php', "<?php\n");
-        $this->put('src/Shared/Util.php', "<?php\n");
-        $this->put('tests/Booking/Service.test.php', "<?php\n");
-        $this->put('tests/Billing/Invoice.test.php', "<?php\n");
-        $this->put('tests/Shared/Util.test.php', "<?php\n");
-        $this->put('README.md', "# Fixture\n");
+        try {
+            $this->git(['init', '-b', 'main']);
+            $this->git(['config', 'user.email', 'selftest@example.test']);
+            $this->git(['config', 'user.name', 'Kaly Self Test']);
+            $this->git(['config', 'commit.gpgsign', 'false']);
 
-        $this->git(['add', '-A']);
-        $this->git(['commit', '-m', 'initial fixture']);
+            $this->put('src/Booking/Service.php', "<?php\n");
+            $this->put('src/Billing/Invoice.php', "<?php\n");
+            $this->put('src/Shared/Util.php', "<?php\n");
+            $this->put('tests/Booking/Service.test.php', "<?php\n");
+            $this->put('tests/Billing/Invoice.test.php', "<?php\n");
+            $this->put('tests/Shared/Util.test.php', "<?php\n");
+            $this->put('tests/support.php', "<?php\n");
+            $this->put('README.md', "# Fixture\n");
+
+            $this->git(['add', '-A']);
+            $this->git(['commit', '-m', 'initial fixture']);
+        } catch (Throwable $exception) {
+            $cleanupDiagnostic = null;
+
+            try {
+                if (!remove_tree($this->root)) {
+                    $cleanupDiagnostic = 'partial cleanup failed';
+                }
+            } catch (Throwable $cleanupException) {
+                $cleanupDiagnostic = 'partial cleanup failed: ' . $cleanupException->getMessage();
+            }
+
+            $message = 'Cannot initialize temporary Git repository at ' . $this->root . ': ' . $exception->getMessage();
+
+            if ($cleanupDiagnostic !== null) {
+                $message .= ' (' . $cleanupDiagnostic . ')';
+            }
+
+            throw new RuntimeException($message, 0, $exception);
+        }
     }
 
     public function root(): string
@@ -77,14 +91,7 @@ final class TemporaryGitRepository
 
     public function put(string $relative, string $contents): void
     {
-        $path = $this->root . '/' . ltrim($relative, '/');
-        $directory = dirname($path);
-
-        if (!is_dir($directory) && !mkdir($directory, 0o777, true) && !is_dir($directory)) {
-            throw new RuntimeException('Cannot create fixture directory: ' . $directory);
-        }
-
-        file_put_contents($path, $contents);
+        write_file($this->root, $relative, $contents);
     }
 
     public function config(): SelectionConfig
@@ -98,94 +105,25 @@ final class TemporaryGitRepository
     /** @param list<string> $arguments */
     public function git(array $arguments): string
     {
-        $command = array_merge(['git', '-C', $this->root], $arguments);
-        $stdoutFile = tempnam(sys_get_temp_dir(), 'kaly-unit-git-out-');
-        $stderrFile = tempnam(sys_get_temp_dir(), 'kaly-unit-git-err-');
+        $command = array_merge([$this->gitBinary, '-C', $this->root], $arguments);
 
-        if ($stdoutFile === false || $stderrFile === false) {
-            throw new RuntimeException('Cannot create Git capture files.');
+        try {
+            $result = run_process($command, $this->root);
+        } catch (RuntimeException $exception) {
+            throw new RuntimeException('Cannot start git ' . implode(' ', $arguments) . ': ' . $exception->getMessage(), 0, $exception);
         }
 
-        $pipes = [];
-        $process = proc_open(
-            $command,
-            [0 => ['pipe', 'r'], 1 => ['file', $stdoutFile, 'w'], 2 => ['file', $stderrFile, 'w']],
-            $pipes,
-            $this->root,
-        );
-
-        if (!is_resource($process)) {
-            unlink($stdoutFile);
-            unlink($stderrFile);
-
-            throw new RuntimeException('Cannot start Git.');
+        if ($result['exit'] !== 0) {
+            throw new RuntimeException('git ' . implode(' ', $arguments) . ' failed: ' . $result['stderr']);
         }
 
-        fclose($pipes[0]);
-        $exit = proc_close($process);
-        $stdout = (string) file_get_contents($stdoutFile);
-        $stderr = (string) file_get_contents($stderrFile);
-        unlink($stdoutFile);
-        unlink($stderrFile);
-
-        if ($exit !== 0) {
-            throw new RuntimeException('git ' . implode(' ', $arguments) . ' failed: ' . $stderr);
-        }
-
-        return $stdout;
+        return $result['stdout'];
     }
 
     public function remove(): void
     {
-        self::removeTree($this->root);
-    }
-
-    private static function removeTree(string $directory): void
-    {
-        if (!is_dir($directory)) {
-            return;
+        if (!remove_tree($this->root)) {
+            throw new RuntimeException('Cannot remove temporary Git repository: ' . $this->root);
         }
-
-        for ($attempt = 0; $attempt < 5; $attempt++) {
-            set_error_handler(static fn (): bool => true);
-
-            try {
-                $iterator = new RecursiveIteratorIterator(
-                    new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS),
-                    RecursiveIteratorIterator::CHILD_FIRST,
-                );
-
-                foreach ($iterator as $item) {
-                    if (!$item instanceof SplFileInfo) {
-                        continue;
-                    }
-
-                    $path = $item->getPathname();
-                    chmod($path, $item->isDir() && !$item->isLink() ? 0o777 : 0o666);
-
-                    if ($item->isDir() && !$item->isLink()) {
-                        rmdir($path);
-                        continue;
-                    }
-
-                    unlink($path);
-                }
-
-                chmod($directory, 0o777);
-                rmdir($directory);
-            } finally {
-                restore_error_handler();
-            }
-
-            clearstatcache(true, $directory);
-
-            if (!is_dir($directory)) {
-                return;
-            }
-
-            usleep(50_000);
-        }
-
-        throw new RuntimeException('Cannot remove temporary Git repository: ' . $directory);
     }
 }

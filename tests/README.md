@@ -30,12 +30,13 @@ same setting to the native runner.
 
 ## Contract harness support
 
-`tests/contracts/Harness.php` contains the small shared procedural layer for
-independent harnesses: explicit checks, temporary directory ownership, fixture
-file creation, process execution and cleanup. Process output is captured in
-files rather than drained from pipes, preserving the Windows pipe-buffer
-precaution. This layer intentionally stays small and does not depend on the
-runner being tested.
+`tests/contracts/Harness.php` contains only the independent assertion helpers
+and harness ownership state. Runner-neutral temporary directory, fixture file,
+cleanup and process primitives live in `tests/Support/Primitives.php` so the
+native test resources use exactly the same small implementation. Process output
+is captured in files rather than drained from pipes, preserving the Windows
+pipe-buffer precaution. Cleanup handles symbolic links before permissions so
+external targets are never traversed or chmodded.
 
 ## Native self-tests
 
