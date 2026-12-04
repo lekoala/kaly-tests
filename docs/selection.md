@@ -1,9 +1,11 @@
 # Workspace selection
 
 The default safety net is the full suite. For local iteration, `--changed` uses
-Git and project conventions to select candidate test files before loading
-definitions or acquiring resources. The unit of selection is the test file, not
-individual closure calls.
+working-tree Git changes and project conventions to select candidate test
+files before loading definitions or acquiring resources. The unit of selection
+is the test file, not individual closure calls. For direct local work,
+positional and exact-identity targets can also run one file, one source location or one dataset case without
+regex matching.
 
 The workflow is:
 
@@ -30,10 +32,22 @@ The selection report, its reasons and warnings go to stderr; the plan or the
 test report goes to stdout. This keeps stdout clean for tooling and avoids
 producing output before the tests run.
 
-`--changed` combines the working tree status (including untracked files) with,
-when a reference is given, `git diff --name-status REF...HEAD`. The three-dot
-form compares the merge base, so commits already on the reference branch are not
-treated as new. A blank reference (`--changed=`) is a configuration error.
+`--changed` uses only working-tree status (including untracked files). With a
+reference, `--changed=REF` combines that working-tree status with
+`git diff --name-status REF...HEAD`. The three-dot form compares the merge
+base, so commits already on the reference branch are not treated as new. A
+blank reference (`--changed=`) is a configuration error.
+
+## Catalog completeness is separate
+
+Selection still happens before test-file discovery when a catalog is active.
+A selected run validates only the catalog references in the files it actually
+discovers; it does not load unrelated definitions and a green partial run does
+not prove specification completeness. Use the unrestricted
+`vendor/bin/kaly-tests --catalog-check` inspection for global missing-scenario
+conclusions. If specification edits should widen execution selection, declare
+that explicitly with `invalidateOn('tests/catalog.md')` or a project-specific
+map. See [Test catalogs](catalog.md).
 
 ## Configuration
 
@@ -97,6 +111,32 @@ dependencies still come from the selection file, so a nested path such as
 Without a selection file, the built-in `tests` root is the convention root; a
 custom root must declare itself in `selection.php`.
 
+## Explicit targets
+
+A positional argument selects one test file inside the configured inventory:
+
+```sh
+vendor/bin/kaly-tests tests/Booking/Service.test.php
+vendor/bin/kaly-tests tests/Booking/Service.test.php:42
+vendor/bin/kaly-tests --id="tests/Booking/Service.test.php::rejects expired bookings"
+```
+
+`FILE` runs every definition in that file without loading unrelated definition
+files. `FILE:LINE` resolves the single definition declared at that line, or the
+definition whose callback source range contains that line. It is an invocation
+error when no definition or several definitions match; the runner never widens
+such a miss to the whole file or suite.
+
+`--id` is exact identity matching, not `--filter`: no regular expression, no
+substring expansion and no wildcard. A test identity selects all its dataset
+cases; an exact case identity selects only that case. Unknown identities exit
+with `2`.
+
+Explicit targets are mutually exclusive with `--changed`, `--tests`, `--filter`,
+`--without`, `--requires` and each other. A targeted run is restricted: it never
+prunes failure-history entries outside the files it discovered, never clears an
+incomplete full-run marker and never counts as full inventory validation.
+
 ## Built-in rules
 
 - A changed or added `.test.php` file inside the configured test directories
@@ -110,9 +150,9 @@ custom root must declare itself in `selection.php`.
   see [Exploration](exploration.md#where-probes-live). A support file renamed
   out of the test directory is treated as a deletion and also forces a full
   run.
-- A deletion or rename under the configured module root, `templates/` or a mapped source forces a
-  full run, including a mapped Markdown asset moved to an ignored path. Both
-  paths of a rename are inspected before the documentation exclusion.
+- A deletion or rename under the configured module root, `templates/` or a
+  mapped source forces a full run, including a mapped Markdown asset moved to
+  an ignored path. Both paths of a rename are inspected before the documentation exclusion.
 - A change to a source module with no selected tests and no consumers forces a
   full run and is listed as unclassified.
 - Unclassified changes outside known conventions force a full run.
@@ -141,9 +181,9 @@ The store also keeps a global incomplete marker. A worker lifecycle error or a
 planned case without a result marks the run incomplete. The next `--changed`
 run then selects the whole inventory instead of a subset. Only a complete,
 successful, unrestricted full run clears the marker; `--tests`, `--filter`,
-`--without` and `--requires` still narrow the run and cannot clear it. `--plan`
-reads the marker but never writes it. The marker carries a generation, so a
-concurrent run cannot clear a marker written after it started.
+`--without`, `--requires` and explicit targets still narrow the run and cannot
+clear it. `--plan` reads the marker but never writes it. The marker carries a
+generation, so a concurrent run cannot clear a marker written after it started.
 
 The default store is `.kaly-tests/failed.json`; change it with
 `--failed-history=FILE`, or disable it with `--no-failed-history`. The file is

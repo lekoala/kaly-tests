@@ -55,7 +55,7 @@ comparison. There is no JSONPath and no other assertion abstraction. Failure con
 `psr/http-message` is a Composer suggestion, not a mandatory runtime dependency. Consumers that do not use `expectResponse()` can install and run kaly-tests without any PSR-7 package. To use the API, install the PSR interfaces and any implementation:
 
 ```sh
-composer require psr/http-message nyholm/psr7
+composer require --dev psr/http-message nyholm/psr7
 ```
 
 `nyholm/psr7` is only the implementation used by this repository's integration fixtures; any correct PSR-7 implementation works.

@@ -5,7 +5,15 @@ declare(strict_types=1);
 namespace Kaly\Tests\Cli;
 
 use InvalidArgumentException;
+use Kaly\Tests\Catalog\CatalogDiagnostic;
+use Kaly\Tests\Catalog\CatalogIndex;
+use Kaly\Tests\Catalog\CatalogParser;
+use Kaly\Tests\Catalog\CatalogReporter;
+use Kaly\Tests\Catalog\TestCatalog;
+use Kaly\Tests\Definition\DiscoveredTest;
 use Kaly\Tests\Definition\Discovery;
+use Kaly\Tests\Definition\DiscoveryError;
+use Kaly\Tests\Definition\TestSource;
 use Kaly\Tests\Execution\Parallel\WorkerPool;
 use Kaly\Tests\Execution\Parallel\WorkerRunner;
 use Kaly\Tests\Execution\RunResult;
@@ -14,9 +22,11 @@ use Kaly\Tests\Execution\TestResult;
 use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Planning\PlanningResult;
 use Kaly\Tests\Planning\TestPlan;
+use Kaly\Tests\Reporting\EventStream;
 use Kaly\Tests\Reporting\JsonPlanReporter;
 use Kaly\Tests\Reporting\JsonReporter;
 use Kaly\Tests\Reporting\JUnitReporter;
+use Kaly\Tests\Reporting\ProgressReporter;
 use Kaly\Tests\Reporting\PlanReporter;
 use Kaly\Tests\Reporting\TextReporter;
 use Kaly\Tests\Resource\ResourceDefinitions;
@@ -33,6 +43,7 @@ use Kaly\Tests\Validation\EvidenceManifestBuilder;
 use Kaly\Tests\Validation\GitEvidenceNotes;
 use Kaly\Tests\Validation\ValidationFingerprinter;
 use Kaly\Tests\Validation\Verification;
+use Kaly\Tests\Validation\VerificationApplication;
 use Kaly\Tests\Validation\VerificationStats;
 use Throwable;
 
@@ -47,6 +58,7 @@ use function array_sum;
 use function array_unique;
 use function array_values;
 use function bin2hex;
+use function count;
 use function dirname;
 use function explode;
 use function fwrite;
@@ -67,8 +79,10 @@ use function set_error_handler;
 use function sort;
 use function sprintf;
 use function str_contains;
+use function str_ends_with;
 use function str_replace;
 use function str_starts_with;
+use function strpos;
 use function strlen;
 use function strtolower;
 use function substr;
@@ -106,8 +120,20 @@ use const STDOUT;
  *   reuseFrom: ?string,
  *   writeEvidence: ?string,
  *   evidenceProducer: string,
+ *   evidenceProducerExplicit: bool,
  *   trustProducer: ?string,
  *   environmentFingerprint: ?string,
+ *   events: ?string,
+ *   progress: bool,
+ *   target: ?string,
+ *   targetLine: ?int,
+ *   id: ?string,
+ *   catalog: ?string,
+ *   noCatalog: bool,
+ *   catalogCheck: bool,
+ *   requireComplete: bool,
+ *   workersExplicit: bool,
+ *   workerTimeoutExplicit: bool,
  *   help: bool
  * }
  *
@@ -154,6 +180,42 @@ final class Application
 
         $this->validatePaths($options);
 
+        $catalog = null;
+        $catalogPath = null;
+        $catalogAbsolutePath = null;
+
+        if (!$options['noCatalog']) {
+            $catalogPath = $options['catalog'];
+
+            if ($catalogPath === null && is_file($this->absolute('tests/catalog.md'))) {
+                $catalogPath = 'tests/catalog.md';
+            }
+
+            if ($catalogPath !== null) {
+                $catalogAbsolutePath = $this->absolute($catalogPath);
+
+                foreach ([
+                    '--json' => $options['json'],
+                    '--junit' => $options['junit'],
+                    '--write-evidence' => $options['writeEvidence'],
+                    '--events' => $options['events'],
+                ] as $option => $outputPath) {
+                    if ($outputPath !== null && $this->samePath($this->absolute($outputPath), $catalogAbsolutePath)) {
+                        throw new InvalidArgumentException($option . ' would overwrite the active catalog. Choose another report path.');
+                    }
+                }
+
+                $catalog = (new CatalogParser())->parseFile(
+                    $catalogAbsolutePath,
+                    $this->relativeToRoot($catalogAbsolutePath),
+                );
+            }
+        }
+
+        if ($options['catalogCheck'] && $catalog === null) {
+            throw new InvalidArgumentException('--catalog-check requires an available catalog.');
+        }
+
         $options['filter'] = $this->normalizeFilter($options['filter']);
 
         if ($options['filter'] !== null) {
@@ -168,16 +230,17 @@ final class Application
             $this->loadBootstrap($bootstrapPath);
         }
 
+        $definitionContext = $this->definitionContext($options);
         $resourcesPath = $this->resolveDefinitionFile(
             $options['resources'],
-            $options['tests'],
+            $definitionContext,
             'resources.php',
         );
         $resources = $this->loadResources($resourcesPath);
 
         $selectionPath = $this->resolveDefinitionFile(
             $options['selection'],
-            $options['tests'],
+            $definitionContext,
             'selection.php',
         );
         $selectionConfig = $this->loadSelection($selectionPath);
@@ -190,8 +253,29 @@ final class Application
             $selectionPath,
         ));
 
+        // --tests restricts the inventory in every mode. A positional target or
+        // exact identity is narrower still: discovery starts at its single file.
+        $inventoryDirectories = $options['testsExplicit']
+            ? [$options['tests']]
+            : $selectionConfig->testDirectories();
+        $targetFile = null;
+
+        if ($options['target'] !== null) {
+            $targetFile = $this->resolveTargetFile($options['target'], $inventoryDirectories);
+        } elseif ($options['id'] !== null) {
+            $targetFile = $this->resolveTargetFile(
+                $this->identityFile($options['id']),
+                $inventoryDirectories,
+            );
+        }
+
+        $targeted = $targetFile !== null;
         $selection = null;
         $historyPath = $this->historyPath($options['failedHistory'], $resourcesPath);
+
+        if ($catalogAbsolutePath !== null && $this->samePath($historyPath, $catalogAbsolutePath)) {
+            throw new InvalidArgumentException('The failure-history path would overwrite the active catalog. Choose another catalog or history path.');
+        }
 
         // The history is read for selection and written by the run. A report
         // path that resolves to it would destroy the store, and a plan would
@@ -201,28 +285,36 @@ final class Application
             $options['json'],
             $options['plan'] ? null : $options['junit'],
             $options['writeEvidence'],
+            $options['events'],
             $historyPath,
         );
 
-        $history = $options['noFailedHistory']
+        $eventStream = null;
+
+        if ($options['events'] !== null) {
+            $eventStream = new EventStream($this->absolute($options['events']), $this->runId);
+            $eventStream->emit('run:start', [
+                'workers' => $options['workers'],
+                'plan' => $options['plan'],
+            ]);
+        }
+
+        $history = $options['noFailedHistory'] || $options['catalogCheck']
             ? null
             : new FailedHistory($historyPath);
         $history?->snapshot();
 
         // --plan is a read-only view: it may read the failure history for
         // selection, but it must not rewrite it.
-        if ($history !== null && !$options['plan']) {
+        if ($history !== null && !$options['plan'] && !$targeted) {
             foreach ($history->pruneMissingFiles($this->root) as $id) {
                 fwrite(STDERR, 'kaly-tests: removed missing previous failure: ' . $id . "\n");
             }
         }
 
-        // --tests restricts the inventory in every mode. Module conventions,
-        // maps and module dependencies still come from the selection file.
-        $inventoryDirectories = $options['testsExplicit']
-            ? [$options['tests']]
-            : $selectionConfig->testDirectories();
-        $discoveryPaths = $inventoryDirectories;
+        // Module conventions, maps and module dependencies still come from the
+        // selection file; only the inventory start point is narrowed here.
+        $discoveryPaths = $targetFile !== null ? [$targetFile] : $inventoryDirectories;
         $scope = $this->scope($options, $inventoryDirectories, $selectionConfig);
         $selectionMs = 0.0;
 
@@ -264,9 +356,22 @@ final class Application
             }
 
             if ($selection->isEmpty()) {
+                $emptyReason = $selection->changes === [] ? 'no_workspace_changes' : 'no_relevant_changes';
+                $eventStream?->emit('selection:complete', [
+                    'paths' => 0,
+                    'selection' => $scope['selection'],
+                    'inventoryRestricted' => $scope['inventoryRestricted'],
+                    'filtered' => $scope['filtered'],
+                ]);
+                $eventStream?->emit('plan:complete', [
+                    'definitions' => 0,
+                    'cases' => 0,
+                    'planningErrors' => 0,
+                    'workers' => $options['workers'],
+                ]);
                 $this->writeEmptyEvidence($options['writeEvidence'], $options['evidenceProducer']);
                 $this->reportEmpty(
-                    $selection->changes === [] ? 'no_workspace_changes' : 'no_relevant_changes',
+                    $emptyReason,
                     $options['json'],
                     $options['junit'],
                     $this->phases($selectionMs, 0.0, 0.0),
@@ -277,21 +382,96 @@ final class Application
                     $options['plan'],
                 );
 
-                return 0;
+                $eventStream?->emit('run:finish', [
+                    'emptyReason' => $emptyReason,
+                    'exitCode' => 0,
+                    'successful' => true,
+                    'counts' => ['passed' => 0, 'failed' => 0, 'error' => 0, 'skipped' => 0, 'risky' => 0],
+                    'assertions' => 0,
+                    'missing' => 0,
+                    'planningErrors' => 0,
+                    'runtimeErrors' => 0,
+                    'reused' => 0,
+                ]);
+
+                return $this->exitWithEventReportingStatus(0, $eventStream);
             }
 
             $discoveryPaths = $selection->files();
         }
 
+        $eventStream?->emit('selection:complete', [
+            'paths' => count($discoveryPaths),
+            'selection' => $scope['selection'],
+            'inventoryRestricted' => $scope['inventoryRestricted'],
+            'filtered' => $scope['filtered'],
+        ]);
+
         $discoveryStartedAt = hrtime(true);
-        $tests = (new Discovery())->discover($discoveryPaths, $this->root, true);
+        /** @var list<CatalogDiagnostic> $inventoryDiagnostics */
+        $inventoryDiagnostics = [];
+
+        try {
+            $tests = (new Discovery())->discover($discoveryPaths, $this->root, true);
+        } catch (DiscoveryError $error) {
+            if (!$options['catalogCheck'] || $catalog === null) {
+                throw $error;
+            }
+
+            $tests = [];
+            $inventoryDiagnostics[] = new CatalogDiagnostic(
+                'invalid-inventory',
+                'Discovery failed: ' . $error->getMessage(),
+            );
+        }
+
         $discoveryMs = (hrtime(true) - $discoveryStartedAt) / 1_000_000;
+        $catalogIndex = $catalog === null
+            ? null
+            : CatalogIndex::fromDiscovered($catalog, $tests, $this->root);
+
+        if ($catalogIndex !== null && !$options['catalogCheck'] && $catalogIndex->diagnostics !== []) {
+            $messages = [];
+
+            foreach ($catalogIndex->diagnostics as $diagnostic) {
+                $messages[] = $diagnostic->format();
+            }
+
+            throw new InvalidArgumentException("Catalog reference validation failed:
+" . implode("
+", $messages));
+        }
+
+        $targetLineDefinitionIds = null;
+
+        if ($targetFile !== null && $options['targetLine'] !== null) {
+            $targetLineDefinitionIds = [];
+
+            foreach ($this->selectTestsAtLine($tests, $targetFile, $options['targetLine']) as $test) {
+                $targetLineDefinitionIds[$test->id] = true;
+            }
+        }
+
+        if ($options['id'] !== null) {
+            $this->assertExactIdentity($tests, $options['id']);
+        }
 
         if ($tests === []) {
             // A selection that promised files but discovers nothing is a
             // configuration failure, not an empty run.
             if ($options['changed'] && $selection !== null && $selection->files !== []) {
                 throw new InvalidArgumentException('Selected test files produced no definitions.');
+            }
+
+            if ($options['catalogCheck'] && $catalog !== null && $catalogIndex !== null) {
+                return $this->finishCatalogCheck(
+                    $catalog,
+                    $catalogIndex,
+                    [],
+                    $inventoryDiagnostics,
+                    $options['json'],
+                    $options['requireComplete'],
+                );
             }
 
             $this->reportEmpty(
@@ -306,7 +486,25 @@ final class Application
                 $options['plan'],
             );
 
-            return 1;
+            $eventStream?->emit('plan:complete', [
+                'definitions' => 0,
+                'cases' => 0,
+                'planningErrors' => 0,
+                'workers' => $options['workers'],
+            ]);
+            $eventStream?->emit('run:finish', [
+                'emptyReason' => 'no_tests_found',
+                'exitCode' => 1,
+                'successful' => false,
+                'counts' => ['passed' => 0, 'failed' => 0, 'error' => 0, 'skipped' => 0, 'risky' => 0],
+                'assertions' => 0,
+                'missing' => 0,
+                'planningErrors' => 0,
+                'runtimeErrors' => 0,
+                'reused' => 0,
+            ]);
+
+            return $this->exitWithEventReportingStatus(1, $eventStream);
         }
 
         if ($history !== null && !$options['plan']) {
@@ -329,9 +527,79 @@ final class Application
         $planningMs = (hrtime(true) - $planningStartedAt) / 1_000_000;
 
         $plans = $this->filter($planning->plans, $options);
-        $effective = new PlanningResult($plans, $planning->errors);
 
-        if ($plans === [] && $planning->errors === []) {
+        if ($targetLineDefinitionIds !== null) {
+            $plans = array_values(array_filter(
+                $plans,
+                static fn (TestPlan $plan): bool => isset($targetLineDefinitionIds[$plan->id]),
+            ));
+        }
+
+        if ($options['id'] !== null) {
+            $plans = $this->filterExactIdentity($plans, $options['id'], $planning->errors);
+        }
+
+        $effectiveErrors = $planning->errors;
+
+        if ($targetLineDefinitionIds !== null) {
+            $effectiveErrors = array_values(array_filter(
+                $effectiveErrors,
+                static fn (array $error): bool => isset($targetLineDefinitionIds[$error['id']]),
+            ));
+        }
+
+        if ($options['id'] !== null) {
+            $id = $options['id'];
+            $effectiveErrors = array_values(array_filter(
+                $effectiveErrors,
+                static fn (array $error): bool => $error['id'] === $id || str_starts_with($id, $error['id'] . '::'),
+            ));
+        }
+
+        $effective = new PlanningResult($plans, $effectiveErrors);
+
+        if ($options['catalogCheck'] && $catalog !== null && $catalogIndex !== null) {
+            return $this->finishCatalogCheck(
+                $catalog,
+                $catalogIndex,
+                $effectiveErrors,
+                $inventoryDiagnostics,
+                $options['json'],
+                $options['requireComplete'],
+            );
+        }
+
+        $plannedCaseCount = 0;
+
+        foreach ($plans as $plan) {
+            $plannedCaseCount += count($plan->cases);
+        }
+
+        $catalogDefinitionMetadata = null;
+        $catalogCaseMetadata = null;
+
+        if ($catalogIndex !== null) {
+            $catalogDefinitionMetadata = [];
+            $catalogCaseMetadata = [];
+
+            foreach ($plans as $plan) {
+                $definitionMetadata = $catalogIndex->metadataForDefinition($plan->id);
+                $catalogDefinitionMetadata[$plan->id] = $definitionMetadata;
+
+                foreach ($plan->cases as $case) {
+                    $catalogCaseMetadata[$case->id] = $definitionMetadata;
+                }
+            }
+        }
+
+        $eventStream?->emit('plan:complete', [
+            'definitions' => count($plans),
+            'cases' => $plannedCaseCount,
+            'planningErrors' => count($effectiveErrors),
+            'workers' => $options['workers'],
+        ]);
+
+        if ($plans === [] && $effectiveErrors === []) {
             $emptyReason = $planning->plans === [] ? 'no_tests_found' : 'excluded_by_filters';
 
             if ($emptyReason !== 'no_tests_found') {
@@ -350,11 +618,24 @@ final class Application
                 $options['plan'],
             );
 
-            return $emptyReason === 'no_tests_found' ? 1 : 0;
+            $emptyExitCode = $emptyReason === 'no_tests_found' ? 1 : 0;
+            $eventStream?->emit('run:finish', [
+                'emptyReason' => $emptyReason,
+                'exitCode' => $emptyExitCode,
+                'successful' => $emptyExitCode === 0,
+                'counts' => ['passed' => 0, 'failed' => 0, 'error' => 0, 'skipped' => 0, 'risky' => 0],
+                'assertions' => 0,
+                'missing' => 0,
+                'planningErrors' => 0,
+                'runtimeErrors' => 0,
+                'reused' => 0,
+            ]);
+
+            return $this->exitWithEventReportingStatus($emptyExitCode, $eventStream);
         }
 
         if ($options['plan']) {
-            fwrite(STDOUT, (new PlanReporter())->report($effective));
+            fwrite(STDOUT, (new PlanReporter())->report($effective, $catalogDefinitionMetadata));
 
             if ($options['json'] !== null) {
                 $this->writeJson(
@@ -366,12 +647,29 @@ final class Application
                         $scope,
                         $runContext,
                         $resources,
+                        null,
+                        $this->root,
+                        $catalogDefinitionMetadata,
                     ),
                     'JSON plan',
                 );
             }
 
-            return $planning->errors === [] ? 0 : 1;
+            $planExitCode = $effectiveErrors === [] ? 0 : 1;
+            $eventStream?->emit('run:finish', [
+                'exitCode' => $planExitCode,
+                'successful' => $planExitCode === 0,
+                'planningErrors' => count($effectiveErrors),
+                'runtimeErrors' => 0,
+                'counts' => ['passed' => 0, 'failed' => 0, 'error' => 0, 'skipped' => 0, 'risky' => 0],
+                'assertions' => 0,
+                'missing' => 0,
+                'reused' => 0,
+                'emptyReason' => null,
+                'cases' => $plannedCaseCount,
+            ]);
+
+            return $this->exitWithEventReportingStatus($planExitCode, $eventStream);
         }
 
         $expectedIds = [];
@@ -388,10 +686,11 @@ final class Application
         $verificationApplication = null;
         $evidenceBuilder = null;
         $evidenceCommit = null;
+        /** @var array<string, array<string, array{assertions: int, provenance: array{commit: string, producer: string}}>> $evidenceCases */
+        $evidenceCases = [];
 
         if ($options['reuseFrom'] !== null || $options['writeEvidence'] !== null) {
             $notes = new GitEvidenceNotes();
-            $evidenceCases = [];
 
             if ($options['writeEvidence'] !== null) {
                 $evidenceCommit = $notes->resolveCommit($this->root, 'HEAD');
@@ -449,8 +748,195 @@ final class Application
                 $evidenceCases,
                 $evidenceBuilder,
             );
-            $verificationApplication = $verification->apply($plans, $history?->testIds() ?? []);
-            $executionPlans = $verificationApplication->plans;
+
+            if ($options['workers'] === 1) {
+                $verificationApplication = $verification->apply($plans, $history?->testIds() ?? []);
+                $executionPlans = $verificationApplication->plans;
+            } else {
+                $verification = null;
+            }
+        }
+
+        $progress = $options['progress']
+            ? new ProgressReporter(count($expectedIds), $options['workers'])
+            : null;
+        $recordCaseStart = $eventStream === null ? null : function (string $id, int $workerId) use ($eventStream): void {
+            $eventStream->emit('case:start', [
+                'id' => $id,
+                'workerId' => $workerId,
+            ]);
+        };
+        $recordCaseResult = $eventStream === null && $progress === null ? null : function (TestResult $case) use ($eventStream, $progress): void {
+            $eventStream?->emit('case:result', [
+                'id' => $case->id,
+                'status' => $case->status->value,
+                'workerId' => $case->workerId,
+                'assertions' => $case->assertions,
+                'durationMs' => $case->durationMs,
+                'evidenceStatus' => $case->evidenceReused ? 'validation-reuse' : 'executed',
+                'message' => $case->message,
+                'location' => $case->location,
+                'definitionLocation' => JsonReporter::normalizeLocation($case->definitionLocation, $this->root),
+                'callbackLocation' => JsonReporter::normalizeLocation($case->callbackLocation, $this->root),
+            ]);
+            $progress?->caseResult($case);
+        };
+        $recordWorkerError = $eventStream === null ? null : function (string $id, string $message, ?int $workerId) use ($eventStream): void {
+            $eventStream->emit('worker:error', [
+                'id' => $id,
+                'message' => $message,
+                'workerId' => $workerId,
+            ]);
+        };
+
+        $parallelPlanPreparer = null;
+        $parallelEvidenceUnsafe = false;
+
+        if (($options['reuseFrom'] !== null || $options['writeEvidence'] !== null) && $options['workers'] > 1) {
+            $baselineFingerprinter = new ValidationFingerprinter(
+                $this->root,
+                $bootstrapPath,
+                $resourcesPath,
+                'parallel',
+                $options['environmentFingerprint'],
+            );
+            /** @var array<int, array{inputHash: string, fingerprint: \Kaly\Tests\Validation\DefinitionFingerprint}> $parallelInputBaseline */
+            $parallelInputBaseline = [];
+
+            foreach ($plans as $baselinePlan) {
+                if ($baselinePlan->skipReason !== null || $baselinePlan->definition->reusableClasses() === null) {
+                    continue;
+                }
+
+                $baselineDefinition = $baselineFingerprinter->forDefinition($baselinePlan);
+
+                if ($baselineDefinition['fingerprint'] !== null && $baselineDefinition['fingerprint']->validationInputHash !== null) {
+                    $parallelInputBaseline[spl_object_id($baselinePlan->definition)] = [
+                        'inputHash' => $baselineDefinition['fingerprint']->validationInputHash,
+                        'fingerprint' => $baselineDefinition['fingerprint'],
+                    ];
+                }
+            }
+
+            /** @param list<TestPlan> $parallelPlans
+             * @param array<int, string> $workerEnvironments
+             * @return list<TestPlan>
+             */
+            $parallelPlanPreparer = function (array $parallelPlans, array $workerEnvironments) use (
+                $options,
+                $bootstrapPath,
+                $resourcesPath,
+                $evidenceCases,
+                $evidenceBuilder,
+                $verificationStats,
+                $history,
+                $recordCaseResult,
+                $baselineFingerprinter,
+                $parallelInputBaseline,
+                &$verification,
+                &$verificationApplication,
+                &$parallelEvidenceUnsafe,
+            ): array {
+                if ($verificationStats === null) {
+                    return $parallelPlans;
+                }
+
+                $inputMutatedBeforeVerification = false;
+
+                foreach ($parallelPlans as $parallelPlan) {
+                    $baseline = $parallelInputBaseline[spl_object_id($parallelPlan->definition)] ?? null;
+
+                    if ($baseline === null) {
+                        continue;
+                    }
+
+                    $currentDefinition = $baselineFingerprinter->forDefinition($parallelPlan);
+                    $currentFingerprint = $currentDefinition['fingerprint'];
+
+                    if ($currentFingerprint === null
+                        || $currentFingerprint->validationInputHash !== $baseline['inputHash']
+                        || !$baselineFingerprinter->inputsUnchanged($baseline['fingerprint'])
+                    ) {
+                        $inputMutatedBeforeVerification = true;
+                        break;
+                    }
+                }
+
+                if ($inputMutatedBeforeVerification) {
+                    $parallelEvidenceUnsafe = true;
+                    $verificationStats->disabledReason = 'input-mutated-before-verification';
+                    fwrite(STDERR, "kaly-tests: validation evidence reuse and production are disabled because validation inputs changed during parallel worker startup.\n");
+                    $verification = new Verification(
+                        $baselineFingerprinter,
+                        $verificationStats,
+                        [],
+                        $evidenceBuilder,
+                    );
+                    $verificationApplication = new VerificationApplication($parallelPlans, [], []);
+
+                    return $parallelPlans;
+                }
+
+                $environmentValues = array_values($workerEnvironments);
+                $uniqueEnvironments = array_values(array_unique($environmentValues));
+                $workerEnvironmentHash = $uniqueEnvironments[0] ?? null;
+                $homogeneousEnvironment = count($uniqueEnvironments) === 1 && is_string($workerEnvironmentHash) && $workerEnvironmentHash !== '';
+
+                if (!$homogeneousEnvironment) {
+                    $parallelEvidenceUnsafe = true;
+                    $verificationStats->disabledReason = 'worker-environment-heterogeneous-or-unverifiable';
+                    fwrite(STDERR, "kaly-tests: validation evidence reuse and production are disabled because worker execution environments are not homogeneous or could not be verified.
+");
+                    $fingerprinter = new ValidationFingerprinter(
+                        $this->root,
+                        $bootstrapPath,
+                        $resourcesPath,
+                        'parallel',
+                        $options['environmentFingerprint'],
+                    );
+                    $verification = new Verification(
+                        $fingerprinter,
+                        $verificationStats,
+                        [],
+                        $evidenceBuilder,
+                    );
+                    $verificationApplication = new VerificationApplication($parallelPlans, [], []);
+
+                    return $parallelPlans;
+                }
+
+                $fingerprinter = new ValidationFingerprinter(
+                    $this->root,
+                    $bootstrapPath,
+                    $resourcesPath,
+                    'parallel',
+                    $options['environmentFingerprint'],
+                    $workerEnvironmentHash,
+                );
+                $verification = new Verification(
+                    $fingerprinter,
+                    $verificationStats,
+                    $evidenceCases,
+                    $evidenceBuilder,
+                );
+                $verificationApplication = $verification->apply($parallelPlans, $history?->testIds() ?? []);
+
+                if ($recordCaseResult !== null) {
+                    foreach ($verificationApplication->reusedResults as $reusedResult) {
+                        $recordCaseResult($reusedResult);
+                    }
+                }
+
+                return $verificationApplication->plans;
+            };
+        }
+
+        $progress?->start();
+
+        if ($verificationApplication !== null && $recordCaseResult !== null) {
+            foreach ($verificationApplication->reusedResults as $reusedResult) {
+                $recordCaseResult($reusedResult);
+            }
         }
 
         $executionStartedAt = hrtime(true);
@@ -464,25 +950,57 @@ final class Application
                 $resourcesPath,
                 $runContext,
                 $options['workerTimeout'],
+                null,
+                $recordCaseStart,
+                $recordCaseResult,
+                $recordWorkerError,
+                $options['environmentFingerprint'],
+                $parallelPlanPreparer,
+                $options['reuseFrom'] !== null || $options['writeEvidence'] !== null,
             );
-            $raw = $pool->run($executionPlans, $planning->errors);
+            $raw = $pool->run($executionPlans, $effectiveErrors);
         } else {
             $pid = getmypid();
             $workerContext = new WorkerContext($runContext, 1, $pid === false ? 0 : $pid);
-            $raw = (new Runner($resources, $workerContext))->run($executionPlans);
+            $raw = (new Runner($resources, $workerContext))->run(
+                $executionPlans,
+                $recordCaseResult,
+                $recordCaseStart === null ? null : static fn (string $id) => $recordCaseStart($id, 1),
+            );
+
+            if ($recordWorkerError !== null) {
+                foreach ($raw->runtimeErrors as $runtimeError) {
+                    $recordWorkerError($runtimeError['id'], $runtimeError['message'], 1);
+                }
+            }
         }
 
         $executionMs = (hrtime(true) - $executionStartedAt) / 1_000_000;
         $executedResults = $raw->results;
+        $runtimeErrors = $raw->runtimeErrors;
+
+        if ($options['workers'] > 1 && isset($pool) && $pool->environmentDrifted()) {
+            $parallelEvidenceUnsafe = true;
+
+            if ($verificationStats !== null && $verificationStats->disabledReason === null) {
+                $verificationStats->disabledReason = 'worker-environment-drift';
+            }
+        }
 
         if ($verification !== null && $verificationApplication !== null) {
             if ($evidenceBuilder !== null && $evidenceCommit !== null) {
-                $verification->collectExecutedEvidence(
+                foreach ($verification->collectExecutedEvidence(
                     $executedResults,
                     $verificationApplication->executedFingerprints,
                     $evidenceCommit,
                     $options['evidenceProducer'],
-                );
+                    $options['workers'] > 1,
+                ) as $attestationError) {
+                    $runtimeErrors[] = ['id' => '<validation>', 'message' => $attestationError];
+                    if ($recordWorkerError !== null) {
+                        $recordWorkerError('<validation>', $attestationError, null);
+                    }
+                }
             }
 
             $executedResults = $verification->mergeResults(
@@ -494,20 +1012,35 @@ final class Application
 
         $result = new RunResult(
             $executedResults,
-            $planning->errors,
+            $effectiveErrors,
             $raw->durationMs,
             $raw->workerResources,
-            $raw->runtimeErrors,
+            $runtimeErrors,
             $expectedIds,
             $runContext,
             $raw->workers,
             $raw->resourceStats,
         );
 
+        $progress?->finish(count($result->missingIds()));
+
         $evidencePath = $options['writeEvidence'];
 
         if ($evidenceBuilder !== null && $evidenceCommit !== null && $evidencePath !== null) {
-            if (!$result->isSuccessful($options['allowRisky'])) {
+            if ($verificationStats !== null) {
+                $verificationStats->manifestPublished = false;
+            }
+
+            if ($parallelEvidenceUnsafe) {
+                $unsafeReason = $verificationStats?->disabledReason;
+                $unsafeExplanation = match ($unsafeReason) {
+                    'input-mutated-before-verification' => 'validation inputs changed during parallel worker startup',
+                    'worker-environment-drift' => 'mutable worker environment drift was detected',
+                    default => 'worker execution environments were not homogeneous or could not be verified',
+                };
+                fwrite(STDERR, 'kaly-tests: validation evidence was not written because ' . $unsafeExplanation . ".
+");
+            } elseif (!$result->isSuccessful($options['allowRisky'])) {
                 fwrite(STDERR, "kaly-tests: validation evidence was not written because the run was not successful.
 ");
             } elseif ((new GitEvidenceNotes())->resolveCommit($this->root, 'HEAD') !== $evidenceCommit) {
@@ -521,6 +1054,8 @@ final class Application
                 throw new InvalidArgumentException(
                     'Cannot write validation evidence: ' . $this->absolute($evidencePath),
                 );
+            } elseif ($verificationStats !== null) {
+                $verificationStats->manifestPublished = true;
             }
         }
 
@@ -540,11 +1075,11 @@ final class Application
             $planningErrorIds = [];
             $plannedIds = [];
 
-            foreach ($planning->errors as $error) {
+            foreach ($effectiveErrors as $error) {
                 $planningErrorIds[] = $error['id'];
             }
 
-            foreach ($planning->plans as $plan) {
+            foreach ($plans as $plan) {
                 $plannedIds[] = $plan->id;
             }
 
@@ -587,7 +1122,7 @@ final class Application
         ];
 
         $reporter = new TextReporter();
-        fwrite(STDOUT, $reporter->report($result, $options['allowRisky']));
+        fwrite(STDOUT, $reporter->report($result, $options['allowRisky'], $catalogCaseMetadata));
         fwrite(STDOUT, $reporter->phasesLine($phases) . "\n");
 
         if ($verificationStats !== null) {
@@ -597,7 +1132,7 @@ final class Application
         if ($options['json'] !== null) {
             $this->writeJson(
                 $options['json'],
-                (new JsonReporter())->document($result, $phases, $selection, $scope, null, $verificationStats?->document()),
+                (new JsonReporter())->document($result, $phases, $selection, $scope, null, $verificationStats?->document(), $this->root, $catalogCaseMetadata),
             );
         }
 
@@ -609,7 +1144,22 @@ final class Application
             );
         }
 
-        return $result->exitCode($options['allowRisky']);
+        $exitCode = $result->exitCode($options['allowRisky']);
+        $counts = $result->counts();
+        $eventStream?->emit('run:finish', [
+            'exitCode' => $exitCode,
+            'successful' => $result->isSuccessful($options['allowRisky']),
+            'counts' => $counts,
+            'assertions' => $result->assertions(),
+            'missing' => count($result->missingIds()),
+            'planningErrors' => count($effectiveErrors),
+            'runtimeErrors' => count($result->runtimeErrors),
+            'reused' => $result->validationReusedCount(),
+            'emptyReason' => null,
+            'cases' => count($expectedIds),
+        ]);
+
+        return $this->exitWithEventReportingStatus($exitCode, $eventStream);
     }
 
     /**
@@ -639,8 +1189,20 @@ final class Application
      *   reuseFrom: ?string,
      *   writeEvidence: ?string,
      *   evidenceProducer: string,
+     *   evidenceProducerExplicit: bool,
      *   trustProducer: ?string,
      *   environmentFingerprint: ?string,
+     *   events: ?string,
+     *   progress: bool,
+     *   target: ?string,
+     *   targetLine: ?int,
+     *   id: ?string,
+     *   catalog: ?string,
+     *   noCatalog: bool,
+     *   catalogCheck: bool,
+     *   requireComplete: bool,
+     *   workersExplicit: bool,
+     *   workerTimeoutExplicit: bool,
      *   help: bool
      * }
      */
@@ -671,8 +1233,20 @@ final class Application
             'reuseFrom' => null,
             'writeEvidence' => null,
             'evidenceProducer' => 'local',
+            'evidenceProducerExplicit' => false,
             'trustProducer' => null,
             'environmentFingerprint' => null,
+            'events' => null,
+            'progress' => false,
+            'target' => null,
+            'targetLine' => null,
+            'id' => null,
+            'catalog' => null,
+            'noCatalog' => false,
+            'catalogCheck' => false,
+            'requireComplete' => false,
+            'workersExplicit' => false,
+            'workerTimeoutExplicit' => false,
             'help' => false,
         ];
 
@@ -716,6 +1290,7 @@ final class Application
 
             if (str_starts_with($argument, '--evidence-producer=')) {
                 $options['evidenceProducer'] = trim(substr($argument, 20));
+                $options['evidenceProducerExplicit'] = true;
 
                 if ($options['evidenceProducer'] === '') {
                     throw new InvalidArgumentException('--evidence-producer requires a non-empty producer name.');
@@ -783,6 +1358,17 @@ final class Application
                 continue;
             }
 
+            if (str_starts_with($argument, '--id=')) {
+                $id = substr($argument, 5);
+
+                if (trim($id) === '') {
+                    throw new InvalidArgumentException('--id requires a non-empty exact test or case identity.');
+                }
+
+                $options['id'] = $id;
+                continue;
+            }
+
             if (str_starts_with($argument, '--filter=')) {
                 $options['filter'] = substr($argument, 9);
                 continue;
@@ -804,6 +1390,26 @@ final class Application
                 continue;
             }
 
+            if (str_starts_with($argument, '--catalog=')) {
+                $options['catalog'] = $this->pathValue($argument, 10, '--catalog');
+                continue;
+            }
+
+            if ($argument === '--no-catalog') {
+                $options['noCatalog'] = true;
+                continue;
+            }
+
+            if ($argument === '--catalog-check') {
+                $options['catalogCheck'] = true;
+                continue;
+            }
+
+            if ($argument === '--require-complete') {
+                $options['requireComplete'] = true;
+                continue;
+            }
+
             if (str_starts_with($argument, '--json=')) {
                 $options['json'] = $this->pathValue($argument, 7, '--json');
                 continue;
@@ -814,13 +1420,25 @@ final class Application
                 continue;
             }
 
+            if (str_starts_with($argument, '--events=')) {
+                $options['events'] = $this->pathValue($argument, 9, '--events');
+                continue;
+            }
+
+            if ($argument === '--progress') {
+                $options['progress'] = true;
+                continue;
+            }
+
             if (str_starts_with($argument, '--workers=')) {
                 $options['workers'] = $this->intValue($argument, 10, '--workers', 1);
+                $options['workersExplicit'] = true;
                 continue;
             }
 
             if (str_starts_with($argument, '--worker-timeout=')) {
                 $options['workerTimeout'] = $this->intValue($argument, 17, '--worker-timeout', 0);
+                $options['workerTimeoutExplicit'] = true;
                 continue;
             }
 
@@ -829,23 +1447,118 @@ final class Application
                 continue;
             }
 
+            if (!str_starts_with($argument, '-')) {
+                if ($options['target'] !== null) {
+                    throw new InvalidArgumentException('Only one positional test file target is supported.');
+                }
+
+                [$target, $line] = $this->parsePositionalTarget($argument);
+                $options['target'] = $target;
+                $options['targetLine'] = $line;
+                continue;
+            }
+
             throw new InvalidArgumentException('Unknown option: ' . $argument);
+        }
+
+        $targeted = $options['target'] !== null || $options['id'] !== null;
+
+        if ($options['target'] !== null && $options['id'] !== null) {
+            throw new InvalidArgumentException('A positional test target cannot be combined with --id.');
+        }
+
+        if ($targeted && $options['changed']) {
+            throw new InvalidArgumentException('A positional test target or --id cannot be combined with --changed.');
+        }
+
+        if ($targeted && $options['testsExplicit']) {
+            throw new InvalidArgumentException('A positional test target or --id cannot be combined with --tests.');
+        }
+
+        if ($targeted && $options['filter'] !== null) {
+            throw new InvalidArgumentException('A positional test target or --id cannot be combined with --filter.');
+        }
+
+        if ($targeted && ($options['without'] !== [] || $options['requires'] !== [])) {
+            throw new InvalidArgumentException('A positional test target or --id cannot be combined with --without or --requires.');
+        }
+
+        if ($options['catalog'] !== null && $options['noCatalog']) {
+            throw new InvalidArgumentException('--catalog cannot be combined with --no-catalog.');
+        }
+
+        if ($options['catalogCheck'] && $options['noCatalog']) {
+            throw new InvalidArgumentException('--catalog-check cannot be combined with --no-catalog.');
+        }
+
+        if ($options['requireComplete'] && !$options['catalogCheck']) {
+            throw new InvalidArgumentException('--require-complete requires --catalog-check.');
+        }
+
+        if ($options['catalogCheck']) {
+            $restrictions = [];
+
+            if ($options['testsExplicit']) {
+                $restrictions[] = '--tests';
+            }
+
+            if ($options['changed']) {
+                $restrictions[] = '--changed';
+            }
+
+            if ($targeted) {
+                $restrictions[] = 'targeting';
+            }
+
+            if ($options['filter'] !== null) {
+                $restrictions[] = '--filter';
+            }
+
+            if ($options['without'] !== []) {
+                $restrictions[] = '--without';
+            }
+
+            if ($options['requires'] !== []) {
+                $restrictions[] = '--requires';
+            }
+
+            foreach ([
+                '--plan' => $options['plan'],
+                '--workers' => $options['workersExplicit'],
+                '--junit' => $options['junit'] !== null,
+                '--events' => $options['events'] !== null,
+                '--progress' => $options['progress'],
+                '--write-evidence' => $options['writeEvidence'] !== null,
+                '--reuse-from' => $options['reuseFrom'] !== null,
+                '--allow-risky' => $options['allowRisky'],
+                '--failed-history' => $options['failedHistory'] !== null,
+                '--evidence-producer' => $options['evidenceProducerExplicit'],
+                '--trust-producer' => $options['trustProducer'] !== null,
+                '--environment-fingerprint' => $options['environmentFingerprint'] !== null,
+                '--worker-timeout' => $options['workerTimeoutExplicit'],
+            ] as $option => $used) {
+                if ($used) {
+                    $restrictions[] = $option;
+                }
+            }
+
+            if ($restrictions !== []) {
+                throw new InvalidArgumentException(
+                    '--catalog-check requires the complete unrestricted inventory and cannot be combined with: '
+                    . implode(', ', $restrictions) . '.',
+                );
+            }
         }
 
         if ($options['plan'] && $options['writeEvidence'] !== null) {
             throw new InvalidArgumentException('--write-evidence requires real execution and cannot be combined with --plan.');
         }
 
-        if ($options['workers'] > 1 && ($options['reuseFrom'] !== null || $options['writeEvidence'] !== null)) {
-            throw new InvalidArgumentException(
-                'Validation evidence reuse and production are sequential-only in this experimental release; use --workers=1.',
-            );
-        }
-
         $reportOutputs = [
             '--json' => $options['json'],
             '--junit' => $options['junit'],
             '--write-evidence' => $options['writeEvidence'],
+            '--events' => $options['events'],
         ];
         $seenOutputs = [];
 
@@ -856,10 +1569,14 @@ final class Application
 
             $absolute = $this->absolute($path);
 
-            if (isset($seenOutputs[$absolute])) {
+            foreach ($seenOutputs as $seenPath => $seenOption) {
+                if (!$this->samePath($absolute, $seenPath)) {
+                    continue;
+                }
+
                 throw new InvalidArgumentException(sprintf(
                     '%s and %s cannot write to the same file: %s',
-                    $seenOutputs[$absolute],
+                    $seenOption,
                     $option,
                     $path,
                 ));
@@ -869,6 +1586,29 @@ final class Application
         }
 
         return $options;
+    }
+
+    /** @return array{string, ?int} */
+    private function parsePositionalTarget(string $argument): array
+    {
+        $target = str_replace('\\', '/', $argument);
+        $line = null;
+        $matches = [];
+
+        if (preg_match('/^(.*):(\d+)$/', $target, $matches) === 1) {
+            $target = $matches[1];
+            $line = (int) $matches[2];
+
+            if ($line < 1) {
+                throw new InvalidArgumentException('A positional target line must be a positive integer.');
+            }
+        }
+
+        if (trim($target) === '') {
+            throw new InvalidArgumentException('A positional test target requires a non-empty file path.');
+        }
+
+        return [$target, $line];
     }
 
     private function pathValue(string $argument, int $prefixLength, string $option): string
@@ -940,6 +1680,258 @@ final class Application
                 throw new InvalidArgumentException('bootstrap file not found: ' . $bootstrap);
             }
         }
+    }
+
+    /**
+     * The directory whose upward lookup defines the resource and selection
+     * composition for this invocation.
+     *
+     * @param CliOptions $options
+     */
+    private function definitionContext(array $options): string
+    {
+        if ($options['target'] !== null) {
+            return dirname(TestSource::canonicalPath($this->absolute($options['target'])));
+        }
+
+        if ($options['id'] !== null) {
+            return dirname(TestSource::canonicalPath($this->absolute($this->identityFile($options['id']))));
+        }
+
+        return $options['tests'];
+    }
+
+    private function identityFile(string $id): string
+    {
+        $separator = strpos($id, '::');
+
+        if ($separator === false || $separator === 0) {
+            throw new InvalidArgumentException(
+                '--id requires an exact identity beginning with a test file followed by "::".',
+            );
+        }
+
+        return substr($id, 0, $separator);
+    }
+
+    /**
+     * Resolves a positional file or the file portion of an exact identity to
+     * one canonical inventory file without widening discovery.
+     *
+     * @param list<string> $inventoryDirectories
+     */
+    private function resolveTargetFile(string $path, array $inventoryDirectories): string
+    {
+        $absolute = TestSource::canonicalPath($this->absolute($path));
+
+        if (!str_ends_with(strtolower($absolute), '.test.php')) {
+            throw new InvalidArgumentException('Targeted test path is not a .test.php file: ' . $path);
+        }
+
+        if (!is_file($absolute)) {
+            throw new InvalidArgumentException('Targeted test file not found: ' . $path);
+        }
+
+        $real = realpath($absolute);
+        $realFile = $this->normalizePath($real === false ? $absolute : $real);
+        $insideInventory = false;
+
+        foreach ($inventoryDirectories as $inventoryDirectory) {
+            $inventoryAbsolute = TestSource::canonicalPath($this->absolute($inventoryDirectory));
+            $inventoryReal = realpath($inventoryAbsolute);
+            $boundary = rtrim($this->normalizePath($inventoryReal === false ? $inventoryAbsolute : $inventoryReal), '/');
+            $fileCompare = PHP_OS_FAMILY === 'Windows' ? strtolower($realFile) : $realFile;
+            $boundaryCompare = PHP_OS_FAMILY === 'Windows' ? strtolower($boundary) : $boundary;
+
+            if (str_starts_with($fileCompare, $boundaryCompare . '/')) {
+                $insideInventory = true;
+                break;
+            }
+        }
+
+        if (!$insideInventory) {
+            throw new InvalidArgumentException(
+                'Targeted test file is outside the configured test inventory: ' . $path,
+            );
+        }
+
+        return $this->relativeToRoot($absolute);
+    }
+
+    /**
+     * Selects the single definition whose declaration line or inline callback
+     * range contains the requested source line.
+     *
+     * @param list<DiscoveredTest> $tests
+     * @return list<DiscoveredTest>
+     */
+    private function selectTestsAtLine(array $tests, string $file, int $line): array
+    {
+        $matches = [];
+
+        foreach ($tests as $test) {
+            $source = TestSource::fromDefinition($test->definition, $this->root);
+            $declarationMatch = $this->sameLogicalPath($source->declarationFile, $file)
+                && $source->declarationLine === $line;
+            $callbackMatch = $this->sameLogicalPath($source->callbackFile, $file)
+                && $source->callbackStartLine !== null
+                && $source->callbackEndLine !== null
+                && $source->callbackStartLine <= $line
+                && $line <= $source->callbackEndLine;
+
+            if ($declarationMatch || $callbackMatch) {
+                $matches[] = $test;
+            }
+        }
+
+        if ($matches === []) {
+            throw new InvalidArgumentException(sprintf(
+                'No test definition is declared at %s:%d.',
+                $file,
+                $line,
+            ));
+        }
+
+        if (count($matches) > 1) {
+            $ids = array_map(static fn (DiscoveredTest $test): string => $test->id, $matches);
+
+            throw new InvalidArgumentException(sprintf(
+                'Ambiguous source location %s:%d matches multiple test definitions: %s.',
+                $file,
+                $line,
+                implode(', ', $ids),
+            ));
+        }
+
+        return $matches;
+    }
+
+    private function sameLogicalPath(?string $left, ?string $right): bool
+    {
+        if ($left === null || $right === null) {
+            return false;
+        }
+
+        $left = $this->resolvedPathForComparison($left);
+        $right = $this->resolvedPathForComparison($right);
+
+        return PHP_OS_FAMILY === 'Windows'
+            ? strtolower($left) === strtolower($right)
+            : $left === $right;
+    }
+
+    private function resolvedPathForComparison(string $path): string
+    {
+        $absolute = TestSource::canonicalPath($this->absolute($path));
+        $real = realpath($absolute);
+
+        return TestSource::canonicalPath($this->normalizePath($real === false ? $absolute : $real));
+    }
+
+    /**
+     * Validates an exact identity structurally before any history write and
+     * detects identities that two definitions can produce before planning
+     * removes one side of a final case-id collision.
+     *
+     * @param list<DiscoveredTest> $tests
+     */
+    private function assertExactIdentity(array $tests, string $id): void
+    {
+        $producers = [];
+
+        foreach ($tests as $test) {
+            $produces = $test->id === $id;
+
+            if (!$produces && str_starts_with($id, $test->id . '::')) {
+                foreach ($test->definition->cases() as $index => $case) {
+                    $caseId = $test->id . '::' . ($case['name'] ?? '#' . ((int) $index + 1));
+
+                    if ($caseId === $id) {
+                        $produces = true;
+                        break;
+                    }
+                }
+            }
+
+            if ($produces) {
+                $producers[] = $test->id;
+            }
+        }
+
+        if ($producers === []) {
+            throw new InvalidArgumentException('Unknown exact test or case identity: ' . $id);
+        }
+
+        if (count($producers) > 1) {
+            throw new InvalidArgumentException(sprintf(
+                'Ambiguous exact identity "%s" matches multiple definitions or cases: %s.',
+                $id,
+                implode(', ', $producers),
+            ));
+        }
+    }
+
+    /**
+     * Keeps exactly one definition or one dataset case selected by --id.
+     *
+     * @param list<TestPlan> $plans
+     * @param list<array{id: string, message: string}> $planningErrors
+     * @return list<TestPlan>
+     */
+    private function filterExactIdentity(array $plans, string $id, array $planningErrors): array
+    {
+        /** @var list<array{plan: TestPlan, case: ?\Kaly\Tests\Planning\CasePlan}> $matches */
+        $matches = [];
+
+        foreach ($plans as $plan) {
+            if ($plan->id === $id) {
+                $matches[] = ['plan' => $plan, 'case' => null];
+                continue;
+            }
+
+            foreach ($plan->cases as $case) {
+                if ($case->id === $id) {
+                    $matches[] = ['plan' => $plan, 'case' => $case];
+                }
+            }
+        }
+
+        if ($matches === []) {
+            foreach ($planningErrors as $error) {
+                if ($error['id'] === $id || str_starts_with($id, $error['id'] . '::')) {
+                    return [];
+                }
+            }
+
+            throw new InvalidArgumentException('Unknown exact test or case identity: ' . $id);
+        }
+
+        if (count($matches) > 1) {
+            $descriptions = array_map(
+                static fn (array $match): string => $match['case']?->id ?? $match['plan']->id,
+                $matches,
+            );
+
+            throw new InvalidArgumentException(sprintf(
+                'Ambiguous exact identity "%s" matches multiple definitions or cases: %s.',
+                $id,
+                implode(', ', $descriptions),
+            ));
+        }
+
+        $match = $matches[0];
+
+        if ($match['case'] === null) {
+            return [$match['plan']];
+        }
+
+        return [new TestPlan(
+            $match['plan']->id,
+            $match['plan']->file,
+            $match['plan']->definition,
+            [$match['case']],
+            $match['plan']->skipReason,
+        )];
     }
 
     /**
@@ -1177,19 +2169,21 @@ final class Application
      *
      * A plan would replace the store with a planning document, and the next
      * --changed run would silently ignore corrupted history. A run would
-     * overwrite the history it just wrote. The check is lexical: it does not
-     * follow symlinks.
+     * overwrite the history it just wrote. Existing files and symlinked parent
+     * directories are resolved when detectable.
      */
     private function assertOutputsDoNotOverwriteHistory(
         ?string $json,
         ?string $junit,
         ?string $evidenceManifest,
+        ?string $events,
         string $historyPath,
     ): void {
         $outputs = [
             '--json' => $json,
             '--junit' => $junit,
             '--write-evidence' => $evidenceManifest,
+            '--events' => $events,
         ];
 
         foreach ($outputs as $option => $path) {
@@ -1328,6 +2322,59 @@ final class Application
     }
 
     /**
+     * Writes the catalog completeness report without executing tests or
+     * acquiring resources. Planning errors make the inventory incomplete;
+     * catalog consistency errors remain configuration errors.
+     *
+     * @param list<array{id: string, message: string}> $planningErrors
+     * @param list<CatalogDiagnostic> $inventoryDiagnostics
+     */
+    private function finishCatalogCheck(
+        TestCatalog $catalog,
+        CatalogIndex $index,
+        array $planningErrors,
+        array $inventoryDiagnostics,
+        ?string $json,
+        bool $requireComplete,
+    ): int {
+        $inventoryComplete = $inventoryDiagnostics === [] && $planningErrors === [];
+
+        foreach ($planningErrors as $error) {
+            [$file] = explode('::', $error['id'], 2);
+            $inventoryDiagnostics[] = new CatalogDiagnostic(
+                'invalid-inventory',
+                $error['id'] . ': ' . $error['message'],
+                $file,
+            );
+        }
+
+        $reporter = new CatalogReporter();
+        fwrite(STDOUT, $reporter->text($catalog, $index, $inventoryComplete, $inventoryDiagnostics));
+
+        if ($json !== null) {
+            $this->writeJson(
+                $json,
+                $reporter->document($catalog, $index, $inventoryComplete, $inventoryDiagnostics),
+                'JSON catalog report',
+            );
+        }
+
+        if ($index->diagnostics !== []) {
+            return 2;
+        }
+
+        if (!$inventoryComplete) {
+            return 1;
+        }
+
+        if ($requireComplete && $index->missingScenarioIds($catalog) !== []) {
+            return 1;
+        }
+
+        return 0;
+    }
+
+    /**
      * Reports a selection that planned no case, in text and optionally
      * JSON/JUnit. With --plan it writes the plan document instead.
      *
@@ -1361,6 +2408,7 @@ final class Application
                         $runContext,
                         $resources,
                         $emptyReason,
+                        $this->root,
                     ),
                     'JSON plan',
                 );
@@ -1453,13 +2501,29 @@ final class Application
      */
     private function scope(array $options, array $inventoryDirectories, SelectionConfig $config): array
     {
+        $targeted = $options['target'] !== null || $options['id'] !== null;
+
         return [
-            'selection' => $options['changed'] ? 'changed' : 'full',
-            'inventoryRestricted' => !$this->sameDirectories($inventoryDirectories, $config->testDirectories()),
+            'selection' => $targeted ? 'targeted' : ($options['changed'] ? 'changed' : 'full'),
+            'inventoryRestricted' => $targeted || !$this->sameDirectories($inventoryDirectories, $config->testDirectories()),
             'filtered' => $options['filter'] !== null
                 || $options['without'] !== []
                 || $options['requires'] !== [],
         ];
+    }
+
+    private function exitWithEventReportingStatus(int $exitCode, ?EventStream $eventStream): int
+    {
+        $failure = $eventStream?->failure();
+
+        if ($failure === null) {
+            return $exitCode;
+        }
+
+        fwrite(STDERR, 'kaly-tests: event stream reporting failed and was disabled: ' . $failure . "
+");
+
+        return 2;
     }
 
     private function writeJson(string $path, array $document, string $label = 'JSON report'): void
@@ -1511,12 +2575,72 @@ final class Application
 
     private function samePath(string $left, string $right): bool
     {
-        $left = $this->canonicalPath($left);
-        $right = $this->canonicalPath($right);
+        $left = $this->canonicalExistingPath($left);
+        $right = $this->canonicalExistingPath($right);
 
         return PHP_OS_FAMILY === 'Windows'
             ? strtolower($left) === strtolower($right)
             : $left === $right;
+    }
+
+    /**
+     * Collapse lexical aliases, then resolve the existing file or its nearest
+     * existing parent so symlinked report directories compare correctly even
+     * when the output file itself does not exist yet.
+     */
+    private function canonicalExistingPath(string $path, int $depth = 0): string
+    {
+        $path = $this->normalizePath($path);
+
+        if ($depth >= 10) {
+            return $this->canonicalPath($path);
+        }
+
+        if (is_link($path)) {
+            $target = readlink($path);
+
+            if (is_string($target)) {
+                $target = $this->normalizePath($target);
+
+                if (!str_starts_with($target, '/') && preg_match('/^[A-Za-z]:\//', $target) !== 1) {
+                    $target = dirname($path) . '/' . $target;
+                }
+
+                return $this->canonicalExistingPath($target, $depth + 1);
+            }
+        }
+
+        $missing = [];
+        $current = $path;
+
+        $steps = 0;
+
+        while ($steps < 64) {
+            $steps++;
+            $real = realpath($current);
+
+            if ($real !== false) {
+                $resolved = $this->normalizePath($real);
+
+                for ($index = count($missing) - 1; $index >= 0; $index--) {
+                    $resolved .= '/' . $missing[$index];
+                }
+
+                return $this->canonicalPath($resolved);
+            }
+
+            $base = basename($current);
+            $parent = dirname($current);
+
+            if ($base === '' || $parent === $current) {
+                break;
+            }
+
+            $missing[] = $base;
+            $current = $parent;
+        }
+
+        return $this->canonicalPath($path);
     }
 
     /**
@@ -1525,42 +2649,16 @@ final class Application
      */
     private function canonicalPath(string $path): string
     {
-        $prefix = '';
-        $rest = $path;
-
-        if (preg_match('/^[A-Za-z]:\//', $path) === 1) {
-            $prefix = substr($path, 0, 3);
-            $rest = substr($path, 3);
-        } elseif (str_starts_with($path, '/')) {
-            $prefix = '/';
-            $rest = substr($path, 1);
-        }
-
-        /** @var list<string> $segments */
-        $segments = [];
-
-        foreach (explode('/', $rest) as $segment) {
-            if ($segment === '' || $segment === '.') {
-                continue;
-            }
-
-            if ($segment === '..') {
-                array_pop($segments);
-
-                continue;
-            }
-
-            $segments[] = $segment;
-        }
-
-        return $prefix . implode('/', $segments);
+        return TestSource::canonicalPath($path);
     }
 
     private function usage(): string
     {
         return <<<'TEXT'
-Usage: kaly-tests [options]
+Usage: kaly-tests [options] [FILE[:LINE]]
 
+  FILE[:LINE]           Run one test file, or the single definition at LINE
+  --id=ID               Run one exact test or dataset case identity
   --tests=DIR           Test directory (default: tests)
   --resources=FILE      Resource definitions (default: <tests>/resources.php)
   --selection=FILE      Selection configuration (default: <tests>/selection.php)
@@ -1577,11 +2675,18 @@ Usage: kaly-tests [options]
   --filter=REGEX        Run cases whose id matches
   --without=TAG[,TAG]   Skip tests using any of these resource tags
   --requires=TAG[,TAG]  Run only tests using all of these tags
+  --catalog=FILE        Load a Markdown test catalog (default: tests/catalog.md when present)
+  --no-catalog          Disable test catalog loading
+  --catalog-check       Inspect catalog implementation completeness without executing tests
+                        (rejects selection, targeting, execution and evidence options)
+  --require-complete    Fail --catalog-check when documented scenarios are missing
   --plan                Print the plan without executing or acquiring resources
   --workers=N           Number of parallel worker processes (default: 1)
   --worker-timeout=SEC  Worker inactivity timeout in seconds (default: 600, 0 disables)
   --json=FILE           Write a JSON report (a plan document with --plan)
   --junit=FILE          Write a JUnit XML report (ignored with --plan)
+  --events=FILE         Write incremental NDJSON execution events
+  --progress            Write throttled progress to stderr
   --allow-risky         Accept tests without assertions
   --bootstrap=FILE      Load a project bootstrap before discovery
   --help                Show this help

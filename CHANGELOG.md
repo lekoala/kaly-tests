@@ -1,5 +1,115 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- A Composer-distributed agent skill that consuming projects can adapt to
+  their testing practices.
+- A per-worker PostgreSQL database recipe covering naming, connection options,
+  ownership and cleanup.
+
+## 0.8.0 - 2026-12-04
+
+### Added
+
+- Optional Markdown test catalogs and lightweight specifications: a conventional
+  or explicit catalog declares application-owned scenario prefixes, `### ID — Title`
+  scenarios and canonical titles; exact identifier-named definitions resolve to
+  those scenarios without changing execution identities. `--catalog-check`
+  inspects complete implementation inventory without executing tests or acquiring
+  resources, `--require-complete` enforces implementation presence, and
+  `--json=FILE` can write a machine-readable `kind: "catalog"` completeness
+  report. Human-readable, plan and run reports gain additive catalog metadata;
+  uncataloged ordinary tests remain valid.
+- A small runnable catalog example in `examples/catalog` demonstrates implemented,
+  intentionally missing and uncataloged definitions plus report-only and strict
+  completeness inspection.
+
+### Fixed
+
+- Catalog inspection reports invalid discovery or planning as an explicitly
+  invalid inventory instead of deriving authoritative missing-implementation
+  totals from it.
+- Catalog parsing now recognizes identifier-like scenario headings before strict
+  grammar validation, so malformed lowercase identifiers such as `q04` produce
+  actionable diagnostics instead of being silently ignored. Valid identifiers are
+  not normalized or rewritten.
+- `--catalog-check` explicitly rejects execution-only options: `--allow-risky`,
+  `--failed-history`, `--evidence-producer`, `--trust-producer`,
+  `--environment-fingerprint` and `--worker-timeout`.
+- The active catalog is protected from resolved failure-history output
+  collisions, catalog prefix-table rows are validated strictly, fenced examples
+  use CommonMark-compatible fence closing rules, and catalog hashes use the exact
+  loaded bytes.
+- Catalog metadata is resolved through actual definition ownership rather than
+  case-id prefix scanning, preserving exact execution identities and dataset
+  behavior.
+
+### Changed
+
+- Development static analysis tooling uses Mago 1.63.2.
+- Catalog documentation now states invalid-inventory semantics, parser limits,
+  incompatible inspection options, duplicate-implementation counting and the
+  separation between selection, execution evidence and specification metadata.
+
+### Application validation evidence
+
+A downstream application replay against catalog implementation commit `2336940`
+(the same tree later merged as `2df0ce4`) reached exact parity with its
+application-specific comparator: 49 documented scenarios, 46 implemented
+scenarios, three intentionally missing implementations, zero unknown, invalid or
+duplicate references, seven uncataloged definitions and all 53 execution
+identities preserved. The full application suite passed with 384 assertions, and
+its benchmark reported no measurable planning overhead. These results are
+application-specific observations, not general performance guarantees.
+
+## 0.7.0 - 2026-12-04
+
+### Added
+
+- Explicit non-PHP validation dependencies: `TestDefinition::dependsOnFiles()`
+  declares exact project-relative file inputs for portable evidence. Templates,
+  fixtures and other deterministic files are content-fingerprinted before and
+  after execution, portable across checkouts, and conservatively ineligible
+  when missing, unreadable, absolute, containing parent segments or symlinked
+  in any path component. Logical-to-physical resolution is rechecked after
+  execution. File dependencies never imply reuse eligibility by themselves.
+- Parallel portable validation evidence: workers report their effective
+  post-bootstrap validation environment, evidence-enabled parallel dispatch is
+  gated on that measurement, homogeneous workers can produce and reuse evidence,
+  and heterogeneous or unverifiable workers safely fall back to execution without
+  overwriting evidence output. Evidence-enabled workers measure mutable PHP
+  configuration around cases, compare reconstructed dataset fingerprints before
+  fresh evidence is recorded, and recheck validation inputs across the worker
+  startup window; drift, mutation or mismatch fails closed or falls back
+  conservatively. JSON verification output exposes the disabled reason,
+  manifest publication status and worker startup state. Sequential and parallel
+  evidence remain distinct; no cross-mode equivalence is claimed.
+- Optional execution observability: `--events=FILE` writes an incremental,
+  supervisor-owned NDJSON stream with run, selection, planning, case, worker
+  error and finish events; reused validations are explicit terminal results
+  without fabricated starts. `--progress` writes throttled outcome counters to
+  stderr without changing reports. Event outputs are collision-checked against
+  reports, evidence manifests and failure history.
+- Test addressability: plan and run JSON expose declaration and callback source
+  locations, positional `FILE[:LINE]` selection runs one inventory file or one
+  source-resolved definition, and `--id` selects one exact test or dataset-case
+  identity without regex or substring matching. Explicit targets are restricted
+  runs and preserve unrelated failure-history entries and incomplete-run
+  markers.
+
+### Changed
+
+- Raised the minimum supported Kaly DI release to 0.6.0 and removed the
+  historical 0.4 compatibility axis; no compatibility layer is added.
+- Agent and project documentation now distinguishes implemented features,
+  experimental validation evidence, explicit non-goals and historical research;
+  documents economical regression workflow, application-owned verification
+  recipes and simultaneous agent execution with run/worker-scoped resources;
+  updates installation guidance for the published Packagist package and
+  presents the README as a concise product introduction.
+
 ## 0.6.0 - 2026-12-02
 
 ### Added
@@ -9,10 +119,6 @@
   strictly typed scalars and null. An empty JSON object and an empty JSON array
   remain distinct. `toHaveJson()` is unchanged; no JSONPath or new assertion
   abstraction is introduced.
-- The resources guide documents a per-worker PostgreSQL database recipe:
-  strict creation, prefix-only truncation, DSN option preservation, ownership
-  and cleanup, concurrent-run and preparation-failure tests. No PostgreSQL
-  dependency is added to the package.
 
 ## 0.5.1 - 2026-12-02
 

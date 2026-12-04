@@ -22,15 +22,16 @@ final class Runner
     /**
      * @param list<TestPlan> $plans
      * @param (callable(TestResult): void)|null $progress
+     * @param (callable(string): void)|null $caseStart
      */
-    public function run(array $plans, ?callable $progress = null): RunResult
+    public function run(array $plans, ?callable $progress = null, ?callable $caseStart = null): RunResult
     {
         $startedAt = hrtime(true);
         $session = new WorkerSession($this->resources, $this->context);
         $results = [];
 
         try {
-            $results = $session->runPlans($plans, null, $progress);
+            $results = $session->runPlans($plans, $caseStart, $progress);
         } finally {
             $summary = $session->close();
         }
@@ -56,6 +57,7 @@ final class Runner
                     'idleMs' => 0.0,
                     'status' => $summary['runtimeErrors'] === [] ? 'completed' : 'error',
                     'exitCode' => 0,
+                    'started' => true,
                 ],
             ],
             $summary['resourceStats'],

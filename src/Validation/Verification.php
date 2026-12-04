@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Validation;
 
+use Kaly\Tests\Definition\TestSource;
 use Kaly\Tests\Execution\TestResult;
 use Kaly\Tests\Execution\TestStatus;
 use Kaly\Tests\Planning\CasePlan;
@@ -20,9 +21,10 @@ use function str_starts_with;
 /**
  * Decides whether existing evidence is acceptable or a case must execute.
  *
- * The supervisor owns reuse. Workers only execute the cases they receive, so
- * neither the worker protocol nor the scheduler knows that verification
- * evidence exists.
+ * The supervisor owns reuse. Workers only execute the cases they receive and
+ * never read, write or publish evidence. In parallel mode the supervisor makes
+ * the reuse decision after worker environments are reported and before units
+ * are dispatched.
  *
  * @internal
  */
@@ -57,6 +59,9 @@ final class Verification
 
             $definitionFingerprint = null;
             $definitionError = null;
+            $source = TestSource::fromDefinition($plan->definition, null);
+            $definitionLocation = $source->declaration();
+            $callbackLocation = $source->callback();
 
             if ($plan->skipReason !== null) {
                 $definitionError = 'declarative skip';
@@ -120,6 +125,8 @@ final class Verification
                             'git-notes',
                             $record['provenance']['commit'],
                             $record['provenance']['producer'],
+                            definitionLocation: $definitionLocation,
+                            callbackLocation: $callbackLocation,
                         );
 
                         continue;
@@ -160,12 +167,20 @@ final class Verification
      *
      * @param list<TestResult> $results
      * @param array<string, CaseFingerprint> $executedFingerprints
+     * @return list<string> Attestation errors that must make the run unsuccessful.
      */
-    public function collectExecutedEvidence(array $results, array $executedFingerprints, string $commit, string $producer): void
-    {
+    public function collectExecutedEvidence(
+        array $results,
+        array $executedFingerprints,
+        string $commit,
+        string $producer,
+        bool $requireWorkerAttestation = false,
+    ): array {
         if ($this->builder === null) {
-            return;
+            return [];
         }
+
+        $errors = [];
 
         /** @var array<int, bool> $stableDefinitions */
         $stableDefinitions = [];
@@ -176,11 +191,21 @@ final class Verification
             }
 
             $fingerprint = $executedFingerprints[$result->id];
+
+            if (($requireWorkerAttestation || $result->validationDatasetHash !== null)
+                && $result->validationDatasetHash !== $fingerprint->datasetHash
+            ) {
+                $this->stats->counters->unstable++;
+                $errors[] = 'Worker dataset fingerprint does not match the supervisor fingerprint for "' . $result->id . '".';
+
+                continue;
+            }
+
             $definitionId = spl_object_id($fingerprint->definition);
 
             if (!array_key_exists($definitionId, $stableDefinitions)) {
                 $startedAt = hrtime(true);
-                $stableDefinitions[$definitionId] = $fingerprint->definition->inputsUnchanged($this->fingerprinter->hasher());
+                $stableDefinitions[$definitionId] = $this->fingerprinter->inputsUnchanged($fingerprint->definition);
                 $this->stats->timing->fingerprintMs += $this->elapsedMs($startedAt);
             }
 
@@ -195,6 +220,8 @@ final class Verification
             $this->stats->timing->writeMs += $this->elapsedMs($startedAt);
             $this->stats->counters->written++;
         }
+
+        return $errors;
     }
 
     /**

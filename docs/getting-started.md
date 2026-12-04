@@ -6,38 +6,20 @@ than prepared globally.
 
 ## Installation
 
-The package is not published on Packagist yet. Until the first release, install
-it from a checkout with a Composer path repository:
+Install the published package as a development dependency:
 
-```json
-{
-    "repositories": [
-        {
-            "type": "path",
-            "url": "../kaly-tests"
-        }
-    ],
-    "require-dev": {
-        "lekoala/kaly-tests": "@dev"
-    },
-    "autoload": {
-        "psr-4": {
-            "App\\": "src/"
-        }
-    }
-}
+```sh
+composer require --dev lekoala/kaly-tests
 ```
 
-Then run `composer update`. A fresh project has no lock file, so Composer
-refuses a partial `composer update lekoala/kaly-tests`; the full command
-resolves the path dependency and writes the lock file. If you add the `App\\`
-mapping to an existing project, run `composer dump-autoload` so the test
-classes can be resolved. After publication, the intended command is
-`composer require --dev lekoala/kaly-tests`.
+Use PHP 8.3 or later. Kaly Tests requires Kaly DI 0.6.x; Composer resolves
+that dependency automatically. Git is required for changed-file selection, not
+for running the full suite. Resource-specific requirements belong to the
+consuming application.
 
-Use PHP 8.3 or later. Git is required for changed-file selection, not for
-running the full suite. Resource-specific requirements belong to the consuming
-application.
+If your tests use application classes, make sure the project already autoloads
+them (for example through an `App\` PSR-4 mapping) and run
+`composer dump-autoload` after changing that mapping.
 
 ## First project
 
@@ -135,9 +117,10 @@ custom root must declare itself in `selection.php`. See
 ```sh
 vendor/bin/kaly-tests                  # full suite
 vendor/bin/kaly-tests --plan           # plan without executing
-vendor/bin/kaly-tests --changed        # selection from the workspace
-vendor/bin/kaly-tests --changed=main   # changes since the merge base with main
+vendor/bin/kaly-tests --changed        # working-tree selection
+vendor/bin/kaly-tests --changed=main   # also include committed branch changes
 vendor/bin/kaly-tests --reuse-from=main   # verify portable validation evidence
+vendor/bin/kaly-tests --catalog-check     # inspect lightweight specification implementations
 vendor/bin/kaly-tests --help
 ```
 
@@ -163,6 +146,37 @@ Add the local history directory to your project's `.gitignore`:
 The selector ignores `.kaly-tests/` even when it is not ignored by Git, so an
 untracked history file cannot turn the next `--changed` run into a full run.
 `--plan` reads the failure history but never rewrites it.
+
+When important behavior deserves a lightweight specification, `tests/catalog.md`
+can connect stable scenario identifiers to ordinary PHP definitions and expose
+missing implementations. Catalog inspection is optional and does not execute
+tests. See [Test catalogs](catalog.md).
+
+## Project verification recipes
+
+The runner does not orchestrate the whole project pipeline. Keep verification
+recipes in the application, for example:
+
+```json
+{
+    "scripts": {
+        "verify": [
+            "mago analyze",
+            "kaly-tests --changed"
+        ],
+        "verify:full": [
+            "mago analyze",
+            "kaly-tests --workers=4"
+        ]
+    }
+}
+```
+
+Static analysis retains its normal full project scope. `verify` is a local
+feedback loop; the full fresh validation recipe remains the integration and
+release safety net. It must cover every required composition, not merely one
+default invocation. Evidence reuse policies belong in explicit project recipes.
+See [Using Kaly Tests as a coding agent](agent-guide.md).
 
 The complete option and report reference is in
 [Public API and compatibility](public-api.md).

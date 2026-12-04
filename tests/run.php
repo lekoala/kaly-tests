@@ -11,10 +11,14 @@ declare(strict_types=1);
  */
 
 $scripts = [
+    __DIR__ . '/contracts/documentation.php',
     __DIR__ . '/contracts/engine.php',
+    __DIR__ . '/contracts/addressability.php',
+    __DIR__ . '/contracts/events.php',
     __DIR__ . '/contracts/selection.php',
     __DIR__ . '/contracts/parallel.php',
     __DIR__ . '/contracts/validation.php',
+    __DIR__ . '/contracts/catalog.php',
     __DIR__ . '/contracts/http.php',
 ];
 

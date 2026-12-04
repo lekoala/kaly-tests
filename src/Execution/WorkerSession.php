@@ -7,6 +7,7 @@ namespace Kaly\Tests\Execution;
 use Kaly\Di\Injector;
 use Kaly\Tests\Assertion\AssertionFailure;
 use Kaly\Tests\Assertion\Assertions;
+use Kaly\Tests\Definition\TestSource;
 use Kaly\Tests\Planning\CasePlan;
 use Kaly\Tests\Planning\TestPlan;
 use Kaly\Tests\Resource\ResourceContainer;
@@ -142,6 +143,10 @@ final class WorkerSession
 
     private function runCase(TestPlan $plan, CasePlan $case): TestResult
     {
+        $source = TestSource::fromDefinition($plan->definition, null);
+        $definitionLocation = $source->declaration();
+        $callbackLocation = $source->callback();
+
         if ($plan->skipReason !== null) {
             return new TestResult(
                 $case->id,
@@ -155,6 +160,8 @@ final class WorkerSession
                 [],
                 null,
                 $this->workerId,
+                definitionLocation: $definitionLocation,
+                callbackLocation: $callbackLocation,
             );
         }
 
@@ -247,6 +254,8 @@ final class WorkerSession
             $resources,
             $location,
             $this->workerId,
+            definitionLocation: $definitionLocation,
+            callbackLocation: $callbackLocation,
         );
     }
 

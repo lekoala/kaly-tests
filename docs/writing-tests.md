@@ -4,6 +4,15 @@ A regression test protects a behavior that matters. Prefer testing an
 observable result through a real component rather than asserting private
 implementation details or arbitrary call sequences.
 
+## Terminology
+
+A **definition** is the declarative `TestDefinition` returned by a test file. A
+**case** is one executable invocation of that definition, including one dataset
+row when datasets are used. A **resource** is an explicitly declared dependency
+with a Test or Worker lifetime. A **worker** is the sequential runner process,
+one persistent parallel worker process, or one `Runtime` invocation. These
+terms are used consistently in reports and documentation.
+
 ## Definitions, not registration side effects
 
 A test file returns one `TestDefinition` or a list of them:
@@ -43,6 +52,15 @@ Test identity is the relative file path plus the declared name:
 `::<case name>` or `::#<index>`. Renaming a file, a test or a named case changes
 the identity used by failure history and selection.
 
+The declaration file and line are retained as navigation metadata, together with
+the callback closure's file and line range when reflection can determine them.
+They are exposed in plan JSON as `declarationLocation` and in run JSON as
+`definitionLocation`, together with `callbackLocation`. This metadata supports
+file and line selection (`kaly-tests tests/Booking/Service.test.php:42`) but is never part of the test identity:
+moving a test within its file does not rename the test. An external callback can
+therefore have a callback location in another file while keeping the identity of
+the declaring test file.
+
 Final case ids must be unique across the whole plan, including across files.
 For example, a dataset case named `vat` in a test named `price` and a separate
 test named `price::vat` produce the same id; the planner refuses the later
@@ -51,6 +69,31 @@ history.
 
 Files must end in `.test.php`. Discovery walks the test directory recursively
 and sorts the files.
+
+## Cataloged and ordinary definitions
+
+Cataloged and ordinary tests coexist in the same files. A cataloged definition
+uses only the scenario identifier as its definition name; the catalog owns the
+human-readable title:
+
+```php
+return [
+    test('Q04', function (): void {
+        // Verify the documented behavior.
+    }),
+    test('normalizes empty strings', function (): void {
+        // Ordinary technical regression.
+    }),
+];
+```
+
+Do not duplicate the catalog title in `Q04`; execution identity, exact
+targeting and failure history still use the file plus identifier. Dataset cases
+append their usual dataset identity and inherit the catalog title in reports.
+A skipped cataloged definition still counts as an implementation for catalog
+completeness: the specification question is whether verification exists, while
+execution reports remain responsible for whether it ran. See
+[Test catalogs](catalog.md).
 
 ## Arguments and datasets
 
@@ -98,7 +141,10 @@ failure history.
 
 ## Assertions
 
-`expect($actual)` returns a typed `Expectation`. For PSR-7 HTTP responses, see the optional [`expectResponse()` surface](http-assertions.md), including the strict `toHaveJson()` and the partial `toHaveJsonSubset()`. The available methods are:
+`expect($actual)` returns a typed `Expectation`. For PSR-7 HTTP responses,
+see the optional [`expectResponse()` surface](http-assertions.md), including
+the strict `toHaveJson()` and the partial `toHaveJsonSubset()`. The available
+methods are:
 
 | Method | Meaning |
 | --- | --- |
@@ -117,9 +163,9 @@ failure history.
 | `toBeFile()`, `toBeDirectory()` | Existing filesystem entry |
 | `toThrow($class, messageContains: $text)` | Invoke a callable and expect an exception |
 
-Every check has a negation: `notToBe`, `notToEqual`, `notToBeNull`,
-`notToContain`, `notToHaveKey`, `notToBeEmpty`. A negation shares the positive
-type check, so `notToContain()` on an integer is an assertion error, never a
+Available negations are `notToBe`, `notToEqual`, `notToBeNull`,
+`notToContain`, `notToHaveKey` and `notToBeEmpty`. A negation shares the
+positive type check, so `notToContain()` on an integer is an assertion error, never a
 passing check.
 
 `expect($value, 'the imported worksheet')` adds a context to every failure of
@@ -209,11 +255,11 @@ test('adds one day across a month boundary', function (): void {
 ```
 
 This is an author contract, not a proof by the engine. Declare every
-application class whose behavior participates in the result. The spike is
-disabled by default, applies per dataset case, excludes injected resources and
-runtime contexts, and only accepts scalar/array datasets. Read
-[Portable validation evidence](validation-evidence.md) before relying on it: helper files,
-transitive dependencies and side effects are not discovered.
+application class whose behavior participates in the result. The experimental
+feature is disabled by default, applies per dataset case, excludes injected
+resources and runtime contexts, and only accepts scalar/array datasets. Read
+[Portable validation evidence](validation-evidence.md) before relying on it:
+helper files, transitive dependencies and side effects are not discovered.
 
 ## Behavior and boundaries
 

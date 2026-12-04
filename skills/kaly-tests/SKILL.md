@@ -48,13 +48,20 @@ the regression fails for the expected reason before the fix. See the installed
 
 ## Select and verify
 
-Use the project's scripts and the installed runner's supported targeting options
-for focused diagnosis. Use `--changed --plan` to inspect candidate cases and
-resources, then `--changed` to execute the selection when it covers the behavior.
-Use `--changed=REF` when the selection should include committed branch changes.
+Use the project's scripts for focused diagnosis. When the installed runner
+supports direct targets, pass a test file or `FILE:LINE`, or use `--id=ID` with
+an exact case identity from the plan or report, including any dataset suffix.
+
+Use `--changed --plan` to inspect candidate cases and resources, then
+`--changed` to execute the selection when it covers the behavior. Use
+`--changed=REF` to include changes since the merge base with that Git ref.
 If the plan omits a relevant case or the dependency mapping is uncertain, check
 the mappings and widen the run. An empty plan provides no execution evidence.
-See the installed `selection.md` for fallback and failure-history behavior.
+Read the installed `selection.md` for fallback and failure-history behavior.
+
+When tooling needs structured output, use `--plan --json=FILE` for a plan and
+`--events=FILE` for live execution events where supported. Use distinct files
+for plans, run reports, events and evidence.
 
 Run the project's required integration checks across all required compositions.
 Safety nets such as the full fresh suite and the project's static analysis keep
@@ -63,14 +70,17 @@ their normal scope even during work that uses changed-file selection locally.
 ## Optional catalogs and validation evidence
 
 - If the project uses a supported test catalog, follow its scenario identifier
-  conventions. Keep the catalog's behavioral intent and the PHP assertions in
-  sync. Use the installed `catalog.md` for the supported inspection command.
-  A missing implementation is an inventory finding. An implemented entry still
-  needs assertions and execution to establish what was verified.
-- If the project explicitly enables experimental portable validation evidence,
-  read the installed `validation-evidence.md` before declaring inputs or
-  accepting reuse. Prefer fresh execution when input equivalence is uncertain.
-  Follow the project's trusted CI policy for publication.
+  conventions and name the implementing definition with the exact catalog ID.
+  Keep the behavioral intent and the PHP assertions in sync. Use
+  `--catalog-check` with the full configured inventory to inspect implementation
+  presence. That inspection plans definitions; use a test run to verify
+  behavior. Read the installed `catalog.md` for details.
+- If the project enables experimental portable validation evidence, read the
+  installed `validation-evidence.md` before declaring inputs or accepting
+  reuse. Where supported, declare class inputs with `reusable()` and relevant
+  file inputs with `dependsOnFiles()`. Prefer fresh execution when input
+  equivalence is uncertain. Follow the project's trusted CI policy for
+  publication.
 
 Report which commands ran, which behavior and compositions they covered, and
 the results. Call out failures, skipped or risky cases, and required checks you
