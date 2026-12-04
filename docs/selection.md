@@ -203,9 +203,10 @@ The same test can be executed against several compositions, for example one
 contract on SQLite and on PostgreSQL. A test id is the behaviour, not the
 environment, so it stays identical. The history is partitioned by the resources
 file that was actually resolved: `tests/resources.php` keeps the shared store,
-any other file gets `.kaly-tests/compositions/<path>.json`, named from the
-normalized path and never from its content, so editing a factory does not orphan
-previous failures.
+any other file gets `.kaly-tests/compositions/<normalized-path>-<hash>.json`,
+named from the normalized path and never from its content, so editing a factory
+does not orphan previous failures. The short path hash keeps distinct names such
+as `config/db/one.php` and `config/db-one.php` from sharing one history.
 
 Whether the file was found by convention or passed with `--resources` does not
 matter: the same file shares one history, two files never do. A nested

@@ -186,6 +186,11 @@ final class ChangedSelector
 
             $mapped = $this->selectMappedPath($path, $maps, $selectPrefix);
 
+            if ($mapped['missing'] !== []) {
+                $markFull('mapped target has no tests: ' . implode(', ', $mapped['missing']) . ' (' . $path . ')');
+                continue;
+            }
+
             if ($mapped['selected']) {
                 if (($module = $this->moduleOfSourcePath($path)) !== null) {
                     $this->selectConsumers($module, $dependencies, $maps, $selectPrefix);

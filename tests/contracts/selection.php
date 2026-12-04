@@ -311,6 +311,28 @@ function cli(string $root, array $arguments): array
 check(select($root, $config)->isEmpty(), 'A clean workspace selects no tests.');
 check(!select($root, $config)->fullRun, 'A clean workspace does not force a full run.');
 
+$monorepo = sys_get_temp_dir() . '/kaly-selection-monorepo-' . bin2hex(random_bytes(5));
+mkdir($monorepo . '/sub/src', 0o777, true);
+SmokeState::$fixtures[] = $monorepo;
+git($monorepo, ['init', '-b', 'main']);
+git($monorepo, ['config', 'user.email', 'test@example.com']);
+git($monorepo, ['config', 'user.name', 'Test']);
+git($monorepo, ['config', 'commit.gpgsign', 'false']);
+git($monorepo, ['config', 'diff.relative', 'true']);
+put($monorepo, 'sub/src/Booking.php', "<?php
+");
+git($monorepo, ['add', '-A']);
+git($monorepo, ['commit', '-m', 'base']);
+put($monorepo, 'sub/src/Booking.php', "<?php // changed
+");
+git($monorepo, ['add', '-A']);
+git($monorepo, ['commit', '-m', 'change']);
+$relativeChanges = (new GitChanges())->read($monorepo . '/sub', 'HEAD~1');
+check(
+    in_array('src/Booking.php', array_map(static fn ($change): string => $change->path, $relativeChanges), true),
+    'A relative Git diff still yields project-relative monorepo changes.',
+);
+
 put($root, 'src/Booking/Service.php', "<?php // changed\n");
 $selection = select($root, $config);
 checkSame(['tests/Booking/Other.test.php', 'tests/Booking/Service.test.php'], $selection->files, 'A Booking source change selects Booking tests.');
@@ -441,6 +463,26 @@ $selection = select($root, $config);
 check($selection->fullRun, 'A mapped Markdown asset with an empty target widens the selection.');
 checkContains('mapped target has no tests: tests/Missing', implode(' ', $selection->fullReasons), 'The empty mapped target is explicit.');
 
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'update markdown template']);
+put($root, 'templates/mail.txt', "Mail template\n");
+$config = SelectionConfig::create()
+    ->tests('tests')
+    ->map('templates/', 'tests/Missing/');
+$selection = select($root, $config);
+check($selection->fullRun, 'A missing general-source mapping widens even without a valid sibling.');
+checkContains('mapped target has no tests: tests/Missing', implode(' ', $selection->fullReasons), 'The missing general-source mapping is explicit.');
+
+put($root, 'tests/View/Mail.test.php', "<?php
+");
+$config = SelectionConfig::create()
+    ->tests('tests')
+    ->map('templates/', 'tests/View/')
+    ->map('templates/', 'tests/Missing/');
+$selection = select($root, $config);
+check($selection->fullRun, 'A missing sibling mapping widens even when another mapping selects a test.');
+checkContains('mapped target has no tests: tests/Missing', implode(' ', $selection->fullReasons), 'The missing sibling mapping remains explicit.');
+
 $root = sys_get_temp_dir() . '/kaly-selection-custom-' . bin2hex(random_bytes(5));
 mkdir($root, 0o777, true);
 SmokeState::$fixtures[] = $root;
@@ -495,6 +537,12 @@ git($root, ['checkout', '--', 'src/Agent/Pipeline.php']);
 put($root, 'src/Orphan/Thing.php', "<?php // changed\n");
 $selection = select($root, $config);
 check($selection->fullRun, 'A mapped source with no tests or consumers forces a full run.');
+checkContains('mapped target has no tests: suites/Orphan', implode(' ', $selection->fullReasons), 'The missing mapped target is reported.');
+git($root, ['checkout', '--', 'src/Orphan/Thing.php']);
+
+put($root, 'src/Unmapped/Thing.php', "<?php // changed\n");
+$selection = select($root, $config);
+check($selection->fullRun, 'An unmapped source module with no tests or consumers forces a full run.');
 checkContains('source module has no tests or consumers', implode(' ', $selection->fullReasons), 'The unmapped module is reported.');
 
 [$root, $config] = repository();
@@ -1485,10 +1533,63 @@ checkContains('fails on purpose', $shared, 'The shared history records the failu
 
 $result = cli($root, ['--tests=tests', '--resources=tests/alt.resources.php']);
 checkSame(1, $result['exit'], 'The alternative composition fails on the same case.');
-$composition = $root . '/.kaly-tests/compositions/tests-alt.resources.json';
-check(is_file($composition), 'A non-conventional resources file gets its own history.');
+$compositionMatches = glob($root . '/.kaly-tests/compositions/tests-alt.resources-*.json') ?: [];
+checkSame(1, count($compositionMatches), 'A non-conventional resources file gets its own history.');
+$composition = $compositionMatches[0];
 checkContains('fails on purpose', (string) file_get_contents($composition), 'The composition history records the failure.');
 checkSame($shared, (string) file_get_contents($root . '/.kaly-tests/failed.json'), 'The composition run leaves the shared history untouched.');
+
+put($root, 'config/db/one.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+
+return ResourceDefinitions::create();
+PHP);
+put($root, 'config/db-one.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+
+return ResourceDefinitions::create();
+PHP);
+$result = cli($root, ['--tests=tests', '--resources=config/db/one.php']);
+checkSame(1, $result['exit'], 'The slash composition fails on the same case.');
+$result = cli($root, ['--tests=tests', '--resources=config/db-one.php']);
+checkSame(1, $result['exit'], 'The hyphenated composition fails on the same case.');
+checkSame(
+    2,
+    count(glob($root . '/.kaly-tests/compositions/config-db-one-*.json') ?: []),
+    'Slash and hyphen composition aliases never share a failure-history file.',
+);
+
+put($root, 'config/cache', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+
+return ResourceDefinitions::create();
+PHP);
+put($root, 'config/cache.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+
+return ResourceDefinitions::create();
+PHP);
+$result = cli($root, ['--tests=tests', '--resources=config/cache']);
+checkSame(1, $result['exit'], 'The extensionless composition fails on the same case.');
+$result = cli($root, ['--tests=tests', '--resources=config/cache.php']);
+checkSame(1, $result['exit'], 'The PHP-suffixed composition fails on the same case.');
+checkSame(
+    2,
+    count(glob($root . '/.kaly-tests/compositions/config-cache-*.json') ?: []),
+    'Extensionless and PHP-suffixed compositions never share a failure-history file.',
+);
 
 $result = cli($root, ['--tests=tests', '--failed-history=var/custom.json']);
 checkSame(1, $result['exit'], 'The explicit history run fails on the same case.');
@@ -1546,7 +1647,7 @@ git($root, ['commit', '-m', 'nested resources file']);
 $result = cli($root, ['--tests=tests/Nested']);
 checkSame(0, $result['exit'], 'The nested inventory run succeeds.');
 check(
-    is_file($root . '/.kaly-tests/compositions/tests-Nested-resources.json'),
+    count(glob($root . '/.kaly-tests/compositions/tests-Nested-resources-*.json') ?: []) === 1,
     'A nested resources file is a distinct composition, implicit or not.',
 );
 
@@ -1615,5 +1716,26 @@ checkContains(
     $result['stdout'] . $result['stderr'],
     'A nested resources file is pointed at explicitly.',
 );
+
+[$root] = repository(true);
+put($root, 'tests/Exit.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('fails before exit', function (): void {
+        expect(1)->toBe(2);
+    }),
+    test('exits successfully', function (): void {
+        exit(0);
+    }),
+];
+PHP);
+$result = cli($root, ['--tests=tests', '--no-failed-history']);
+check($result['exit'] !== 0, 'A successful exit inside a test cannot mask a failed run.');
+checkContains('exited before completion', $result['stderr'], 'The incomplete sequential run is explicit.');
 
 echo 'OK: ' . \ContractHarnessState::$checks . " selection checks passed.\n";

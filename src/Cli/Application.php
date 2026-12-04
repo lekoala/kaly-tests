@@ -19,6 +19,7 @@ use Kaly\Tests\Execution\Parallel\WorkerRunner;
 use Kaly\Tests\Execution\RunResult;
 use Kaly\Tests\Execution\Runner;
 use Kaly\Tests\Execution\TestResult;
+use Kaly\Tests\Validation\EnvironmentFingerprint;
 use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Planning\PlanningResult;
 use Kaly\Tests\Planning\TestPlan;
@@ -142,6 +143,10 @@ use const STDOUT;
 final class Application
 {
     private readonly string $runId;
+
+    private bool $executionIncomplete = false;
+
+    private bool $shutdownGuardRegistered = false;
 
     public function __construct(private readonly string $root)
     {
@@ -958,46 +963,83 @@ final class Application
         }
 
         $executionStartedAt = hrtime(true);
+        $this->executionIncomplete = true;
 
-        if ($options['workers'] > 1) {
-            $binaryPath = $this->resolveBinaryPath($argv[0] ?? null);
-            $pool = new WorkerPool(
-                $this->root,
-                $binaryPath,
-                $bootstrapPath,
-                $resourcesPath,
-                $runContext,
-                $options['workerTimeout'],
-                null,
-                $recordCaseStart,
-                $recordCaseResult,
-                $recordWorkerError,
-                $options['environmentFingerprint'],
-                $parallelPlanPreparer,
-                $options['reuseFrom'] !== null || $options['writeEvidence'] !== null,
-            );
-            $raw = $pool->run($executionPlans, $effectiveErrors);
-        } else {
-            $pid = getmypid();
-            $workerContext = new WorkerContext($runContext, 1, $pid === false ? 0 : $pid);
-            $raw = (new Runner($resources, $workerContext))->run(
-                $executionPlans,
-                $recordCaseResult,
-                $recordCaseStart === null ? null : static fn (string $id) => $recordCaseStart($id, 1),
-            );
+        if (!$this->shutdownGuardRegistered) {
+            $this->shutdownGuardRegistered = true;
+            register_shutdown_function(function (): void {
+                if ($this->executionIncomplete) {
+                    fwrite(STDERR, "kaly-tests: test execution exited before completion; the run is incomplete.
+");
+                    exit(1);
+                }
+            });
+        }
 
-            if ($recordWorkerError !== null) {
-                foreach ($raw->runtimeErrors as $runtimeError) {
-                    $recordWorkerError($runtimeError['id'], $runtimeError['message'], 1);
+        $sequentialRuntimeErrors = [];
+
+        try {
+            if ($options['workers'] > 1) {
+                $binaryPath = $this->resolveBinaryPath($argv[0] ?? null);
+                $pool = new WorkerPool(
+                    $this->root,
+                    $binaryPath,
+                    $bootstrapPath,
+                    $resourcesPath,
+                    $runContext,
+                    $options['workerTimeout'],
+                    null,
+                    $recordCaseStart,
+                    $recordCaseResult,
+                    $recordWorkerError,
+                    $options['environmentFingerprint'],
+                    $parallelPlanPreparer,
+                    $options['reuseFrom'] !== null || $options['writeEvidence'] !== null,
+                );
+                $raw = $pool->run($executionPlans, $effectiveErrors);
+            } else {
+                $pid = getmypid();
+                $workerContext = new WorkerContext($runContext, 1, $pid === false ? 0 : $pid);
+                $sequentialProbe = ($options['reuseFrom'] !== null || $options['writeEvidence'] !== null)
+                    ? new EnvironmentFingerprint($options['environmentFingerprint'])
+                    : null;
+                $sequentialMutableEnvironment = $sequentialProbe?->mutableValidationValue();
+                $raw = (new Runner($resources, $workerContext, $sequentialProbe))->run(
+                    $executionPlans,
+                    $recordCaseResult,
+                    $recordCaseStart === null ? null : static fn (string $id) => $recordCaseStart($id, 1),
+                );
+
+                if ($sequentialProbe !== null) {
+                    foreach ($raw->results as $sequentialResult) {
+                        if (!is_string($sequentialResult->validationEnvironmentBefore)
+                            || !is_string($sequentialResult->validationEnvironmentAfter)
+                            || $sequentialResult->validationEnvironmentBefore !== $sequentialResult->validationEnvironmentAfter
+                            || $sequentialResult->validationEnvironmentBefore !== $sequentialMutableEnvironment
+                        ) {
+                            $sequentialRuntimeErrors[] = [
+                                'id' => $sequentialResult->id,
+                                'message' => 'Mutable PHP environment drifted during sequential validation evidence execution.',
+                            ];
+                        }
+                    }
+                }
+
+                if ($recordWorkerError !== null) {
+                    foreach (array_merge($raw->runtimeErrors, $sequentialRuntimeErrors) as $runtimeError) {
+                        $recordWorkerError($runtimeError['id'], $runtimeError['message'], 1);
+                    }
                 }
             }
+        } finally {
+            $this->executionIncomplete = false;
         }
 
         $executionMs = (hrtime(true) - $executionStartedAt) / 1_000_000;
         $executedResults = $raw->results;
-        $runtimeErrors = $raw->runtimeErrors;
+        $runtimeErrors = array_merge($raw->runtimeErrors, $sequentialRuntimeErrors);
 
-        if ($options['workers'] > 1 && isset($pool) && $pool->environmentDrifted()) {
+        if ($options['workers'] > 1 && $pool->environmentDrifted()) {
             $parallelEvidenceUnsafe = true;
 
             if ($verificationStats !== null && $verificationStats->disabledReason === null) {
@@ -2285,13 +2327,17 @@ final class Application
             $path = substr($path, strlen($root) + 1);
         }
 
+        $identity = $path;
+
         if (str_ends_with($path, '.php')) {
             $path = substr($path, 0, -4);
         }
 
         $slug = preg_replace('/[^A-Za-z0-9._-]+/', '-', str_replace('/', '-', $path));
 
-        return $slug === null || $slug === '' ? 'composition' : $slug;
+        $base = $slug === null || $slug === '' ? 'composition' : $slug;
+
+        return $base . '-' . substr(hash('sha256', $identity), 0, 12);
     }
 
     /**

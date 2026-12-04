@@ -80,7 +80,7 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--resources=FILE` | `<tests>/resources.php` | Resource definitions |
 | `--selection=FILE` | `<tests>/selection.php` | Selection configuration |
 | `--changed[=REF]` | off | Select from working-tree changes, optionally since a Git reference |
-| `--failed-history=FILE` | per resolved resources file: `.kaly-tests/failed.json` for `tests/resources.php`, `.kaly-tests/compositions/<path>.json` otherwise | Failure history store |
+| `--failed-history=FILE` | per resolved resources file: `.kaly-tests/failed.json` for `tests/resources.php`, `.kaly-tests/compositions/<normalized-path>-<hash>.json` otherwise | Failure history store |
 | `--no-failed-history` | off | Do not read or write failure history |
 | `--reuse-from=REF` | off | Reuse validation evidence attested for REF in Git notes (experimental) |
 | `--write-evidence=FILE` | off | Execute reusable cases and write a validation evidence artifact |

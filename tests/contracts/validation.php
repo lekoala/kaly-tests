@@ -168,6 +168,36 @@ checkSame('ci-a', $reuse['json']['tests'][0]['evidenceProducer'] ?? null, 'Origi
 checkSame($notesBefore, $notesAfter, 'Reusing evidence does not write Git notes.');
 checkSame([], glob($root . '/.kaly-tests/success-cache/*') ?: [], 'No local success-cache volume is used.');
 
+$mutableRoot = makeGitProject(<<<'PHP'
+return [
+    \Kaly\Tests\test('mutates precision', function (): void {
+        ini_set('precision', '7');
+        \Kaly\Tests\expect((int) ini_get('precision'))->toBe(7);
+    }),
+    \Kaly\Tests\test('observes mutated precision', function (): void {
+        \Kaly\Tests\expect((int) ini_get('precision'))->toBe(7);
+    })->reusable(),
+];
+PHP);
+$mutableWrite = runJson($mutableRoot, ['--bootstrap=bootstrap.php', '--write-evidence=mutable-evidence.json', '--evidence-producer=ci-a'], ['-d', 'precision=14']);
+checkSame(1, $mutableWrite['exit'], 'Mutable sequential environment drift fails the production run explicitly.');
+checkSame(0, $mutableWrite['json']['verification']['written'] ?? null, 'A case executed after mutable INI drift is not written as evidence.');
+check(!is_file($mutableRoot . '/mutable-evidence.json'), 'A drifted evidence run leaves no publishable artifact.');
+
+if (is_file($mutableRoot . '/mutable-evidence.json')) {
+    // Negative control: if a regression ever writes the unsafe artifact,
+    // publishing it must not make the following reuse successful.
+    runGit($mutableRoot, ['notes', '--ref=kaly-tests', 'add', '-f', '-F', 'mutable-evidence.json', 'HEAD']);
+}
+
+$mutableReuse = runCli($mutableRoot, [
+    '--bootstrap=bootstrap.php',
+    '--id=tests/evidence.test.php::observes mutated precision',
+    '--reuse-from=HEAD',
+], ['-d', 'precision=14']);
+checkSame(1, $mutableReuse['exit'], 'Mutable sequential environment evidence cannot produce a false successful reuse.');
+check(!str_contains($mutableReuse['stdout'], 'REUSED'), 'The mutable sequential case is not reused.');
+
 // Catalog titles are reporting metadata, not implicit evidence inputs. Reused
 // results therefore use the catalog title current at reporting time.
 $catalogEvidenceRoot = makeGitProject(<<<'PHP'
