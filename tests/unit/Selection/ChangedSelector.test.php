@@ -44,8 +44,10 @@ return [
         expect($selection->files())->toBe([]);
         expect($selection->fullRun)->toBeFalse();
     })
-        ->withNamed('existing readme', ['path' => 'README.md'])
-        ->withNamed('new documentation', ['path' => 'docs/guide.md']),
+        ->withDataset([
+            'existing readme' => ['path' => 'README.md'],
+            'new documentation' => ['path' => 'docs/guide.md'],
+        ]),
 
     test('test support file changes force a full run', function (TemporaryGitRepository $repository, string $path): void {
         $repository->put($path, "<?php // changed\n");
@@ -55,8 +57,10 @@ return [
         expect($selection->fullRun)->toBeTrue();
         expect(implode(' ', $selection->fullReasons))->toContain('test support file changed');
     })
-        ->withNamed('modified tracked file', ['path' => 'tests/support.php'])
-        ->withNamed('added support file', ['path' => 'tests/more-support.php']),
+        ->withDataset([
+            'modified tracked file' => ['path' => 'tests/support.php'],
+            'added support file' => ['path' => 'tests/more-support.php'],
+        ]),
 
     test('selection ignores inherited repository-location Git variables', function (TemporaryGitRepository $repository): void {
         $repository->put('src/Shared/Util.php', "<?php // changed\n");
