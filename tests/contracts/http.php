@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
+require __DIR__ . '/Harness.php';
 
 use Kaly\Tests\Assertion\AssertionFailure;
 use Kaly\Tests\Assertion\Assertions;
@@ -21,29 +22,6 @@ final class FailingReadStream extends Stream
     }
 }
 
-final class HttpHarnessState
-{
-    public static int $checks = 0;
-
-    /** @var list<string> */
-    public static array $directories = [];
-}
-
-function check(bool $condition, string $message): void
-{
-    HttpHarnessState::$checks++;
-
-    if (!$condition) {
-        fwrite(STDERR, 'FAIL: ' . $message . "\n");
-        exit(1);
-    }
-}
-
-function checkSame(mixed $expected, mixed $actual, string $message): void
-{
-    check($expected === $actual, $message . ' expected=' . var_export($expected, true) . ' actual=' . var_export($actual, true));
-}
-
 function failure(callable $callback): AssertionFailure
 {
     try {
@@ -54,70 +32,6 @@ function failure(callable $callback): AssertionFailure
 
     check(false, 'Expected an assertion failure.');
     exit(1);
-}
-
-function tempdir(string $prefix): string
-{
-    $dir = sys_get_temp_dir() . '/' . $prefix . bin2hex(random_bytes(5));
-    mkdir($dir, 0o777, true);
-    HttpHarnessState::$directories[] = $dir;
-
-    return $dir;
-}
-
-function removeTree(string $dir): void
-{
-    if (!is_dir($dir)) {
-        return;
-    }
-    $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
-    foreach ($iterator as $item) {
-        if (!$item instanceof SplFileInfo) {
-            continue;
-        }
-        $path = $item->getPathname();
-        if (!is_writable($path)) {
-            chmod($path, 0o777);
-        }
-        $item->isDir() ? rmdir($path) : unlink($path);
-    }
-    rmdir($dir);
-}
-
-register_shutdown_function(static function (): void {
-    foreach (HttpHarnessState::$directories as $directory) {
-        removeTree($directory);
-    }
-});
-
-/** @param list<string>|string $command @return array{exit:int,stdout:string,stderr:string} */
-function runProcess(array|string $command, string $cwd): array
-{
-    $stdoutFile = tempnam(sys_get_temp_dir(), 'kaly-http-out-');
-    $stderrFile = tempnam(sys_get_temp_dir(), 'kaly-http-err-');
-    check($stdoutFile !== false && $stderrFile !== false, 'Process capture files must be created.');
-
-    $process = proc_open(
-        $command,
-        [0 => ['pipe', 'r'], 1 => ['file', $stdoutFile, 'w'], 2 => ['file', $stderrFile, 'w']],
-        $pipes,
-        $cwd,
-    );
-
-    if (!is_resource($process)) {
-        unlink($stdoutFile);
-        unlink($stderrFile);
-        check(false, 'Process must start.');
-    }
-
-    fclose($pipes[0]);
-    $exit = proc_close($process);
-    $stdout = (string) file_get_contents($stdoutFile);
-    $stderr = (string) file_get_contents($stderrFile);
-    unlink($stdoutFile);
-    unlink($stderrFile);
-
-    return ['exit' => $exit, 'stdout' => $stdout, 'stderr' => $stderr];
 }
 
 Assertions::reset();
@@ -220,7 +134,7 @@ check(str_contains($failure->reason(), 'could not be read'), 'Stream read failur
 checkSame(3, $failingStream->tell(), 'A failed body read restores the original stream position.');
 
 // Runner integration: ordinary reporting, failure location and parallel execution.
-$root = tempdir('kaly-http-runner-');
+$root = makeTempDir('kaly-http-runner-');
 mkdir($root . '/tests');
 file_put_contents($root . '/tests/http.test.php', <<<'TEST'
 <?php
@@ -269,7 +183,7 @@ checkSame(1028, strlen($largeOutput['stdout']), 'Large stdout is captured comple
 checkSame(200000, strlen($largeOutput['stderr']), 'Large stderr is captured completely without deadlocking stdout.');
 
 // Isolated consumer installation: kaly-tests installs and executes without any PSR-7 package.
-$consumer = tempdir('kaly-http-consumer-');
+$consumer = makeTempDir('kaly-http-consumer-');
 file_put_contents($consumer . '/composer.json', json_encode([
     'require' => ['lekoala/kaly-tests' => 'dev-main'],
     'repositories' => [[
@@ -300,4 +214,4 @@ TEST);
 $plain = runProcess([PHP_BINARY, 'vendor/lekoala/kaly-tests/bin/kaly-tests', '--tests=tests'], $consumer);
 checkSame(0, $plain['exit'], 'A consumer without PSR-7 can execute ordinary tests.');
 
-echo 'HTTP contract harness completed (' . HttpHarnessState::$checks . " checks).\n";
+echo 'HTTP contract harness completed (' . ContractHarnessState::$checks . " checks).\n";

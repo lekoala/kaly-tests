@@ -29,6 +29,7 @@ use function Kaly\Tests\expect;
 use function Kaly\Tests\test;
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
+require __DIR__ . '/Harness.php';
 
 $expectedAssertions = getenv('KALY_TEST_EXPECT_ASSERTIONS');
 
@@ -38,101 +39,6 @@ if ($expectedAssertions !== false && (string) ini_get('zend.assertions') !== $ex
 }
 
 echo 'Parallel contract harness running with zend.assertions=' . ini_get('zend.assertions') . ".\n";
-
-final class ParallelCheckCounter
-{
-    public static int $count = 0;
-}
-
-function check(bool $condition, string $message): void
-{
-    ParallelCheckCounter::$count++;
-
-    if (!$condition) {
-        fwrite(STDERR, 'FAIL: ' . $message . "\n");
-        exit(1);
-    }
-}
-
-function checkSame(mixed $expected, mixed $actual, string $message): void
-{
-    ParallelCheckCounter::$count++;
-
-    if ($expected !== $actual) {
-        fwrite(
-            STDERR,
-            'FAIL: ' . $message . "\n"
-            . '  expected: ' . var_export($expected, true) . "\n"
-            . '  actual:   ' . var_export($actual, true) . "\n",
-        );
-        exit(1);
-    }
-}
-
-function makeTempDir(string $prefix): string
-{
-    $dir = rtrim(sys_get_temp_dir(), '/\\') . '/' . $prefix . '-' . bin2hex(random_bytes(6));
-
-    if (!mkdir($dir, 0o777, true) && !is_dir($dir)) {
-        fwrite(STDERR, 'FAIL: Cannot create temp dir: ' . $dir . "\n");
-        exit(1);
-    }
-
-    return $dir;
-}
-
-function removeTree(string $dir): bool
-{
-    if (!is_dir($dir)) {
-        return true;
-    }
-
-    // Git writes read-only object files, which unlink() cannot remove on
-    // Windows. Retry a few times after clearing the attribute so a transient
-    // handle cannot turn a clean harness into a false failure. Errors are
-    // silenced locally; the final is_dir() check is the authority.
-    for ($attempt = 0; $attempt < 5; $attempt++) {
-        set_error_handler(static fn (): bool => true);
-
-        try {
-            chmod($dir, 0o777);
-            $iterator = new RecursiveIteratorIterator(
-                new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
-                RecursiveIteratorIterator::CHILD_FIRST,
-            );
-
-            foreach ($iterator as $item) {
-                if (!$item instanceof SplFileInfo) {
-                    continue;
-                }
-
-                $pathname = $item->getPathname();
-                chmod($pathname, $item->isDir() ? 0o777 : 0o666);
-
-                if ($item->isDir()) {
-                    rmdir($pathname);
-                } else {
-                    unlink($pathname);
-                }
-            }
-
-            chmod($dir, 0o777);
-            rmdir($dir);
-        } finally {
-            restore_error_handler();
-        }
-
-        clearstatcache(true, $dir);
-
-        if (!is_dir($dir)) {
-            return true;
-        }
-
-        usleep(50_000);
-    }
-
-    return false;
-}
 
 function removeFile(string $path): void
 {
@@ -147,21 +53,6 @@ function removeFile(string $path): void
     } finally {
         restore_error_handler();
     }
-}
-
-function putFile(string $root, string $relative, string $contents): string
-{
-    $path = $root . '/' . ltrim($relative, '/');
-    $dir = dirname($path);
-
-    if (!is_dir($dir) && !mkdir($dir, 0o777, true) && !is_dir($dir)) {
-        fwrite(STDERR, 'FAIL: Cannot create directory: ' . $dir . "\n");
-        exit(1);
-    }
-
-    file_put_contents($path, $contents);
-
-    return $path;
 }
 
 /**
@@ -1710,7 +1601,7 @@ PHP, var_export($planErrLog, true)));
         'Mixed planning file is cached per worker: no worker required it more than once.',
     );
 
-    echo 'OK: ' . ParallelCheckCounter::$count . " parallel checks passed.\n";
+    echo 'OK: ' . ContractHarnessState::$checks . " parallel checks passed.\n";
 } finally {
     $leaked = [];
 

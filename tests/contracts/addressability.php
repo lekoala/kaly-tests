@@ -17,11 +17,7 @@ if (is_string($expectedAssertions) && ini_get('zend.assertions') !== $expectedAs
 echo 'Addressability contract harness running with zend.assertions=' . ini_get('zend.assertions') . ".\n";
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
-
-final class HarnessState
-{
-    public static int $checks = 0;
-}
+require __DIR__ . '/Harness.php';
 
 $fixtures = [];
 
@@ -34,33 +30,6 @@ register_shutdown_function(static function () use (&$fixtures): void {
 
     restore_error_handler();
 });
-
-function check(bool $condition, string $message): void
-{
-    HarnessState::$checks++;
-
-    if (!$condition) {
-        fwrite(STDERR, 'FAIL: ' . $message . "\n");
-
-        exit(1);
-    }
-}
-
-function checkSame(mixed $expected, mixed $actual, string $message): void
-{
-    if ($expected !== $actual) {
-        fwrite(STDERR, "FAIL: {$message}\n  expected: " . var_export($expected, true) . "\n  actual:   " . var_export($actual, true) . "\n");
-
-        exit(1);
-    }
-
-    HarnessState::$checks++;
-}
-
-function checkContains(string $needle, string $haystack, string $message): void
-{
-    check(str_contains($haystack, $needle), $message . ' (missing: ' . $needle . ')');
-}
 
 function removePath(string $path): void
 {
@@ -723,4 +692,4 @@ check(in_array($failingId, $history['failed'], true), 'A restricted run preserve
 check(in_array('tests/Missing.test.php::gone', $history['failed'], true), 'A restricted run does not prune missing unrelated files.');
 checkSame('contract-incomplete', $history['marker']['runId'] ?? null, 'A restricted run never clears an incomplete marker.');
 
-echo 'Addressability contract harness passed (' . HarnessState::$checks . " checks).\n";
+echo 'Addressability contract harness passed (' . \ContractHarnessState::$checks . " checks).\n";

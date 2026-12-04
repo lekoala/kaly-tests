@@ -1,18 +1,54 @@
 # Tests
 
-The default suite is the independent contract harness. It does not use the
-runner to judge the runner's own behavior: `tests/contracts/engine.php` and
-`tests/contracts/selection.php` are standalone PHP scripts with their own
-checks, and `tests/run.php` executes both in separate processes.
+The repository uses a deliberately hybrid verification architecture:
+
+1. `tests/contracts/` is the independent trust foundation. These harnesses use
+   plain PHP checks, explicit process exits, temporary fixtures and real CLI
+   invocations. They do not use Kaly Tests assertions or execution machinery to
+   judge the runner's own foundational behavior.
+2. `tests/unit/` is a small native self-test suite written with ordinary Kaly
+   Tests definitions. It covers component-level behavior where datasets,
+   exact targeting and explicit resource composition reduce maintenance cost.
+3. Black-box CLI contracts remain independent even when they exercise behavior
+   that also has component-level native coverage.
+
+`composer test` runs the independent contracts first and the native self-tests
+second. Maintainer and CI verification must use this complete fresh inventory;
+do not use changed-only selection or portable evidence reuse to decide whether
+this repository's own runner regressions need execution.
 
 ```sh
-composer test
+composer test             # contracts, then native self-tests
+composer test:contracts   # independent contract harnesses only
+composer test:unit        # native Kaly Tests self-tests only
 composer test:no-assertions
 ```
 
 `tests/run.php` forwards the current `zend.assertions` value explicitly to each
-child process, so `composer test:no-assertions` really runs both harnesses with
-assertions disabled.
+contract child process, and the Composer no-assertions command forwards the
+same setting to the native runner.
+
+## Contract harness support
+
+`tests/contracts/Harness.php` contains the small shared procedural layer for
+independent harnesses: explicit checks, temporary directory ownership, fixture
+file creation, process execution and cleanup. Process output is captured in
+files rather than drained from pipes, preserving the Windows pipe-buffer
+precaution. This layer intentionally stays small and does not depend on the
+runner being tested.
+
+## Native self-tests
+
+The native suite currently covers representative pure component behavior:
+
+- Markdown catalog parsing, including malformed scenario identifiers.
+- Selection behavior over real temporary Git repositories, with repository
+  creation and cleanup expressed as an explicit test resource.
+
+Migrated redundant checks are removed from the contract harnesses. Checks that
+protect assertion correctness, discovery, planning, execution, worker crash
+semantics, IPC, exit codes, failure history, evidence safety and other false
+green prevention mechanisms remain independent.
 
 ## PostgreSQL
 

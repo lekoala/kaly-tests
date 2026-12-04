@@ -1,0 +1,58 @@
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Tests\Selection\ChangedSelector;
+use Kaly\Tests\Selection\GitChanges;
+use Kaly\Tests\Selection\Selection;
+use Kaly\Tests\SelfTest\TemporaryGitRepository;
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+
+function selectSelfTestRepository(TemporaryGitRepository $repository): Selection
+{
+    return (new ChangedSelector($repository->config()))->select(
+        (new GitChanges())->read($repository->root()),
+        [],
+        $repository->root(),
+    );
+}
+
+return [
+    test('a shared module change selects its consumers', function (TemporaryGitRepository $repository): void {
+        $repository->put('src/Shared/Util.php', "<?php // changed\n");
+
+        $selection = selectSelfTestRepository($repository);
+        $files = $selection->files();
+        sort($files);
+
+        expect($selection->fullRun)->toBeFalse();
+        expect($files)->toBe([
+            'tests/Billing/Invoice.test.php',
+            'tests/Booking/Service.test.php',
+            'tests/Shared/Util.test.php',
+        ]);
+    }),
+
+    test('documentation-only changes are inert', function (TemporaryGitRepository $repository, string $path): void {
+        $repository->put($path, "# Changed\n");
+
+        $selection = selectSelfTestRepository($repository);
+
+        expect($selection->files())->toBe([]);
+        expect($selection->fullRun)->toBeFalse();
+    })
+        ->withNamed('existing readme', ['path' => 'README.md'])
+        ->withNamed('new documentation', ['path' => 'docs/guide.md']),
+
+    test('a test support file forces a full run', function (TemporaryGitRepository $repository): void {
+        $repository->put('tests/support.php', "<?php\n");
+
+        $selection = selectSelfTestRepository($repository);
+
+        expect($selection->fullRun)->toBeTrue();
+        expect(implode(' ', $selection->fullReasons))->toContain('test support file changed');
+    }),
+];

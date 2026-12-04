@@ -50,6 +50,7 @@ if (is_string($expectedAssertions) && ini_get('zend.assertions') !== $expectedAs
 echo 'Engine contract harness running with zend.assertions=' . ini_get('zend.assertions') . ".\n";
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
+require __DIR__ . '/Harness.php';
 require __DIR__ . '/Support.php';
 
 register_shutdown_function(static function (): void {
@@ -57,33 +58,6 @@ register_shutdown_function(static function (): void {
         removePath($directory);
     }
 });
-
-function check(bool $condition, string $message): void
-{
-    SmokeState::$checks++;
-
-    if (!$condition) {
-        fwrite(STDERR, 'FAIL: ' . $message . "\n");
-
-        exit(1);
-    }
-}
-
-function checkSame(mixed $expected, mixed $actual, string $message): void
-{
-    if ($expected !== $actual) {
-        fwrite(STDERR, "FAIL: {$message}\n  expected: " . var_export($expected, true) . "\n  actual: " . var_export($actual, true) . "\n");
-
-        exit(1);
-    }
-
-    SmokeState::$checks++;
-}
-
-function checkContains(string $needle, string $haystack, string $message): void
-{
-    check(str_contains($haystack, $needle), $message . ' (missing: ' . $needle . ')');
-}
 
 function fixture(string $code, string $filename = 'test.test.php'): string
 {
@@ -1180,4 +1154,4 @@ checkSame(2, $directoryReport['exit'], 'CLI refuses a directory as the JSON repo
 check(str_contains($directoryReport['stderr'], 'directory'), 'The JSON directory error is reported.');
 rmdir($reportDirectory);
 
-echo 'OK: ' . SmokeState::$checks . " engine checks passed.\n";
+echo 'OK: ' . \ContractHarnessState::$checks . " engine checks passed.\n";

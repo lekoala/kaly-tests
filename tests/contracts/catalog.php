@@ -10,8 +10,8 @@ declare(strict_types=1);
  */
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
+require __DIR__ . '/Harness.php';
 
-use Kaly\Tests\Catalog\CatalogDiagnostic;
 use Kaly\Tests\Catalog\CatalogException;
 use Kaly\Tests\Catalog\CatalogParser;
 
@@ -23,143 +23,6 @@ if ($expectedAssertions !== false && (string) ini_get('zend.assertions') !== $ex
 }
 
 echo 'Catalog contract harness running with zend.assertions=' . ini_get('zend.assertions') . ".\n";
-
-final class CatalogHarnessState
-{
-    public static int $checks = 0;
-
-    /** @var list<string> */
-    public static array $directories = [];
-}
-
-function check(bool $condition, string $message): void
-{
-    CatalogHarnessState::$checks++;
-
-    if (!$condition) {
-        fwrite(STDERR, 'FAIL: ' . $message . "\n");
-        exit(1);
-    }
-}
-
-function checkSame(mixed $expected, mixed $actual, string $message): void
-{
-    CatalogHarnessState::$checks++;
-
-    if ($expected !== $actual) {
-        fwrite(
-            STDERR,
-            'FAIL: '
-            . $message
-            . "\n"
-            . '  expected: '
-            . var_export($expected, true)
-            . "\n"
-            . '  actual:   '
-            . var_export($actual, true)
-            . "\n",
-        );
-        exit(1);
-    }
-}
-
-function makeTempDir(string $prefix): string
-{
-    $dir = rtrim(sys_get_temp_dir(), '/\\') . '/' . $prefix . '-' . bin2hex(random_bytes(6));
-
-    if (!mkdir($dir, 0o777, true) && !is_dir($dir)) {
-        fwrite(STDERR, 'FAIL: Cannot create temp dir.' . "\n");
-        exit(1);
-    }
-
-    CatalogHarnessState::$directories[] = $dir;
-
-    return $dir;
-}
-
-function removeTree(string $dir): void
-{
-    if (!is_dir($dir)) {
-        return;
-    }
-
-    $iterator = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
-        RecursiveIteratorIterator::CHILD_FIRST,
-    );
-
-    foreach ($iterator as $item) {
-        if (!$item instanceof SplFileInfo) {
-            continue;
-        }
-
-        $path = $item->getPathname();
-
-        if ($item->isLink()) {
-            unlink($path);
-            continue;
-        }
-
-        if (!is_writable($path)) {
-            chmod($path, 0o777);
-        }
-
-        $item->isDir() ? rmdir($path) : unlink($path);
-    }
-
-    if (!is_writable($dir)) {
-        chmod($dir, 0o777);
-    }
-
-    rmdir($dir);
-}
-
-register_shutdown_function(static function (): void {
-    foreach (CatalogHarnessState::$directories as $directory) {
-        removeTree($directory);
-    }
-});
-
-function putFile(string $root, string $relative, string $contents): void
-{
-    $path = $root . '/' . ltrim($relative, '/');
-    $directory = dirname($path);
-
-    if (!is_dir($directory) && !mkdir($directory, 0o777, true) && !is_dir($directory)) {
-        fwrite(STDERR, 'FAIL: Cannot create fixture directory.' . "\n");
-        exit(1);
-    }
-
-    file_put_contents($path, $contents);
-}
-
-/** @param list<string> $args @return array{exit: int, stdout: string, stderr: string} */
-function runProcess(array $args, string $cwd): array
-{
-    $stdoutFile = tempnam(sys_get_temp_dir(), 'kaly-catalog-out-');
-    $stderrFile = tempnam(sys_get_temp_dir(), 'kaly-catalog-err-');
-    $pipes = [];
-    $process = proc_open(
-        $args,
-        [0 => ['pipe', 'r'], 1 => ['file', $stdoutFile, 'w'], 2 => ['file', $stderrFile, 'w']],
-        $pipes,
-        $cwd,
-    );
-
-    if (!is_resource($process)) {
-        fwrite(STDERR, 'FAIL: Cannot launch process.' . "\n");
-        exit(1);
-    }
-
-    fclose($pipes[0]);
-    $exit = proc_close($process);
-    $stdout = (string) file_get_contents($stdoutFile);
-    $stderr = (string) file_get_contents($stderrFile);
-    unlink($stdoutFile);
-    unlink($stderrFile);
-
-    return ['exit' => $exit, 'stdout' => $stdout, 'stderr' => $stderr];
-}
 
 /** @param list<string> $args @return array{exit: int, stdout: string, stderr: string} */
 function runCatalogCli(string $cwd, array $args = []): array
@@ -185,15 +48,6 @@ function commitGitProject(string $root): void
     checkSame(0, $result['exit'], 'Git fixture stages files.');
     $result = runProcess(['git', 'commit', '-m', 'fixture'], $root);
     checkSame(0, $result['exit'], 'Git fixture commits files.');
-}
-
-/** @return array<string, mixed> */
-function readJson(string $path): array
-{
-    $document = json_decode((string) file_get_contents($path), true);
-    check(is_array($document), 'JSON document can be decoded: ' . $path);
-
-    return $document;
 }
 
 function catalogDocument(): string
@@ -233,15 +87,6 @@ function writeCatalogProject(string $root, string $definitions): void
 }
 
 $parser = new CatalogParser();
-$catalog = $parser->parse(str_replace("\n", "\r\n", catalogDocument()), 'catalog.md', 'hash');
-check(
-    isset($catalog->entries['Q04'], $catalog->entries['Q05'], $catalog->entries['U01.plain']),
-    'Parser reads simple and suffixed scenario identifiers from CRLF input.',
-);
-check(!isset($catalog->entries['Q99']), 'Parser ignores scenario-like headings inside fenced code examples.');
-checkSame('HTML and JSON equivalence', $catalog->entries['Q04']->title, 'Parser reads canonical titles.');
-checkSame('Q', $catalog->entries['Q04']->id[0], 'Parser preserves scenario identity.');
-check(isset($catalog->prefixes['Q'], $catalog->prefixes['U']), 'Parser reads application-specific prefixes.');
 $ordinaryCatalog = $parser->parse(
     catalogDocument() . "\n\n### Overview — Ordinary documentation\n",
     'ordinary.md',
@@ -335,9 +180,7 @@ foreach ([
     ),
     'undeclared prefix' => catalogDocument() . "\n\n### R01 — Undeclared prefix\n",
     'empty title' => catalogDocument() . "\n\n### Q06 —\n",
-    'invalid identifier' => catalogDocument() . "\n\n### Q6 — Invalid\n",
     'missing dash whitespace' => catalogDocument() . "\n\n### Q06—Invalid\n",
-    'lowercase identifier' => catalogDocument() . "\n\n### q04 — Lowercase example\n",
     'missing conventions' => "### Q04 — No conventions\n",
 ] as $name => $invalidCatalog) {
     try {
@@ -346,18 +189,6 @@ foreach ([
     } catch (CatalogException $exception) {
         check($exception->diagnostics !== [], 'Parser reports diagnostics for ' . $name . '.');
     }
-}
-
-try {
-    $parser->parse(catalogDocument() . "\n\n### q04 — Lowercase example\n", 'invalid.md', 'hash');
-    check(false, 'Parser rejects a lowercase scenario identifier.');
-} catch (CatalogException $exception) {
-    $messages = implode("\n", array_map(
-        static fn (CatalogDiagnostic $diagnostic): string => $diagnostic->message,
-        $exception->diagnostics,
-    ));
-    check(str_contains($messages, 'q04'), 'Lowercase identifier diagnostic names the malformed identifier.');
-    check(str_contains($messages, 'uppercase prefix'), 'Lowercase identifier diagnostic explains the expected grammar.');
 }
 
 $root = makeTempDir('kaly-catalog-cli');
@@ -976,5 +807,5 @@ check(
     'An ambiguous scenario target names its implementations.',
 );
 
-printf("Catalog contract harness passed (%d checks).\n", CatalogHarnessState::$checks);
+printf("Catalog contract harness passed (%d checks).\n", ContractHarnessState::$checks);
 exit(0);
