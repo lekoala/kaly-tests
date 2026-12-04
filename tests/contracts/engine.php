@@ -866,7 +866,8 @@ checkSame(0, PerCaseResource::$constructed, 'The later case never builds a test 
 );
 checkSame(TestStatus::Error, $brokenWorkerCleanup->results[0]->status, 'A failed worker acquisition with failing cleanup is an error.');
 check(str_contains($brokenWorkerCleanup->results[0]->message, 'broken worker factory failed'), 'The acquisition error stays primary.');
-check(str_contains($brokenWorkerCleanup->results[0]->message, 'worker cleanup failed'), 'The partial worker cleanup failure is not omitted.');
+checkSame(1, count($brokenWorkerCleanup->runtimeErrors), 'The deferred worker cleanup failure is a run-level error.');
+check(str_contains($brokenWorkerCleanup->runtimeErrors[0]['message'], 'worker cleanup failed'), 'The partial worker cleanup failure is not omitted.');
 
 WorkerResource::reset();
 [, $workerSkipped] = runCode(
@@ -945,6 +946,20 @@ try {
 
 checkSame(3, WorkerResource::$released, 'Runtime releases the worker scope when the callable throws.');
 checkSame(3, PerCaseResource::$released, 'Runtime releases the test resource when the callable throws.');
+
+WorkerResource::reset();
+PerCaseResource::reset();
+
+try {
+    $workerRuntime->invoke(static function (PerCaseResource $case, BrokenWorker $broken): void {});
+    check(false, 'Runtime should propagate the failed worker acquisition.');
+} catch (RuntimeException $exception) {
+    checkSame('worker factory failed', $exception->getMessage(), 'The failed worker acquisition remains the primary error.');
+}
+
+checkSame(1, PerCaseResource::$released, 'Runtime cleans up the active test resource after a later worker acquisition fails.');
+checkSame(1, WorkerResource::$released, 'Runtime still releases the worker dependency.');
+checkSame(['case', 'worker'], WorkerResource::$releaseOrder, 'Runtime releases test resources before their worker dependencies.');
 
 try {
     $runtime->invoke(static fn (\Kaly\Tests\Smoke\Unknown $unknown): null => null);

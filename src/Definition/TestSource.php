@@ -7,6 +7,7 @@ namespace Kaly\Tests\Definition;
 use ReflectionFunction;
 
 use function array_pop;
+use function count;
 use function explode;
 use function implode;
 use function is_int;
@@ -141,7 +142,13 @@ final class TestSource
             }
 
             if ($segment === '..') {
-                array_pop($segments);
+                $lastIndex = count($segments) - 1;
+
+                if ($lastIndex >= 0 && $segments[$lastIndex] !== '..') {
+                    array_pop($segments);
+                } elseif ($prefix === '') {
+                    $segments[] = '..';
+                }
 
                 continue;
             }

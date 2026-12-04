@@ -355,6 +355,9 @@ state is a provider defect; the engine cannot infer the integrity of arbitrary
 resources.
 
 When several releases fail, the container reports every failure in one
-`ResourceException`. A failed acquire releases the resources already acquired
-and invalidates a worker scope; later acquisitions are refused with the
-invalidation reason.
+`ResourceException`. A failed Worker-scope acquisition invalidates that worker
+scope immediately, so later acquisitions are refused with the invalidation reason.
+Worker release is nevertheless owned by the runtime or worker session: active
+Test resources are cleaned up first, then the Worker resources they depend on
+are released. A failed acquisition never closes a Worker dependency from under
+a Test resource that is still active.
