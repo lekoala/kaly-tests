@@ -79,7 +79,14 @@ function remove_tree(string $directory): bool
                 $path = $item->getPathname();
 
                 if ($item->isLink()) {
-                    unlink($path);
+                    // Windows represents directory symlinks as directories and
+                    // removes the link itself through rmdir(); POSIX unlinks it.
+                    if (PHP_OS_FAMILY === 'Windows' && $item->isDir()) {
+                        rmdir($path);
+                    } else {
+                        unlink($path);
+                    }
+
                     continue;
                 }
 
@@ -136,7 +143,7 @@ function write_file(string $root, string $relative, string $contents): string
  * @return array{exit: int, stdout: string, stderr: string}
  * @internal Runner-neutral test infrastructure primitive.
  */
-function run_process(array|string $command, string $cwd): array
+function run_process(array|string $command, string $cwd, ?array $environment = null): array
 {
     $stdoutFile = tempnam(sys_get_temp_dir(), 'kaly-test-process-out-');
     $stderrFile = tempnam(sys_get_temp_dir(), 'kaly-test-process-err-');

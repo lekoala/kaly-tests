@@ -16,6 +16,8 @@ use function array_merge;
 use function file_exists;
 use function implode;
 use function is_dir;
+use function getenv;
+use function is_array;
 use function mkdir;
 
 /**
@@ -102,13 +104,29 @@ final class TemporaryGitRepository
             ->module('Billing', 'Shared');
     }
 
+    /** @return array<string, string>|null */
+    private static function gitEnvironment(): ?array
+    {
+        $environment = getenv();
+
+        if (!is_array($environment)) {
+            return null;
+        }
+
+        foreach (['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GIT_PREFIX'] as $name) {
+            unset($environment[$name]);
+        }
+
+        return $environment;
+    }
+
     /** @param list<string> $arguments */
     public function git(array $arguments): string
     {
         $command = array_merge([$this->gitBinary, '-C', $this->root], $arguments);
 
         try {
-            $result = run_process($command, $this->root);
+            $result = run_process($command, $this->root, self::gitEnvironment());
         } catch (RuntimeException $exception) {
             throw new RuntimeException('Cannot start git ' . implode(' ', $arguments) . ': ' . $exception->getMessage(), 0, $exception);
         }

@@ -57,4 +57,29 @@ return [
     })
         ->withNamed('modified tracked file', ['path' => 'tests/support.php'])
         ->withNamed('added support file', ['path' => 'tests/more-support.php']),
+
+    test('selection ignores inherited repository-location Git variables', function (TemporaryGitRepository $repository): void {
+        $repository->put('src/Shared/Util.php', "<?php // changed\n");
+        $previous = [];
+
+        foreach (['GIT_DIR', 'GIT_WORK_TREE'] as $name) {
+            $previous[$name] = getenv($name);
+            putenv($name . '=' . $repository->root() . '/missing-' . strtolower($name));
+        }
+
+        try {
+            $selection = selectSelfTestRepository($repository);
+        } finally {
+            foreach ($previous as $name => $value) {
+                if ($value === false) {
+                    putenv($name);
+                } else {
+                    putenv($name . '=' . $value);
+                }
+            }
+        }
+
+        expect($selection->fullRun)->toBeFalse();
+        expect($selection->files())->toContain('tests/Booking/Service.test.php');
+    }),
 ];
