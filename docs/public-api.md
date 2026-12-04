@@ -148,8 +148,11 @@ nothing.
 is used. `--catalog=FILE` overrides that conventional path and must be readable.
 Catalog parsing is supervisor-only. `--catalog-check` requires an available
 catalog and the unrestricted inventory; selection, targeting, filtering,
-execution, evidence and worker options are rejected. It discovers and plans the
-inventory without acquiring resources, executing callbacks, starting workers or
+execution, failure-history, evidence and worker options are rejected, including
+`--allow-risky`, `--failed-history`, `--evidence-producer`, `--trust-producer`,
+`--environment-fingerprint` and `--worker-timeout` when explicitly supplied.
+It discovers and plans the inventory without acquiring resources, executing
+callbacks, starting workers or
 using failure history/evidence. `--require-complete` changes only the treatment
 of missing implementations. See [Test catalogs](catalog.md).
 

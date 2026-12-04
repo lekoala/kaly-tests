@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
+use Kaly\Tests\Catalog\CatalogDiagnostic;
 use Kaly\Tests\Catalog\CatalogException;
 use Kaly\Tests\Catalog\CatalogParser;
 
@@ -336,6 +337,7 @@ foreach ([
     'empty title' => catalogDocument() . "\n\n### Q06 —\n",
     'invalid identifier' => catalogDocument() . "\n\n### Q6 — Invalid\n",
     'missing dash whitespace' => catalogDocument() . "\n\n### Q06—Invalid\n",
+    'lowercase identifier' => catalogDocument() . "\n\n### q04 — Lowercase example\n",
     'missing conventions' => "### Q04 — No conventions\n",
 ] as $name => $invalidCatalog) {
     try {
@@ -344,6 +346,18 @@ foreach ([
     } catch (CatalogException $exception) {
         check($exception->diagnostics !== [], 'Parser reports diagnostics for ' . $name . '.');
     }
+}
+
+try {
+    $parser->parse(catalogDocument() . "\n\n### q04 — Lowercase example\n", 'invalid.md', 'hash');
+    check(false, 'Parser rejects a lowercase scenario identifier.');
+} catch (CatalogException $exception) {
+    $messages = implode("\n", array_map(
+        static fn (CatalogDiagnostic $diagnostic): string => $diagnostic->message,
+        $exception->diagnostics,
+    ));
+    check(str_contains($messages, 'q04'), 'Lowercase identifier diagnostic names the malformed identifier.');
+    check(str_contains($messages, 'uppercase prefix'), 'Lowercase identifier diagnostic explains the expected grammar.');
 }
 
 $root = makeTempDir('kaly-catalog-cli');
@@ -433,6 +447,22 @@ $result = runCatalogCli($root, ['--catalog=tests/catalog.md', '--no-catalog']);
 checkSame(2, $result['exit'], 'Conflicting catalog options are rejected.');
 $result = runCatalogCli($root, ['--require-complete']);
 checkSame(2, $result['exit'], 'Strict completeness requires catalog inspection.');
+
+foreach ([
+    '--allow-risky',
+    '--failed-history=history.json',
+    '--evidence-producer=local',
+    '--trust-producer=ci',
+    '--environment-fingerprint=contract',
+    '--worker-timeout=600',
+] as $incompatibleOption) {
+    $result = runCatalogCli($root, ['--catalog-check', $incompatibleOption]);
+    checkSame(2, $result['exit'], 'Catalog inspection rejects meaningless execution option ' . $incompatibleOption . '.');
+    check(
+        str_contains($result['stderr'], explode('=', $incompatibleOption, 2)[0]),
+        'Catalog incompatibility diagnostics name ' . $incompatibleOption . '.',
+    );
+}
 
 $beforeCatalog = (string) file_get_contents($root . '/tests/catalog.md');
 $result = runCatalogCli($root, ['--junit=tests/catalog.md']);

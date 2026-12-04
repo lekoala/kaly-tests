@@ -120,6 +120,7 @@ use const STDOUT;
  *   reuseFrom: ?string,
  *   writeEvidence: ?string,
  *   evidenceProducer: string,
+ *   evidenceProducerExplicit: bool,
  *   trustProducer: ?string,
  *   environmentFingerprint: ?string,
  *   events: ?string,
@@ -132,6 +133,7 @@ use const STDOUT;
  *   catalogCheck: bool,
  *   requireComplete: bool,
  *   workersExplicit: bool,
+ *   workerTimeoutExplicit: bool,
  *   help: bool
  * }
  *
@@ -1187,6 +1189,7 @@ final class Application
      *   reuseFrom: ?string,
      *   writeEvidence: ?string,
      *   evidenceProducer: string,
+     *   evidenceProducerExplicit: bool,
      *   trustProducer: ?string,
      *   environmentFingerprint: ?string,
      *   events: ?string,
@@ -1199,6 +1202,7 @@ final class Application
      *   catalogCheck: bool,
      *   requireComplete: bool,
      *   workersExplicit: bool,
+     *   workerTimeoutExplicit: bool,
      *   help: bool
      * }
      */
@@ -1229,6 +1233,7 @@ final class Application
             'reuseFrom' => null,
             'writeEvidence' => null,
             'evidenceProducer' => 'local',
+            'evidenceProducerExplicit' => false,
             'trustProducer' => null,
             'environmentFingerprint' => null,
             'events' => null,
@@ -1241,6 +1246,7 @@ final class Application
             'catalogCheck' => false,
             'requireComplete' => false,
             'workersExplicit' => false,
+            'workerTimeoutExplicit' => false,
             'help' => false,
         ];
 
@@ -1284,6 +1290,7 @@ final class Application
 
             if (str_starts_with($argument, '--evidence-producer=')) {
                 $options['evidenceProducer'] = trim(substr($argument, 20));
+                $options['evidenceProducerExplicit'] = true;
 
                 if ($options['evidenceProducer'] === '') {
                     throw new InvalidArgumentException('--evidence-producer requires a non-empty producer name.');
@@ -1431,6 +1438,7 @@ final class Application
 
             if (str_starts_with($argument, '--worker-timeout=')) {
                 $options['workerTimeout'] = $this->intValue($argument, 17, '--worker-timeout', 0);
+                $options['workerTimeoutExplicit'] = true;
                 continue;
             }
 
@@ -1522,6 +1530,12 @@ final class Application
                 '--progress' => $options['progress'],
                 '--write-evidence' => $options['writeEvidence'] !== null,
                 '--reuse-from' => $options['reuseFrom'] !== null,
+                '--allow-risky' => $options['allowRisky'],
+                '--failed-history' => $options['failedHistory'] !== null,
+                '--evidence-producer' => $options['evidenceProducerExplicit'],
+                '--trust-producer' => $options['trustProducer'] !== null,
+                '--environment-fingerprint' => $options['environmentFingerprint'] !== null,
+                '--worker-timeout' => $options['workerTimeoutExplicit'],
             ] as $option => $used) {
                 if ($used) {
                     $restrictions[] = $option;
@@ -2664,6 +2678,7 @@ Usage: kaly-tests [options] [FILE[:LINE]]
   --catalog=FILE        Load a Markdown test catalog (default: tests/catalog.md when present)
   --no-catalog          Disable test catalog loading
   --catalog-check       Inspect catalog implementation completeness without executing tests
+                        (rejects selection, targeting, execution and evidence options)
   --require-complete    Fail --catalog-check when documented scenarios are missing
   --plan                Print the plan without executing or acquiring resources
   --workers=N           Number of parallel worker processes (default: 1)
