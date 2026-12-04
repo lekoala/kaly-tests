@@ -367,28 +367,34 @@ or `null`; without a catalog the field is omitted.
 
 With `--catalog-check`, `--json=FILE` writes a distinct document with
 `schemaVersion: 1` and `kind: "catalog"`. Its top-level fields are `catalog`
-(`path` and content `sha256`), `inventoryComplete`, `totals`, `scenarios`,
-`uncataloged` and `diagnostics`. Totals count `documented`, `implemented`,
-`missing`, `unknownPrefixes`, `unknownScenarios`, `invalidReferences`,
-`duplicateImplementations` and `uncataloged` definitions. Scenario entries use
-implementation-inventory statuses (`implemented` or `missing`), never execution
-statuses, and list implementation ids plus source file and line. Diagnostics are
-objects with `type`, `message`, `file` and `line`.
+(`path` and content `sha256`), `inventoryComplete`, `inventoryStatus`,
+`totals`, `scenarios`, `uncataloged` and `diagnostics`. Totals count
+`documented`, `implemented`, `missing`, `unknownPrefixes`, `unknownScenarios`,
+`invalidReferences`, `duplicateImplementations` and `uncataloged` definitions.
+Scenario entries use implementation-inventory statuses (`implemented`,
+`missing` or `unknown` for an invalid inventory), never execution statuses,
+and list implementation ids plus source file and line. Diagnostics are objects
+with `type`, `message`, `file` and `line`.
 
-When planning fails, `inventoryComplete` is `false` and the totals are not a
-global completeness proof. A strict completeness failure still writes the
-report. Catalog inspection exits `0` for a valid report-only inspection, `1`
-for missing implementations in strict mode or invalid planning, and `2` for an
-invalid catalog, invalid references, duplicate implementations or invalid
-option combinations.
+When discovery or planning fails, `inventoryComplete` is `false`,
+`inventoryStatus` is `"invalid"`, implementation/missing/uncataloged totals and
+`uncataloged` are `null`, unproven scenarios are `unknown`, and no missing
+conclusion is emitted. Actionable `invalid-inventory` diagnostics are included
+where available. A strict completeness failure still writes the report.
+Catalog inspection exits `0` for a valid report-only inspection, `1` for
+missing implementations in strict mode or invalid discovery/planning, and `2`
+for an invalid catalog, invalid references, duplicate implementations or
+invalid option combinations.
 
-A `--json`, `--junit` or `--events` path that resolves to the failure history is rejected
+A `--json`, `--junit`, `--write-evidence` or `--events` path that resolves to the failure history is rejected
 before anything is read or written, and the CLI exits with `2`. A plan would
 otherwise replace the store with a planning document, and the next `--changed`
 run would silently lose the failures it should reselect. The comparison is
 canonical: dot and parent segments are collapsed, relative aliases are
 detected, and existing files or symlinked parent directories are resolved when
-possible.
+possible. The active catalog is protected by the same canonical comparison:
+report/evidence/event outputs and the resolved failure-history path may not
+overwrite it.
 
 ## Experimental portable validation evidence
 

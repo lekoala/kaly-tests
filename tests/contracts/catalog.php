@@ -166,6 +166,26 @@ function runCatalogCli(string $cwd, array $args = []): array
     return runProcess(array_merge([PHP_BINARY, dirname(__DIR__, 2) . '/bin/kaly-tests'], $args), $cwd);
 }
 
+function initGitProject(string $root): void
+{
+    foreach ([
+        ['git', 'init'],
+        ['git', 'config', 'user.email', 'catalog@example.test'],
+        ['git', 'config', 'user.name',  'Catalog Harness'],
+    ] as $command) {
+        $result = runProcess($command, $root);
+        checkSame(0, $result['exit'], 'Git fixture setup succeeds.');
+    }
+}
+
+function commitGitProject(string $root): void
+{
+    $result = runProcess(['git', 'add', '.'], $root);
+    checkSame(0, $result['exit'], 'Git fixture stages files.');
+    $result = runProcess(['git', 'commit', '-m', 'fixture'], $root);
+    checkSame(0, $result['exit'], 'Git fixture commits files.');
+}
+
 /** @return array<string, mixed> */
 function readJson(string $path): array
 {
@@ -228,6 +248,84 @@ $ordinaryCatalog = $parser->parse(
 );
 checkSame(3, count($ordinaryCatalog->entries), 'Ordinary documentation headings do not become scenario entries.');
 
+$appendixCatalog = $parser->parse(
+    catalogDocument() . "\n# Appendix\n\n| Name | Value |\n| --- | --- |\n| notes | ignored |\n",
+    'appendix.md',
+    'hash',
+);
+check(isset($appendixCatalog->entries['Q04']), 'A top-level appendix heading ends the prefix-conventions section.');
+
+$fencedCatalog = <<<'MD'
+    # Test catalog
+
+    ## Identifier conventions
+
+    | Prefix | Family |
+    | --- | --- |
+    | Q | Queries |
+
+    ````markdown
+    ```
+    ### Q98 — Inner fence
+    ```
+    ### Q99 — Still inside the outer fence
+    ````
+
+    ## Behavior
+
+    ### Q04 — Real scenario
+    MD;
+$parsedFences = $parser->parse($fencedCatalog, 'fences.md', 'hash');
+check(isset($parsedFences->entries['Q04']), 'A valid closing fence ends a fenced example.');
+check(
+    !isset($parsedFences->entries['Q98'], $parsedFences->entries['Q99']),
+    'Shorter inner fences do not close a longer outer fence.',
+);
+
+$unclosedCatalog = <<<'MD'
+    # Test catalog
+
+    ## Identifier conventions
+
+    | Prefix | Family |
+    | --- | --- |
+    | Q | Queries |
+
+    ````markdown
+    ### Q98 — Inside the example
+    ``` php
+    ### Q05 — Ignored before a valid close
+    ````
+
+    ## Behavior
+
+    ### Q04 — Real scenario
+    MD;
+$parsedUnclosed = $parser->parse($unclosedCatalog, 'unclosed.md', 'hash');
+check(isset($parsedUnclosed->entries['Q04']), 'A valid longer closing fence is still accepted.');
+check(
+    !isset($parsedUnclosed->entries['Q98'], $parsedUnclosed->entries['Q05']),
+    'A fence marker with trailing example text is not a valid closing fence.',
+);
+
+foreach ([
+    'empty family' => str_replace(
+        '| Q | Queries |',
+        '| Q |  |',
+        "## Identifier conventions\n\n| Prefix | Family |\n| --- | --- |\n| Q | Queries |\n",
+    ),
+    'malformed table header' => "## Identifier conventions\n\n| Name | Family |\n| --- | --- |\n| Q | Queries |\n",
+    'missing table separator' => "## Identifier conventions\n\n| Prefix | Family |\n| Q | Queries |\n",
+    'empty prefix cell' => "## Identifier conventions\n\n| Prefix | Family |\n| --- | --- |\n|| Q | Queries |\n",
+] as $name => $invalidTable) {
+    try {
+        $parser->parse($invalidTable, 'invalid-table.md', 'hash');
+        check(false, 'Parser rejects an ' . $name . '.');
+    } catch (CatalogException $exception) {
+        check($exception->diagnostics !== [], 'Parser reports diagnostics for an ' . $name . '.');
+    }
+}
+
 foreach ([
     'duplicate scenario' => str_replace(
         '### Q05 — Missing scenario',
@@ -237,6 +335,7 @@ foreach ([
     'undeclared prefix' => catalogDocument() . "\n\n### R01 — Undeclared prefix\n",
     'empty title' => catalogDocument() . "\n\n### Q06 —\n",
     'invalid identifier' => catalogDocument() . "\n\n### Q6 — Invalid\n",
+    'missing dash whitespace' => catalogDocument() . "\n\n### Q06—Invalid\n",
     'missing conventions' => "### Q04 — No conventions\n",
 ] as $name => $invalidCatalog) {
     try {
@@ -344,6 +443,20 @@ checkSame(
     'A rejected output artifact leaves the catalog unchanged.',
 );
 
+foreach (['tests/catalog.md', 'tests/./catalog.md', 'tests/../tests/catalog.md'] as $historyAlias) {
+    $result = runCatalogCli($root, ['--failed-history=' . $historyAlias]);
+    checkSame(2, $result['exit'], 'The resolved failure-history path cannot overwrite the active catalog.');
+    check(
+        str_contains($result['stderr'], 'failure-history path'),
+        'Failure-history catalog collisions are actionable.',
+    );
+}
+checkSame(
+    $beforeCatalog,
+    (string) file_get_contents($root . '/tests/catalog.md'),
+    'Rejected failure-history invocations leave the catalog unchanged.',
+);
+
 $result = runCatalogCli($root, ['--no-catalog', '--json=no-catalog.json']);
 checkSame(0, $result['exit'], 'Catalog semantics can be disabled.');
 $noCatalog = readJson($root . '/no-catalog.json');
@@ -355,24 +468,27 @@ check(
 $explicitRoot = makeTempDir('kaly-catalog-explicit');
 putFile($explicitRoot, 'docs/test-catalog.md', catalogDocument());
 putFile($explicitRoot, 'tests/one.test.php', <<<'PHP'
-<?php
+    <?php
 
-declare(strict_types=1);
+    declare(strict_types=1);
 
-return \Kaly\Tests\test('Q04', function (): void {});
-PHP);
+    return \Kaly\Tests\test('Q04', function (): void {});
+    PHP);
 $result = runCatalogCli($explicitRoot, ['--catalog=docs/test-catalog.md', '--catalog-check']);
 checkSame(0, $result['exit'], 'An explicit catalog path overrides the conventional location.');
-check(str_contains($result['stdout'], 'Catalog: docs/test-catalog.md'), 'Catalog reports use the explicit project-relative path.');
+check(
+    str_contains($result['stdout'], 'Catalog: docs/test-catalog.md'),
+    'Catalog reports use the explicit project-relative path.',
+);
 
 $noCatalogRoot = makeTempDir('kaly-catalog-absent');
 putFile($noCatalogRoot, 'tests/one.test.php', <<<'PHP'
-<?php
+    <?php
 
-declare(strict_types=1);
+    declare(strict_types=1);
 
-return \Kaly\Tests\test('ordinary', function (): void {});
-PHP);
+    return \Kaly\Tests\test('ordinary', function (): void {});
+    PHP);
 $result = runCatalogCli($noCatalogRoot, ['--catalog-check']);
 checkSame(2, $result['exit'], 'Catalog inspection requires an available catalog.');
 $result = runCatalogCli($noCatalogRoot, ['--catalog=missing.md']);
@@ -385,6 +501,73 @@ checkSame(0, $result['exit'], 'A valid empty inventory is reportable.');
 check(
     str_contains($result['stdout'], 'MISSING Q04 — HTML and JSON equivalence'),
     'An empty inventory reports every scenario as missing.',
+);
+
+$invalidDiscoveryRoot = makeTempDir('kaly-catalog-invalid-discovery');
+putFile($invalidDiscoveryRoot, 'tests/catalog.md', catalogDocument());
+putFile($invalidDiscoveryRoot, 'tests/one.test.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    echo 'discovery side effect';
+
+    return \Kaly\Tests\test('Q04', function (): void {});
+    PHP);
+$result = runCatalogCli($invalidDiscoveryRoot, ['--catalog-check', '--json=invalid-discovery.json']);
+checkSame(
+    1,
+    $result['exit'],
+    'Catchable discovery failures make catalog inspection invalid rather than a configuration error.',
+);
+check(
+    !str_contains($result['stdout'], 'MISSING Q04'),
+    'Invalid discovery suppresses missing-implementation conclusions.',
+);
+check(
+    str_contains($result['stdout'], 'Missing implementations:    unavailable'),
+    'Invalid discovery suppresses authoritative completeness totals.',
+);
+$invalidDiscovery = readJson($invalidDiscoveryRoot . '/invalid-discovery.json');
+checkSame(
+    'invalid',
+    $invalidDiscovery['inventoryStatus'] ?? null,
+    'Invalid discovery writes an explicitly invalid structured report.',
+);
+checkSame(null, $invalidDiscovery['totals']['missing'], 'Invalid discovery writes no missing total.');
+checkSame(
+    'unknown',
+    $invalidDiscovery['scenarios'][0]['status'] ?? null,
+    'Invalid discovery marks unproven scenario status as unknown.',
+);
+checkSame(
+    'invalid-inventory',
+    $invalidDiscovery['diagnostics'][0]['type'] ?? null,
+    'Invalid discovery includes actionable diagnostics.',
+);
+
+$invalidPlanningRoot = makeTempDir('kaly-catalog-invalid-planning');
+putFile($invalidPlanningRoot, 'tests/catalog.md', catalogDocument());
+putFile($invalidPlanningRoot, 'tests/one.test.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    return \Kaly\Tests\test('Q04', function (MissingCatalogResource $resource): void {});
+    PHP);
+$result = runCatalogCli($invalidPlanningRoot, ['--catalog-check', '--json=invalid-planning.json']);
+checkSame(1, $result['exit'], 'Planning failures make catalog inspection invalid.');
+check(
+    !str_contains($result['stdout'], 'MISSING Q05'),
+    'Invalid planning suppresses missing-implementation conclusions.',
+);
+$invalidPlanning = readJson($invalidPlanningRoot . '/invalid-planning.json');
+checkSame(false, $invalidPlanning['inventoryComplete'] ?? null, 'Invalid planning marks the inventory incomplete.');
+checkSame(null, $invalidPlanning['totals']['implemented'], 'Invalid planning writes no implemented total.');
+checkSame(
+    'invalid-inventory',
+    $invalidPlanning['diagnostics'][0]['type'] ?? null,
+    'Invalid planning includes actionable diagnostics.',
 );
 
 $sideEffectRoot = makeTempDir('kaly-catalog-planning');
@@ -432,6 +615,7 @@ writeCatalogProject($invalidReferenceRoot, <<<'PHP'
 
     return [
         \Kaly\Tests\test('Q99', function (): void {}),
+        \Kaly\Tests\test('R01', function (): void {}),
         \Kaly\Tests\test('U01.2grid', function (): void {}),
     ];
     PHP);
@@ -439,6 +623,7 @@ $result = runCatalogCli($invalidReferenceRoot, ['--catalog-check', '--json=inval
 checkSame(2, $result['exit'], 'Unknown and malformed references fail catalog inspection.');
 $invalid = readJson($invalidReferenceRoot . '/invalid.json');
 checkSame(1, $invalid['totals']['unknownScenarios'] ?? null, 'Unknown scenarios are reported distinctly.');
+checkSame(1, $invalid['totals']['unknownPrefixes'] ?? null, 'Unknown prefixes remain distinct from unknown scenarios.');
 checkSame(1, $invalid['totals']['invalidReferences'] ?? null, 'Malformed references are reported distinctly.');
 
 $duplicateRoot = makeTempDir('kaly-catalog-duplicates');
@@ -464,6 +649,199 @@ check(
     str_contains($result['stdout'], 'duplicate implementation'),
     'Duplicate implementations include actionable diagnostics.',
 );
+
+$lifecycleRoot = makeTempDir('kaly-catalog-lifecycle');
+writeCatalogProject($lifecycleRoot, <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    return \Kaly\Tests\test('Q04', function (): void {
+        \Kaly\Tests\expect(1)->toBe(1);
+    });
+    PHP);
+$result = runCatalogCli($lifecycleRoot, ['--catalog-check', '--require-complete']);
+checkSame(1, $result['exit'], 'Strict completeness initially reports the missing scenario.');
+putFile($lifecycleRoot, 'tests/missing.test.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    return [
+        \Kaly\Tests\test('Q05', function (): void {
+            \Kaly\Tests\expect(2)->toBe(2);
+        }),
+        \Kaly\Tests\test('U01.plain', function (): void {
+            \Kaly\Tests\expect(3)->toBe(3);
+        }),
+    ];
+    PHP);
+$result = runCatalogCli($lifecycleRoot, ['--catalog-check', '--require-complete']);
+checkSame(0, $result['exit'], 'Strict completeness succeeds after the missing definition is added.');
+unlink($lifecycleRoot . '/tests/missing.test.php');
+$result = runCatalogCli($lifecycleRoot, ['--catalog-check', '--require-complete']);
+checkSame(1, $result['exit'], 'Removing the definition restores its missing status.');
+$catalogWithoutQ05 = str_replace("### Q05 — Missing scenario\n", '', catalogDocument());
+putFile($lifecycleRoot, 'tests/catalog.md', $catalogWithoutQ05);
+putFile($lifecycleRoot, 'tests/missing.test.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    return \Kaly\Tests\test('Q05', function (): void {});
+    PHP);
+$result = runCatalogCli($lifecycleRoot, ['--catalog-check']);
+checkSame(2, $result['exit'], 'Removing a specification exposes its remaining PHP reference.');
+check(
+    str_contains($result['stdout'], 'unknown catalog scenario'),
+    'Removed specifications produce unknown-scenario diagnostics.',
+);
+
+$titleRoot = makeTempDir('kaly-catalog-title');
+writeCatalogProject($titleRoot, <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    return \Kaly\Tests\test('Q04', function (int $value): void {
+        \Kaly\Tests\expect($value)->toBe(2);
+    })->with([1], [2]);
+    PHP);
+$exactId = 'tests/one.test.php::Q04::#1';
+$result = runCatalogCli($titleRoot, ['--id=' . $exactId, '--failed-history=history.json']);
+checkSame(1, $result['exit'], 'Exact dataset targeting executes the failing cataloged case.');
+$history = readJson($titleRoot . '/history.json');
+check(
+    in_array($exactId, $history['failed'] ?? [], true),
+    'Failure history records unchanged dataset execution identities.',
+);
+putFile(
+    $titleRoot,
+    'tests/catalog.md',
+    str_replace('HTML and JSON equivalence', 'Replacement canonical title', catalogDocument()),
+);
+$result = runCatalogCli($titleRoot, ['--id=' . $exactId, '--failed-history=history.json']);
+checkSame(1, $result['exit'], 'A catalog title change preserves exact dataset targeting.');
+check(
+    str_contains($result['stdout'], $exactId . ' — Replacement canonical title'),
+    'A catalog title changes only report metadata, not execution identity.',
+);
+check(
+    !str_contains((string) file_get_contents($titleRoot . '/history.json'), 'Replacement canonical title'),
+    'Failure history does not depend on canonical catalog titles.',
+);
+
+$selectedRoot = makeTempDir('kaly-catalog-selected');
+writeCatalogProject($selectedRoot, <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    return \Kaly\Tests\test('Q04', function (): void {
+        \Kaly\Tests\expect(1)->toBe(1);
+    });
+    PHP);
+putFile($selectedRoot, 'tests/unrelated.test.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    return \Kaly\Tests\test('Q99', function (): void {});
+    PHP);
+initGitProject($selectedRoot);
+commitGitProject($selectedRoot);
+file_put_contents(
+    $selectedRoot . '/tests/one.test.php',
+    (string) file_get_contents($selectedRoot . '/tests/one.test.php') . "\n// changed\n",
+);
+$result = runCatalogCli($selectedRoot, ['--changed']);
+checkSame(0, $result['exit'], 'Selected execution does not load unrelated definitions for catalog inspection.');
+check(
+    !str_contains($result['stderr'], 'unknown catalog scenario'),
+    'Unselected invalid catalog references are not treated as global completeness errors.',
+);
+
+$partialDuplicateRoot = makeTempDir('kaly-catalog-partial-duplicates');
+writeCatalogProject($partialDuplicateRoot, <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    return \Kaly\Tests\test('Q04', function (): void {});
+    PHP);
+putFile($partialDuplicateRoot, 'tests/two.test.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    return \Kaly\Tests\test('Q04', function (): void {});
+    PHP);
+initGitProject($partialDuplicateRoot);
+commitGitProject($partialDuplicateRoot);
+file_put_contents(
+    $partialDuplicateRoot . '/tests/one.test.php',
+    (string) file_get_contents($partialDuplicateRoot . '/tests/one.test.php') . "\n// changed one\n",
+);
+file_put_contents(
+    $partialDuplicateRoot . '/tests/two.test.php',
+    (string) file_get_contents($partialDuplicateRoot . '/tests/two.test.php') . "\n// changed two\n",
+);
+$result = runCatalogCli($partialDuplicateRoot, ['--changed']);
+checkSame(2, $result['exit'], 'Observed duplicate implementations in partial discovery are rejected.');
+check(!str_contains($result['stdout'], 'MISSING'), 'Partial duplicate rejection does not claim global completeness.');
+
+$invalidChangedRoot = makeTempDir('kaly-catalog-invalid-changed');
+putFile($invalidChangedRoot, 'tests/catalog.md', '### Q04 — Invalid without conventions' . "\n");
+putFile($invalidChangedRoot, 'tests/one.test.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    return \Kaly\Tests\test('ordinary', function (): void {});
+    PHP);
+initGitProject($invalidChangedRoot);
+commitGitProject($invalidChangedRoot);
+$result = runCatalogCli($invalidChangedRoot, ['--changed']);
+checkSame(2, $result['exit'], 'An invalid active catalog fails even when changed-file selection is empty.');
+
+$parallelRoot = makeTempDir('kaly-catalog-parallel-workers');
+$parallelCatalog = "# Test catalog\n\n## Identifier conventions\n\n| Prefix | Family |\n| --- | --- |\n| Q | Queries |\n\n## Behavior\n";
+$parallelDefinition = <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    return \Kaly\Tests\test('@@ID@@', function (): void {
+        usleep(50_000);
+        \Kaly\Tests\expect(@@VALUE@@)->toBe(@@VALUE@@);
+    });
+    PHP;
+for ($i = 1; $i <= 4; $i++) {
+    $id = sprintf('Q%02d', $i);
+    $parallelCatalog .= "\n### " . $id . ' — Parallel scenario ' . $i . "\n";
+    putFile(
+        $parallelRoot,
+        'tests/q' . $i . '.test.php',
+        str_replace(['@@ID@@', '@@VALUE@@'], [$id, (string) $i], $parallelDefinition),
+    );
+}
+putFile($parallelRoot, 'tests/catalog.md', $parallelCatalog);
+$result = runCatalogCli($parallelRoot, ['--workers=2', '--json=parallel-workers.json']);
+checkSame(0, $result['exit'], 'Cataloged scenarios execute with multiple workers.');
+$parallelWorkers = readJson($parallelRoot . '/parallel-workers.json');
+$workerIds = [];
+$catalogedResults = 0;
+foreach ($parallelWorkers['tests'] ?? [] as $case) {
+    if (isset($case['workerId'])) {
+        $workerIds[$case['workerId']] = true;
+    }
+
+    if (($case['catalog']['id'] ?? null) !== null) {
+        $catalogedResults++;
+    }
+}
+checkSame(4, $catalogedResults, 'Every parallel cataloged result retains supervisor-resolved metadata.');
+check(count($workerIds) > 1, 'Parallel metadata parity uses genuinely multiple executing workers.');
 
 $malformedRoot = makeTempDir('kaly-catalog-malformed');
 putFile(

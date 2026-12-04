@@ -290,6 +290,100 @@ checkSame('ci-a', $reuse['json']['tests'][0]['evidenceProducer'] ?? null, 'Origi
 checkSame($notesBefore, $notesAfter, 'Reusing evidence does not write Git notes.');
 checkSame([], glob($root . '/.kaly-tests/success-cache/*') ?: [], 'No local success-cache volume is used.');
 
+// Catalog titles are reporting metadata, not implicit evidence inputs. Reused
+// results therefore use the catalog title current at reporting time.
+$catalogEvidenceRoot = makeGitProject(<<<'PHP'
+return [
+    \Kaly\Tests\test('Q04', function (): void {
+        \Kaly\Tests\expect(\CacheFixture\Subject::value())->toBe(42);
+    })->reusable(\CacheFixture\Subject::class),
+];
+PHP);
+putFile($catalogEvidenceRoot, 'tests/catalog.md', <<<'MD'
+# Test catalog
+
+## Identifier conventions
+
+| Prefix | Family |
+| --- | --- |
+| Q | Queries |
+
+## Behavior
+
+### Q04 — Original canonical title
+MD);
+commitFiles($catalogEvidenceRoot, ['tests/catalog.md', 'tests/evidence.test.php'], 'catalog evidence');
+$catalogEvidenceWrite = runJson($catalogEvidenceRoot, ['--bootstrap=bootstrap.php', '--write-evidence=evidence.json', '--evidence-producer=ci-a']);
+checkSame(0, $catalogEvidenceWrite['exit'], 'Cataloged evidence production passes.');
+publishEvidence($catalogEvidenceRoot);
+putFile(
+    $catalogEvidenceRoot,
+    'tests/catalog.md',
+    str_replace('Original canonical title', 'Current canonical title', (string) file_get_contents($catalogEvidenceRoot . '/tests/catalog.md')),
+);
+$catalogEvidenceReuse = runJson($catalogEvidenceRoot, ['--bootstrap=bootstrap.php', '--reuse-from=HEAD']);
+checkSame(0, $catalogEvidenceReuse['exit'], 'Cataloged evidence reuse passes after a title-only catalog edit.');
+checkSame(1, $catalogEvidenceReuse['json']['verification']['reused'] ?? null, 'A catalog title alone does not invalidate portable evidence.');
+check(
+    str_contains($catalogEvidenceReuse['stdout'], 'tests/evidence.test.php::Q04 — Current canonical title'),
+    'Reused validation results receive the current canonical catalog title.',
+);
+checkSame('Q04', $catalogEvidenceReuse['json']['tests'][0]['catalog']['id'] ?? null, 'Reused validation results retain catalog metadata in JSON.');
+
+// An explicit catalog file dependency is part of portable evidence and of
+// conservative changed-file selection when the application declares both.
+$catalogDependencyRoot = makeGitProject(<<<'PHP'
+return [
+    \Kaly\Tests\test('Q04', function (): void {
+        \Kaly\Tests\expect(\CacheFixture\Subject::value())->toBe(42);
+    })->reusable(\CacheFixture\Subject::class)->dependsOnFiles('tests/catalog.md'),
+];
+PHP);
+putFile($catalogDependencyRoot, 'tests/catalog.md', <<<'MD'
+# Test catalog
+
+## Identifier conventions
+
+| Prefix | Family |
+| --- | --- |
+| Q | Queries |
+
+## Behavior
+
+### Q04 — Declared specification dependency
+MD);
+putFile($catalogDependencyRoot, 'tests/selection.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Tests\Selection\SelectionConfig;
+
+return SelectionConfig::create()
+    ->tests('tests')
+    ->invalidateOn('tests/catalog.md');
+PHP);
+commitFiles($catalogDependencyRoot, ['tests/catalog.md', 'tests/evidence.test.php', 'tests/selection.php'], 'catalog dependency');
+$catalogDependencyWrite = runJson($catalogDependencyRoot, ['--bootstrap=bootstrap.php', '--write-evidence=evidence.json']);
+checkSame(0, $catalogDependencyWrite['exit'], 'Explicit catalog dependency evidence production passes.');
+publishEvidence($catalogDependencyRoot);
+$catalogDependencyClone = cloneProject($catalogDependencyRoot);
+$catalogDependencyReuse = runJson($catalogDependencyClone, ['--bootstrap=bootstrap.php', '--reuse-from=' . head($catalogDependencyRoot)]);
+checkSame(1, $catalogDependencyReuse['json']['verification']['reused'] ?? null, 'Explicit catalog dependencies remain portable across checkouts.');
+putFile(
+    $catalogDependencyClone,
+    'tests/catalog.md',
+    str_replace('Declared specification dependency', 'Changed specification dependency', (string) file_get_contents($catalogDependencyClone . '/tests/catalog.md')),
+);
+$catalogDependencyChange = runJson($catalogDependencyClone, ['--bootstrap=bootstrap.php', '--changed', '--no-failed-history', '--reuse-from=' . head($catalogDependencyRoot)]);
+checkSame(0, $catalogDependencyChange['exit'], 'Changed catalog dependency execution still passes.');
+checkSame(1, $catalogDependencyChange['json']['verification']['missingEvidence'] ?? null, 'Changing an explicitly dependent catalog invalidates its portable evidence.');
+checkSame('executed', $catalogDependencyChange['json']['tests'][0]['evidenceStatus'] ?? null, 'Changed-file selection executes the catalog-dependent validation.');
+check(
+    str_contains($catalogDependencyChange['stderr'], 'tests/catalog.md'),
+    'Changed-file selection reports the explicit catalog invalidation input.',
+);
+
 // The same proof is reusable in an independent checkout after explicit notes fetch.
 $clone = cloneProject($root);
 $crossCheckout = runJson($clone, ['--bootstrap=bootstrap.php', '--reuse-from=HEAD']);

@@ -18,33 +18,51 @@ final class CatalogReporter
         bool $inventoryComplete,
         array $inventoryDiagnostics = [],
     ): string {
-        $totals = $index->totals($catalog);
+        $totals = $index->totals($catalog, $inventoryComplete);
         $lines = [
             'Catalog: ' . $catalog->path,
             'SHA-256: ' . $catalog->sha256,
             '',
             sprintf('Documented scenarios:       %d', $totals['documented']),
-            sprintf('Implemented scenarios:      %d', $totals['implemented']),
-            sprintf('Missing implementations:    %d', $totals['missing']),
-            sprintf('Unknown prefixes:           %d', $totals['unknownPrefixes']),
-            sprintf('Unknown scenarios:          %d', $totals['unknownScenarios']),
-            sprintf('Invalid references:         %d', $totals['invalidReferences']),
-            sprintf('Duplicate implementations:  %d', $totals['duplicateImplementations']),
-            sprintf('Uncataloged definitions:    %d', $totals['uncataloged']),
         ];
+
+        if ($inventoryComplete) {
+            $lines[] = sprintf('Implemented scenarios:      %d', $totals['implemented']);
+            $lines[] = sprintf('Missing implementations:    %d', $totals['missing']);
+        } else {
+            $lines[] = 'Implemented scenarios:      unavailable';
+            $lines[] = 'Missing implementations:    unavailable';
+        }
+
+        $lines[] = sprintf('Unknown prefixes:           %d', $totals['unknownPrefixes']);
+        $lines[] = sprintf('Unknown scenarios:          %d', $totals['unknownScenarios']);
+        $lines[] = sprintf('Invalid references:         %d', $totals['invalidReferences']);
+        $lines[] = sprintf('Duplicate implementations:  %d', $totals['duplicateImplementations']);
+
+        if ($inventoryComplete) {
+            $lines[] = sprintf('Uncataloged definitions:    %d', $totals['uncataloged']);
+        } else {
+            $lines[] = 'Uncataloged definitions:    unavailable';
+        }
 
         if (!$inventoryComplete) {
             $lines[] = '';
-            $lines[] = 'Inventory incomplete: completeness totals are not globally reliable.';
+            $lines[] = 'Inventory invalid: implementation completeness is unavailable.';
         }
 
-        if ($index->missingScenarioIds($catalog) !== [] || $index->diagnostics !== [] || $inventoryDiagnostics !== []) {
+        $hasDetails = ($inventoryComplete && $index->missingScenarioIds($catalog) !== [])
+            || $index->diagnostics !== []
+            || $inventoryDiagnostics !== [];
+
+        if ($hasDetails) {
             $lines[] = '';
         }
 
-        foreach ($index->missingScenarioIds($catalog) as $id) {
-            $entry = $catalog->entry($id);
-            $lines[] = sprintf('MISSING %s — %s', $id, $entry->title ?? '');
+        if ($inventoryComplete) {
+            foreach ($index->missingScenarioIds($catalog) as $id) {
+                $entry = $catalog->entry($id);
+                $lines[] = sprintf('MISSING %s — %s', $id, $entry->title ?? '');
+            }
         }
 
         foreach ($index->diagnostics as $diagnostic) {
@@ -73,7 +91,7 @@ final class CatalogReporter
                 'id' => $entry->id,
                 'title' => $entry->title,
                 'line' => $entry->line,
-                'status' => $implementations === [] ? 'missing' : 'implemented',
+                'status' => $implementations === [] ? ($inventoryComplete ? 'missing' : 'unknown') : 'implemented',
                 'implementations' => $implementations,
             ];
         }
@@ -86,9 +104,10 @@ final class CatalogReporter
                 'sha256' => $catalog->sha256,
             ],
             'inventoryComplete' => $inventoryComplete,
-            'totals' => $index->totals($catalog),
+            'inventoryStatus' => $inventoryComplete ? 'valid' : 'invalid',
+            'totals' => $index->totals($catalog, $inventoryComplete),
             'scenarios' => $scenarios,
-            'uncataloged' => $index->uncataloged,
+            'uncataloged' => $inventoryComplete ? $index->uncataloged : null,
             'diagnostics' => array_map(static fn(CatalogDiagnostic $diagnostic): array => $diagnostic->document(), [
                 ...$index->diagnostics,
                 ...$inventoryDiagnostics,

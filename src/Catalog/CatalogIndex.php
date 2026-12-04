@@ -11,7 +11,6 @@ use function array_keys;
 use function count;
 use function preg_match;
 use function sprintf;
-use function str_starts_with;
 
 /** @internal */
 final class CatalogIndex
@@ -112,19 +111,9 @@ final class CatalogIndex
     }
 
     /** @return array{id: string, title: string}|null */
-    public function metadataForCase(string $caseId): ?array
+    public function metadataForDefinition(string $definitionId): ?array
     {
-        if (isset($this->metadataByDefinition[$caseId])) {
-            return $this->metadataByDefinition[$caseId];
-        }
-
-        foreach ($this->metadataByDefinition as $definitionId => $metadata) {
-            if (str_starts_with($caseId, $definitionId . '::')) {
-                return $metadata;
-            }
-        }
-
-        return null;
+        return $this->metadataByDefinition[$definitionId] ?? null;
     }
 
     /** @return list<string> */
@@ -141,8 +130,8 @@ final class CatalogIndex
         return $missing;
     }
 
-    /** @return array<string, int> */
-    public function totals(TestCatalog $catalog): array
+    /** @return array<string, int|null> */
+    public function totals(TestCatalog $catalog, bool $inventoryComplete = true): array
     {
         $duplicateCount = 0;
 
@@ -168,13 +157,13 @@ final class CatalogIndex
 
         return [
             'documented' => count($catalog->entries),
-            'implemented' => count($this->implementations),
-            'missing' => count($this->missingScenarioIds($catalog)),
+            'implemented' => $inventoryComplete ? count($this->implementations) : null,
+            'missing' => $inventoryComplete ? count($this->missingScenarioIds($catalog)) : null,
             'unknownPrefixes' => $unknownPrefixes,
             'unknownScenarios' => $unknownScenarios,
             'invalidReferences' => $invalidReferences,
             'duplicateImplementations' => $duplicateCount,
-            'uncataloged' => count($this->uncataloged),
+            'uncataloged' => $inventoryComplete ? count($this->uncataloged) : null,
         ];
     }
 }

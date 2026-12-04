@@ -7,9 +7,8 @@ namespace Kaly\Tests\Catalog;
 use function array_keys;
 use function array_map;
 use function count;
-use function explode;
 use function file_get_contents;
-use function hash_file;
+use function hash;
 use function implode;
 use function is_file;
 use function is_readable;
@@ -17,8 +16,10 @@ use function is_string;
 use function preg_match;
 use function preg_split;
 use function sprintf;
-use function str_contains;
+use function str_ends_with;
 use function str_starts_with;
+use function strlen;
+use function substr;
 use function trim;
 
 /** @internal */
@@ -38,9 +39,8 @@ final class CatalogParser
         }
 
         $contents = file_get_contents($path);
-        $hash = hash_file('sha256', $path);
 
-        if (!is_string($contents) || !is_string($hash)) {
+        if (!is_string($contents)) {
             throw new CatalogException([new CatalogDiagnostic(
                 'unreadable-catalog',
                 'Catalog file could not be read: ' . $displayPath,
@@ -48,7 +48,7 @@ final class CatalogParser
             )]);
         }
 
-        return $this->parse($contents, $displayPath, $hash);
+        return $this->parse($contents, $displayPath, hash('sha256', $contents));
     }
 
     public function parse(string $contents, string $path, string $hash): TestCatalog
@@ -67,8 +67,12 @@ final class CatalogParser
         $errors = [];
         $inFence = false;
         $fenceMarker = '';
+        $fenceLength = 0;
         $inConventions = false;
         $sawConventions = false;
+        $prefixTableState = 'none';
+        $closingFence = [];
+        $scenarioParts = [];
         /** @var array{id: string, title: string, line: int}|null $currentEntry */
         $currentEntry = null;
         /** @var list<string> $descriptionLines */
@@ -78,22 +82,30 @@ final class CatalogParser
             $lineNumber = $index + 1;
             $trimmed = trim($line);
 
-            if (preg_match('/^(```+|~~~+)/', $trimmed, $fenceMatch) === 1) {
-                $marker = $fenceMatch[1];
-                $kind = $marker[0];
+            if (!$inFence && preg_match('/^(`{3,}|~{3,})/', $trimmed, $fenceMatch) === 1) {
+                $inFence = true;
+                $fenceMarker = $fenceMatch[1][0];
+                $fenceLength = strlen($fenceMatch[1]);
+                continue;
+            }
 
-                if (!$inFence) {
-                    $inFence = true;
-                    $fenceMarker = $kind;
-                } elseif ($kind === $fenceMarker) {
+            if ($inFence) {
+                if (
+                    preg_match('/^(`{3,}|~{3,})[ \t]*$/', $trimmed, $closingFence) === 1
+                    && $closingFence[1][0] === $fenceMarker
+                    && strlen($closingFence[1]) >= $fenceLength
+                ) {
                     $inFence = false;
                     $fenceMarker = '';
+                    $fenceLength = 0;
                 }
 
                 continue;
             }
 
-            if ($inFence) {
+            if (preg_match('/^#(\s|$)/', $line) === 1) {
+                self::finishEntry($entries, $currentEntry, $descriptionLines);
+                $inConventions = false;
                 continue;
             }
 
@@ -101,10 +113,15 @@ final class CatalogParser
                 self::finishEntry($entries, $currentEntry, $descriptionLines);
                 $inConventions = trim($heading[1]) === 'Identifier conventions';
                 $sawConventions = $sawConventions || $inConventions;
+
+                if ($inConventions) {
+                    $prefixTableState = 'none';
+                }
+
                 continue;
             }
 
-            if (preg_match('/^###\s*(.*?)\s*$/', $line, $scenarioHeading) === 1) {
+            if (preg_match('/^###\s+(.+?)\s*$/', $line, $scenarioHeading) === 1) {
                 self::finishEntry($entries, $currentEntry, $descriptionLines);
                 $headingText = $scenarioHeading[1];
 
@@ -112,7 +129,7 @@ final class CatalogParser
                     continue;
                 }
 
-                if (!str_contains($headingText, '—')) {
+                if (preg_match('/^(.+?)\s+—\s+(.+)$/', $headingText, $scenarioParts) !== 1) {
                     if (preg_match('/^[A-Z]\d/', $headingText) === 1) {
                         $errors[] = new CatalogDiagnostic(
                             'malformed-scenario-heading',
@@ -125,7 +142,8 @@ final class CatalogParser
                     continue;
                 }
 
-                [$id, $title] = array_map('trim', explode('—', $headingText, 2));
+                $id = trim($scenarioParts[1]);
+                $title = trim($scenarioParts[2]);
 
                 if (preg_match('/^[A-Z]\d/', $id) !== 1) {
                     continue;
@@ -166,9 +184,9 @@ final class CatalogParser
             }
 
             if ($inConventions && str_starts_with($trimmed, '|')) {
-                $cells = preg_split('/\|/', trim($trimmed, '|'));
+                $cells = $this->tableCells($trimmed);
 
-                if ($cells === false || count($cells) < 2) {
+                if ($cells === null || count($cells) < 2) {
                     $errors[] = new CatalogDiagnostic(
                         'malformed-prefix-declaration',
                         'Malformed prefix declaration row in the identifier conventions table.',
@@ -178,10 +196,45 @@ final class CatalogParser
                     continue;
                 }
 
-                $cells = array_map('trim', $cells);
+                if ($prefixTableState === 'none') {
+                    if ($cells[0] !== 'Prefix' || $cells[1] !== 'Family') {
+                        $errors[] = new CatalogDiagnostic(
+                            'malformed-prefix-table',
+                            'The identifier conventions table must start with a "| Prefix | Family |" header row.',
+                            $path,
+                            $lineNumber,
+                        );
+                    }
+
+                    $prefixTableState = 'header';
+                    continue;
+                }
+
+                if ($prefixTableState === 'header') {
+                    if (preg_match('/^:?-+:?$/', $cells[0]) !== 1 || preg_match('/^:?-+:?$/', $cells[1]) !== 1) {
+                        $errors[] = new CatalogDiagnostic(
+                            'malformed-prefix-table',
+                            'The identifier conventions table requires a separator row after its header.',
+                            $path,
+                            $lineNumber,
+                        );
+                    }
+
+                    $prefixTableState = 'separator';
+                    continue;
+                }
+
+                $prefixTableState = 'rows';
                 $prefix = $cells[0];
+                $family = $cells[1];
 
                 if ($prefix === 'Prefix' || preg_match('/^:?-+:?$/', $prefix) === 1) {
+                    $errors[] = new CatalogDiagnostic(
+                        'malformed-prefix-declaration',
+                        'Additional header or separator rows are not valid prefix declarations.',
+                        $path,
+                        $lineNumber,
+                    );
                     continue;
                 }
 
@@ -189,6 +242,16 @@ final class CatalogParser
                     $errors[] = new CatalogDiagnostic(
                         'malformed-prefix-declaration',
                         sprintf('Malformed scenario prefix "%s"; use one uppercase ASCII letter.', $prefix),
+                        $path,
+                        $lineNumber,
+                    );
+                    continue;
+                }
+
+                if ($family === '') {
+                    $errors[] = new CatalogDiagnostic(
+                        'empty-prefix-family',
+                        sprintf('Scenario prefix "%s" requires a non-empty family name.', $prefix),
                         $path,
                         $lineNumber,
                     );
@@ -205,7 +268,7 @@ final class CatalogParser
                     continue;
                 }
 
-                $prefixes[$prefix] = $cells[1] ?? '';
+                $prefixes[$prefix] = $family;
                 continue;
             }
 
@@ -222,6 +285,12 @@ final class CatalogParser
                 'The catalog requires an "## Identifier conventions" section.',
                 $path,
             );
+        } elseif ($prefixTableState === 'header' || $prefixTableState === 'separator') {
+            $errors[] = new CatalogDiagnostic(
+                'malformed-prefix-table',
+                'The identifier conventions table is incomplete.',
+                $path,
+            );
         } elseif ($prefixes === []) {
             $errors[] = new CatalogDiagnostic(
                 'missing-prefix-declarations',
@@ -233,7 +302,7 @@ final class CatalogParser
         foreach (array_keys($entries) as $id) {
             $prefix = $id[0];
 
-            if (!$this->hasDeclaredPrefix($prefixes, $prefix)) {
+            if (!isset($prefixes[$prefix])) {
                 $entry = $entries[$id];
                 $errors[] = new CatalogDiagnostic(
                     'undeclared-scenario-prefix',
@@ -249,6 +318,28 @@ final class CatalogParser
         }
 
         return new TestCatalog($path, $hash, $prefixes, $entries);
+    }
+
+    /** @return list<string>|null */
+    private function tableCells(string $row): ?array
+    {
+        $row = trim($row);
+
+        if (str_starts_with($row, '|')) {
+            $row = substr($row, 1);
+        }
+
+        if (str_ends_with($row, '|')) {
+            $row = substr($row, 0, -1);
+        }
+
+        $cells = preg_split('/\|/', $row);
+
+        if ($cells === false) {
+            return null;
+        }
+
+        return array_map('trim', $cells);
     }
 
     /**
@@ -270,11 +361,5 @@ final class CatalogParser
         );
         $currentEntry = null;
         $descriptionLines = [];
-    }
-
-    /** @param array<string, string> $prefixes */
-    private function hasDeclaredPrefix(array $prefixes, string $prefix): bool
-    {
-        return isset($prefixes[$prefix]);
     }
 }

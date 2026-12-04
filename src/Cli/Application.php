@@ -12,6 +12,7 @@ use Kaly\Tests\Catalog\CatalogReporter;
 use Kaly\Tests\Catalog\TestCatalog;
 use Kaly\Tests\Definition\DiscoveredTest;
 use Kaly\Tests\Definition\Discovery;
+use Kaly\Tests\Definition\DiscoveryError;
 use Kaly\Tests\Definition\TestSource;
 use Kaly\Tests\Execution\Parallel\WorkerPool;
 use Kaly\Tests\Execution\Parallel\WorkerRunner;
@@ -179,6 +180,7 @@ final class Application
 
         $catalog = null;
         $catalogPath = null;
+        $catalogAbsolutePath = null;
 
         if (!$options['noCatalog']) {
             $catalogPath = $options['catalog'];
@@ -268,6 +270,10 @@ final class Application
         $targeted = $targetFile !== null;
         $selection = null;
         $historyPath = $this->historyPath($options['failedHistory'], $resourcesPath);
+
+        if ($catalogAbsolutePath !== null && $this->samePath($historyPath, $catalogAbsolutePath)) {
+            throw new InvalidArgumentException('The failure-history path would overwrite the active catalog. Choose another catalog or history path.');
+        }
 
         // The history is read for selection and written by the run. A report
         // path that resolves to it would destroy the store, and a plan would
@@ -400,7 +406,23 @@ final class Application
         ]);
 
         $discoveryStartedAt = hrtime(true);
-        $tests = (new Discovery())->discover($discoveryPaths, $this->root, true);
+        /** @var list<CatalogDiagnostic> $inventoryDiagnostics */
+        $inventoryDiagnostics = [];
+
+        try {
+            $tests = (new Discovery())->discover($discoveryPaths, $this->root, true);
+        } catch (DiscoveryError $error) {
+            if (!$options['catalogCheck'] || $catalog === null) {
+                throw $error;
+            }
+
+            $tests = [];
+            $inventoryDiagnostics[] = new CatalogDiagnostic(
+                'invalid-inventory',
+                'Discovery failed: ' . $error->getMessage(),
+            );
+        }
+
         $discoveryMs = (hrtime(true) - $discoveryStartedAt) / 1_000_000;
         $catalogIndex = $catalog === null
             ? null
@@ -444,6 +466,7 @@ final class Application
                     $catalog,
                     $catalogIndex,
                     [],
+                    $inventoryDiagnostics,
                     $options['json'],
                     $options['requireComplete'],
                 );
@@ -538,6 +561,7 @@ final class Application
                 $catalog,
                 $catalogIndex,
                 $effectiveErrors,
+                $inventoryDiagnostics,
                 $options['json'],
                 $options['requireComplete'],
             );
@@ -557,10 +581,11 @@ final class Application
             $catalogCaseMetadata = [];
 
             foreach ($plans as $plan) {
-                $catalogDefinitionMetadata[$plan->id] = $catalogIndex->metadataForCase($plan->id);
+                $definitionMetadata = $catalogIndex->metadataForDefinition($plan->id);
+                $catalogDefinitionMetadata[$plan->id] = $definitionMetadata;
 
                 foreach ($plan->cases as $case) {
-                    $catalogCaseMetadata[$case->id] = $catalogIndex->metadataForCase($case->id);
+                    $catalogCaseMetadata[$case->id] = $definitionMetadata;
                 }
             }
         }
@@ -2288,15 +2313,17 @@ final class Application
      * catalog consistency errors remain configuration errors.
      *
      * @param list<array{id: string, message: string}> $planningErrors
+     * @param list<CatalogDiagnostic> $inventoryDiagnostics
      */
     private function finishCatalogCheck(
         TestCatalog $catalog,
         CatalogIndex $index,
         array $planningErrors,
+        array $inventoryDiagnostics,
         ?string $json,
         bool $requireComplete,
     ): int {
-        $inventoryDiagnostics = [];
+        $inventoryComplete = $inventoryDiagnostics === [] && $planningErrors === [];
 
         foreach ($planningErrors as $error) {
             [$file] = explode('::', $error['id'], 2);
@@ -2307,7 +2334,6 @@ final class Application
             );
         }
 
-        $inventoryComplete = $planningErrors === [];
         $reporter = new CatalogReporter();
         fwrite(STDOUT, $reporter->text($catalog, $index, $inventoryComplete, $inventoryDiagnostics));
 

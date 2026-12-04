@@ -40,6 +40,11 @@ nature of a database, mailer, HTTP client or other resource.
   rather than narrows the run.
 - An independent contract harness: the runner should not be the sole judge of
   its own correctness.
+- Optional supervisor-only specification metadata: a Markdown catalog can name
+  important behavior and support an independent implementation inventory, but
+  workers never parse it and execution order, callbacks, identities, resources,
+  IPC and JUnit compatibility are unchanged. Catalog completeness is therefore
+  an inventory report, not an execution engine or a correctness proof.
 - A required cleanup path: success, assertion failure, exception and partial
   acquisition all release resources. A Test cleanup failure invalidates Worker
   resources; later worker-dependent cases are refused.

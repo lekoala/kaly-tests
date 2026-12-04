@@ -70,6 +70,31 @@ history.
 Files must end in `.test.php`. Discovery walks the test directory recursively
 and sorts the files.
 
+## Cataloged and ordinary definitions
+
+Cataloged and ordinary tests coexist in the same files. A cataloged definition
+uses only the scenario identifier as its definition name; the catalog owns the
+human-readable title:
+
+```php
+return [
+    test('Q04', function (): void {
+        // Verify the documented behavior.
+    }),
+    test('normalizes empty strings', function (): void {
+        // Ordinary technical regression.
+    }),
+];
+```
+
+Do not duplicate the catalog title in `Q04`; execution identity, exact
+targeting and failure history still use the file plus identifier. Dataset cases
+append their usual dataset identity and inherit the catalog title in reports.
+A skipped cataloged definition still counts as an implementation for catalog
+completeness: the specification question is whether verification exists, while
+execution reports remain responsible for whether it ran. See
+[Test catalogs](catalog.md).
+
 ## Arguments and datasets
 
 Test closure parameters are either scenario data or resources. A resource

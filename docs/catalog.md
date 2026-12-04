@@ -227,6 +227,7 @@ are unchanged.
         "sha256": "..."
     },
     "inventoryComplete": true,
+    "inventoryStatus": "valid",
     "totals": {
         "documented": 49,
         "implemented": 46,
@@ -258,9 +259,14 @@ are unchanged.
 ```
 
 `implemented` and `missing` are implementation-inventory statuses, not test
-execution statuses. When planning fails, `inventoryComplete` is false and the
-totals must not be treated as globally reliable. A strict completeness failure
-still writes the valid report.
+execution statuses. When discovery or planning fails, the report is explicitly
+invalid: `inventoryComplete` is false, `inventoryStatus` is `"invalid"`, the
+implementation, missing and uncataloged totals are `null`, unproven scenarios
+use `"status": "unknown"`, and `uncataloged` is `null`. The report does not
+list `MISSING` scenarios in that state because a partial or failed inventory
+cannot support that conclusion. Actionable `invalid-inventory` diagnostics are
+included where available. A strict completeness failure still writes the valid
+report.
 
 ## Catalog changes, selection and portable evidence
 
@@ -290,6 +296,24 @@ invalidation are separate mechanisms. A modified specification may require
 implementation review as well as fresh execution; re-executing a test does not
 prove its assertions were correctly adapted.
 
+## Runnable example
+
+A tiny self-contained project is available in `examples/catalog`. It contains
+one implemented documented scenario, one intentionally missing documented
+scenario and one ordinary uncataloged test:
+
+```sh
+cd examples/catalog
+php ../../bin/kaly-tests
+php ../../bin/kaly-tests --catalog-check
+php ../../bin/kaly-tests --catalog-check --require-complete
+```
+
+Normal execution shows the canonical title next to `tests/behavior.test.php::Q04`.
+Report-only inspection exits successfully while reporting `Q05` as missing;
+strict completeness exits `1` until that scenario is implemented. The example
+uses no application resources or external services.
+
 ## Progressive adoption
 
 Introduce a catalog incrementally:
@@ -306,8 +330,12 @@ whether the assertions genuinely protect the documented behavior.
 ## Parser boundaries
 
 The supported Markdown subset is deliberately narrow and line-oriented. LF and
-CRLF input are supported. Backtick and tilde fenced blocks are ignored. The
-prefix table is read only inside `## Identifier conventions`. The parser
+CRLF input are supported. Backtick and tilde fenced blocks are ignored. Closing fences must use the
+same character, be at least as long as the opening fence and have no trailing
+info text. The prefix table is read only inside `## Identifier conventions`;
+a top-level or level-two heading ends that section. The table must start with
+a `Prefix`/`Family` header and separator row, and each declaration needs one
+uppercase ASCII prefix plus a non-empty family name. The parser
 reports duplicate identifiers, duplicate or malformed prefixes, undeclared
 scenario prefixes, empty titles, malformed scenario-like headings, invalid
 identifiers and missing convention information with file and line details.

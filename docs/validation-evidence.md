@@ -153,6 +153,15 @@ File dependencies are exact files only; there are no globs or recursive director
 
 These declarations currently belong to evidence verification only. They do not affect `--changed` selection: selection answers which tests should be considered for a workspace change, while evidence verification decides whether an already selected validation must execute again. `SelectionConfig::map()` is not treated as proof of a complete evidence dependency boundary.
 
+Catalog provenance is reporting metadata, not automatic evidence invalidation.
+Loading `tests/catalog.md` does not add it to a validation fingerprint: a
+title-only catalog edit can therefore reuse prior evidence while reports show
+the current canonical title. If the executable validation genuinely depends on
+the specification text, declare `->dependsOnFiles('tests/catalog.md')` and add
+the corresponding selection invalidation or mapping explicitly. Changing the
+catalog then produces a safe evidence miss and fresh execution. See
+[Test catalogs](catalog.md).
+
 Cases with injected resources or runtime contexts, non-scalar datasets, missing declared dependencies, declarative skips, failures, errors and risky results are not attested. If inputs mutate during execution, the success is not recorded.
 
 ## Reporting and evidence status

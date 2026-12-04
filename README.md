@@ -7,7 +7,7 @@
 
 **Dependency-driven testing for PHP.**
 
-**Explicit composition. Durable evidence. Minimal revalidation.**
+**Clear specifications. Explicit composition. Trustworthy validation.**
 
 Kaly Tests helps you validate real application behavior without booting more of
 your application than a test needs. Test files are plain PHP definitions;
@@ -151,11 +151,24 @@ PHP. For important application behavior, an optional Markdown catalog can own a
 stable scenario reference and canonical title:
 
 ```markdown
+# Test catalog
+
+## Identifier conventions
+
+| Prefix | Family | Responsibility |
+| --- | --- | --- |
+| Q | Queries | Search, filtering and pagination |
+
+## Query behavior
+
 ### Q04 — HTML and JSON equivalence
 
 Both endpoints return the same rows,
 ordering and totals for the same query.
 ```
+
+This is a complete minimal catalog document. The PHP below is the corresponding
+implementation excerpt.
 
 Implement the scenario with an ordinary definition:
 
@@ -178,7 +191,10 @@ MISSING U02 — Enhanced interaction
 The catalog owns the expected behavior; PHP owns its executable verification.
 Missing implementations are derived automatically, ordinary uncataloged tests
 remain valid, and implementation completeness is not a guarantee of behavioral
-correctness. See [Test catalogs](docs/catalog.md).
+correctness. `examples/catalog` is a tiny runnable project showing an implemented
+scenario, an intentionally missing scenario, an ordinary uncataloged test,
+canonical title reporting, report-only inspection and strict completeness. See
+[Test catalogs](docs/catalog.md).
 
 ## Explore without a permanent test
 
