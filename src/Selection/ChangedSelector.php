@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Selection;
 
+use Kaly\Tests\Definition\TestSource;
 use FilesystemIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -228,7 +229,7 @@ final class ChangedSelector
         }
 
         foreach ($previousFailures as $testId) {
-            $file = explode('::', $testId, 2)[0];
+            $file = TestSource::canonicalPath(explode('::', $testId, 2)[0]);
 
             if (!$this->isUnderTestDirectory($file, $testDirectories)) {
                 continue;
@@ -490,8 +491,14 @@ final class ChangedSelector
     /** @param list<string> $testDirectories */
     private function isUnderTestDirectory(string $path, array $testDirectories): bool
     {
+        $path = TestSource::canonicalPath($path);
+
         foreach ($testDirectories as $directory) {
-            $directory = rtrim(str_replace('\\', '/', $directory), '/');
+            $directory = TestSource::canonicalPath($directory);
+
+            if ($directory === '') {
+                return true;
+            }
 
             if ($path === $directory || str_starts_with($path, $directory . '/')) {
                 return true;
@@ -623,7 +630,14 @@ final class ChangedSelector
     /** @return list<string> */
     private function inventoryDirectories(): array
     {
-        return $this->testDirectories ?? $this->config->testDirectories();
+        $directories = $this->testDirectories ?? $this->config->testDirectories();
+        $normalized = [];
+
+        foreach ($directories as $directory) {
+            $normalized[] = TestSource::canonicalPath($directory);
+        }
+
+        return array_values(array_unique($normalized));
     }
 
     /** @param list<string> $testDirectories @return list<string> */
@@ -658,7 +672,7 @@ final class ChangedSelector
                     $path = substr($path, strlen($root) + 1);
                 }
 
-                $files[$path] = true;
+                $files[TestSource::canonicalPath($path)] = true;
             }
         }
 

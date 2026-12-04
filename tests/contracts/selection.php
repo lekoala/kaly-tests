@@ -662,7 +662,7 @@ checkSame(['tests/Booking/Service.test.php'], $selection->files, 'A previous fai
 checkContains('previous failure', implode(' ', $selection->reasons['tests/Booking/Service.test.php']), 'The previous-failure reason is explicit.');
 
 [$root, $config] = repository();
-$selection = (new ChangedSelector($config, ['tests/Booking/']))->select([], [
+$selection = (new ChangedSelector($config, ['./tests/Booking/']))->select([], [
     'tests/Booking/Service.test.php::booking passes',
     'tests/Billing/Invoice.test.php::billing passes',
 ], $root);
@@ -937,7 +937,7 @@ checkSame(1, $result['exit'], 'A full run records the failing test.');
 check(is_file($root . '/.kaly-tests/failed.json'), 'The failure history is written.');
 
 put($root, 'README.md', "# Changed\n");
-$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+$result = cli($root, ['--tests=./tests', '--changed', '--plan']);
 checkSame(0, $result['exit'], '--changed --plan exits successfully with a previous failure.');
 checkContains('tests/Booking/Failing.test.php', $result['stdout'], 'A previous failure is reintegrated by --changed.');
 checkContains('previous failure', $result['stderr'], 'The previous failure is justified.');
