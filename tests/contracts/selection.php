@@ -466,6 +466,13 @@ checkContains('mapped target has no tests: tests/Missing', implode(' ', $selecti
 git($root, ['add', '-A']);
 git($root, ['commit', '-m', 'update markdown template']);
 put($root, 'templates/mail.txt', "Mail template\n");
+$config = SelectionConfig::create()
+    ->tests('tests')
+    ->map('templates/', 'tests/Missing/');
+$selection = select($root, $config);
+check($selection->fullRun, 'A missing general-source mapping widens even without a valid sibling.');
+checkContains('mapped target has no tests: tests/Missing', implode(' ', $selection->fullReasons), 'The missing general-source mapping is explicit.');
+
 put($root, 'tests/View/Mail.test.php', "<?php
 ");
 $config = SelectionConfig::create()
@@ -530,6 +537,12 @@ git($root, ['checkout', '--', 'src/Agent/Pipeline.php']);
 put($root, 'src/Orphan/Thing.php', "<?php // changed\n");
 $selection = select($root, $config);
 check($selection->fullRun, 'A mapped source with no tests or consumers forces a full run.');
+checkContains('mapped target has no tests: suites/Orphan', implode(' ', $selection->fullReasons), 'The missing mapped target is reported.');
+git($root, ['checkout', '--', 'src/Orphan/Thing.php']);
+
+put($root, 'src/Unmapped/Thing.php', "<?php // changed\n");
+$selection = select($root, $config);
+check($selection->fullRun, 'An unmapped source module with no tests or consumers forces a full run.');
 checkContains('source module has no tests or consumers', implode(' ', $selection->fullReasons), 'The unmapped module is reported.');
 
 [$root, $config] = repository();
@@ -1548,11 +1561,34 @@ $result = cli($root, ['--tests=tests', '--resources=config/db-one.php']);
 checkSame(1, $result['exit'], 'The hyphenated composition fails on the same case.');
 checkSame(
     2,
-    count(array_merge(
-        glob($root . '/.kaly-tests/compositions/config-db-one-*.json') ?: [],
-        glob($root . '/.kaly-tests/compositions/config-db-one.php-*.json') ?: [],
-    )),
+    count(glob($root . '/.kaly-tests/compositions/config-db-one-*.json') ?: []),
     'Slash and hyphen composition aliases never share a failure-history file.',
+);
+
+put($root, 'config/cache', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+
+return ResourceDefinitions::create();
+PHP);
+put($root, 'config/cache.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+
+return ResourceDefinitions::create();
+PHP);
+$result = cli($root, ['--tests=tests', '--resources=config/cache']);
+checkSame(1, $result['exit'], 'The extensionless composition fails on the same case.');
+$result = cli($root, ['--tests=tests', '--resources=config/cache.php']);
+checkSame(1, $result['exit'], 'The PHP-suffixed composition fails on the same case.');
+checkSame(
+    2,
+    count(glob($root . '/.kaly-tests/compositions/config-cache-*.json') ?: []),
+    'Extensionless and PHP-suffixed compositions never share a failure-history file.',
 );
 
 $result = cli($root, ['--tests=tests', '--failed-history=var/custom.json']);

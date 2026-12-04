@@ -2327,6 +2327,8 @@ final class Application
             $path = substr($path, strlen($root) + 1);
         }
 
+        $identity = $path;
+
         if (str_ends_with($path, '.php')) {
             $path = substr($path, 0, -4);
         }
@@ -2335,7 +2337,7 @@ final class Application
 
         $base = $slug === null || $slug === '' ? 'composition' : $slug;
 
-        return $base . '-' . substr(hash('sha256', $path), 0, 12);
+        return $base . '-' . substr(hash('sha256', $identity), 0, 12);
     }
 
     /**
