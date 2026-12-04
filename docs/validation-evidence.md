@@ -1,6 +1,10 @@
-# Portable validation evidence (experimental spike)
+# Portable validation evidence (experimental)
 
-This spike explores durable validation evidence rather than a traditional success cache. A cache is disposable local state; evidence is the record that a precise behavior was really executed successfully under identifiable inputs and conditions. The objective is complete validation with the minimum necessary execution, not merely faster selection.
+This experimental feature provides durable validation evidence rather than a
+traditional success cache. A cache is disposable local state; evidence is the
+record that a precise behavior was really executed successfully under
+identifiable inputs and conditions. The objective is complete validation with
+the minimum necessary execution, not merely faster selection.
 
 The model is deliberately small:
 
@@ -8,17 +12,8 @@ The model is deliberately small:
 - **Evidence**: the result of a real passing execution, with its original provenance.
 - **Verification**: the decision to accept compatible evidence or execute the case again.
 
-Git Notes is only the first transport mechanism. It is not the product model, and the runner never fetches, writes or pushes Git notes automatically.
-
-## Parallel design spike findings
-
-The pre-parallel implementation fingerprinted evidence in the supervisor before dispatch. That was sufficient for sequential execution because the supervisor process was the execution process, but it could not attest parallel execution conditions: workers are separate PHP processes, the worker command cannot reproduce every arbitrary PHP `-d` option or runtime INI mutation, bootstrap code may alter process state, and tests or bootstrap code may vary behavior by worker. A supervisor-side fingerprint therefore described the supervisor, not the process that actually executed the case.
-
-The implemented spike chooses the smallest safe architecture: workers measure their own effective validation environment after bootstrap/resource loading and report it before receiving work; the supervisor barriers evidence-enabled dispatch until startup settles; reuse and production proceed only for one homogeneous worker environment. This avoids speculative per-worker scheduling and avoids pretending that sequential and parallel execution are equivalent. Heterogeneous or unverifiable workers are a safe miss, not a failure of validation: cases execute and no evidence is written.
-
-Environment measurement is split into immutable process conditions and mutable PHP configuration. The expensive immutable measurement (including engine files) happens once at worker startup and only when evidence is enabled; ordinary parallel execution does not scan or hash engine sources. Around every case the worker rechecks only the mutable configuration component. Drift before or during a case is a runtime error for evidence-enabled execution, disables publication and prevents previously accepted reuse from making that invocation successful. This does not prove test purity: a test can change hidden external state or mutate and restore configuration inside one case. It only closes the process-local mutable-environment gap that can be observed by PHP configuration.
-
-Before workers start, the supervisor records the validation input fingerprint. When worker environments are known, it fingerprints those inputs again. A mismatch disables reuse and production because a worker may already have loaded an earlier version while the supervisor would otherwise attest the later one. This narrows the startup mutation window; it is not a transactional filesystem snapshot and cannot detect a change that is reverted inside the window or a racing write after the second read.
+Git Notes is only the first transport mechanism. It is not the product model,
+and the runner never fetches, writes or pushes Git notes automatically.
 
 ## Author contract
 
@@ -83,7 +78,7 @@ The contextual commit lets Git transport and discover the manifest. It is **not*
 
 The top-level `producer` identifies the writer/publisher of the manifest. Each record's `provenance.producer` identifies the producer of the original execution. `--trust-producer` filters **every record by its original producer**. In a mixed manifest, approved records may be reused while records originating from another producer execute again; rewriting or republishing a manifest does not launder evidence origin.
 
-Publisher trust still matters operationally: control who may run the aggregation job and who may write the notes ref. There is no cryptographic trust infrastructure in this spike; both producer values are explicit metadata, not signatures.
+Publisher trust still matters operationally: control who may run the aggregation job and who may write the notes ref. There is no cryptographic trust infrastructure in this experimental implementation; both producer values are explicit metadata, not signatures.
 
 ### Safe publication
 
@@ -168,26 +163,16 @@ The `verification` object is machine-readable. `missingEvidence` represents unav
 
 Evidence reuse is not fresh execution evidence and does not erase failure-history entries.
 
-## Evidence from the abandoned local-cache spike
+## Parallel evidence behavior
 
-The earlier local success-cache spike demonstrated conditional economic value. In its synthetic measurement of 100 cases, a hit run avoided 509.1 ms of execution for roughly 6.5 ms of fingerprinting plus reads when each case cost 5 ms; for very fast cases only 1.7 ms was avoided and the overhead was economically negative. That result justifies evidence reuse as a mechanism, but the local `.kaly-tests/success-cache/` store has been removed from the main path because portable durable evidence is the more useful model.
+The pre-parallel implementation fingerprinted evidence in the supervisor before dispatch. That was sufficient for sequential execution because the supervisor process was the execution process, but it could not attest parallel execution conditions: workers are separate PHP processes, the worker command cannot reproduce every arbitrary PHP `-d` option or runtime INI mutation, bootstrap code may alter process state, and tests or bootstrap code may vary behavior by worker. A supervisor-side fingerprint therefore described the supervisor, not the process that actually executed the case.
 
-## Verified acceptance properties
+The implementation chooses the smallest safe architecture: workers measure their own effective validation environment after bootstrap/resource loading and report it before receiving work; the supervisor barriers evidence-enabled dispatch until startup settles; reuse and production proceed only for one homogeneous worker environment. This avoids speculative per-worker scheduling and avoids pretending that sequential and parallel execution are equivalent. Heterogeneous or unverifiable workers are a safe miss, not a failure of validation: cases execute and no evidence is written.
 
-The independent contract harness demonstrates reuse between independent Git checkouts after explicit notes fetch, reuse across an unrelated commit, invalidation on dependency/dataset/environment/template/JSON-fixture changes, selective invalidation while unrelated file evidence remains reusable, missing/escaping/parent-segment file dependency fallback, file mutation during execution, intermediate symlink and logical-resolution boundary behavior, non-implicit undeclared file reads, matching and mismatching explicit environment identities, missing/corrupt/untrusted evidence fallback, previous-failure and incomplete-marker execution in sequential and parallel verification, per-record original-producer trust filtering in sequential and parallel verification, parallel evidence production and reuse with multiple persistent workers, rejection of cross-mode equivalence, homogeneous/heterogeneous worker handling, worker mutable-environment drift, supervisor/worker dataset mismatch rejection, dependency mutation during worker startup, input mutation during parallel execution, worker cleanup failure publication prevention, explicit disabled-evidence and manifest-publication reporting, requested versus started worker reporting, failed-run publication prevention, mixed reused/executed event and assertion reporting, duplicate-result preservation, resource ineligibility, no local cache volume and no Git writes during verification. A disposable Alpine Docker container also reused evidence from a separate checkout without a shared cache volume.
+Environment measurement is split into immutable process conditions and mutable PHP configuration. The expensive immutable measurement (including engine files) happens once at worker startup and only when evidence is enabled; ordinary parallel execution does not scan or hash engine sources. Around every case the worker rechecks only the mutable configuration component. Drift before or during a case is a runtime error for evidence-enabled execution, disables publication and prevents previously accepted reuse from making that invocation successful. This does not prove test purity: a test can change hidden external state or mutate and restore configuration inside one case. It only closes the process-local mutable-environment gap that can be observed by PHP configuration.
 
-## Parallel cost measurement
+Before workers start, the supervisor records the validation input fingerprint. When worker environments are known, it fingerprints those inputs again. A mismatch disables reuse and production because a worker may already have loaded an earlier version while the supervisor would otherwise attest the later one. This narrows the startup mutation window; it is not a transactional filesystem snapshot and cannot detect a change that is reverted inside the window or a racing write after the second read.
 
-A disposable synthetic benchmark compared the base commit before this phase (`4d719fb`) with the hardened branch on the development container. Each configuration used 40 reusable pure cases in 8 files with 4 workers. Every case optionally slept for the stated cost; medians are wall-clock milliseconds for the full CLI process, so persistent-worker startup and file-based IPC are included. Trivial and 5/20 ms rows used three repetitions; the 50 ms row used two.
-
-| case cost | base, no evidence | branch, no evidence | branch, evidence production | branch, evidence reuse |
-| --- | ---: | ---: | ---: | ---: |
-| trivial | 383 | 359 | 456 | 406 |
-| 5 ms | 421 | 414 | 500 | 435 |
-| 20 ms | 612 | 620 | 688 | 410 |
-| 50 ms | 937 | 948 | 1089 | 462 |
-
-The branch does not materially regress ordinary parallel execution, which is important because worker environment measurement is conditional and ordinary runs do not scan engine sources. Evidence production adds roughly 90-140 ms in this small fixture because inputs are fingerprinted before worker startup, verified again after startup, rechecked before publication and worker environments are measured. Evidence reuse does not help trivial cases because worker startup/IPC dominates; it becomes economically useful when individual cases cost tens of milliseconds. This mirrors the earlier cache-spike finding: evidence minimizes necessary revalidation, but it is not a promise that tiny synthetic cases finish faster.
 
 ## Current limitations
 
@@ -196,7 +181,7 @@ The branch does not materially regress ordinary parallel execution, which is imp
 - Concurrent matrix jobs should not write the same note independently. Prefer one trusted aggregation job that collects matrix artifacts and publishes once.
 - The implicit environment fingerprint is deliberately conservative and may miss across different PHP installations; a miss is safe, a false reuse is not. `--environment-fingerprint` improves reproducible container identity but is not independently verified.
 - Parallel evidence is homogeneous-only. If worker environments differ, the runner does not yet assign reuse decisions per worker; it rejects reuse and executes instead. This conservative fallback is intentional.
-- Parallel dataset reuse requires the documented deterministic-construction contract. Fresh production compares worker-reconstructed dataset fingerprints, but reuse does not rediscover every dataset in every worker; implementing that would be general distributed planning and is intentionally out of scope for this spike.
+- Parallel dataset reuse requires the documented deterministic-construction contract. Fresh production compares worker-reconstructed dataset fingerprints, but reuse does not rediscover every dataset in every worker; implementing that would be general distributed planning and is intentionally out of scope for the current experimental contract.
 - Input fingerprints are read before worker startup and again before verification, but filesystem access is not transactional. A concurrent mutation after the second read, or a mutation reverted inside the window, cannot be proven absent.
 - Worker environment measurement is a correctness boundary inside one trusted runner invocation, not a cryptographic attestation. A compromised worker or bootstrap can lie about its environment, just as it can lie about test outcomes. Hidden external side effects and transient mutation/restoration inside one case remain outside the engine's proof boundary.
 - Helper functions, transitive dependencies, undeclared file reads and side effects outside the declared boundary remain the author's responsibility.

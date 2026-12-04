@@ -1,10 +1,10 @@
 # Workspace selection
 
 The default safety net is the full suite. For local iteration, `--changed` uses
-Git and project conventions to select candidate test files before loading
-definitions or acquiring resources. The unit of selection is the test file, not
-individual closure calls. For direct local work, positional and exact-identity
-targets can also run one file, one source location or one dataset case without
+working-tree Git changes and project conventions to select candidate test
+files before loading definitions or acquiring resources. The unit of selection
+is the test file, not individual closure calls. For direct local work,
+positional and exact-identity targets can also run one file, one source location or one dataset case without
 regex matching.
 
 The workflow is:
@@ -32,10 +32,11 @@ The selection report, its reasons and warnings go to stderr; the plan or the
 test report goes to stdout. This keeps stdout clean for tooling and avoids
 producing output before the tests run.
 
-`--changed` combines the working tree status (including untracked files) with,
-when a reference is given, `git diff --name-status REF...HEAD`. The three-dot
-form compares the merge base, so commits already on the reference branch are not
-treated as new. A blank reference (`--changed=`) is a configuration error.
+`--changed` uses only working-tree status (including untracked files). With a
+reference, `--changed=REF` combines that working-tree status with
+`git diff --name-status REF...HEAD`. The three-dot form compares the merge
+base, so commits already on the reference branch are not treated as new. A
+blank reference (`--changed=`) is a configuration error.
 
 ## Configuration
 
@@ -138,9 +139,9 @@ incomplete full-run marker and never counts as full inventory validation.
   see [Exploration](exploration.md#where-probes-live). A support file renamed
   out of the test directory is treated as a deletion and also forces a full
   run.
-- A deletion or rename under the configured module root, `templates/` or a mapped source forces a
-  full run, including a mapped Markdown asset moved to an ignored path. Both
-  paths of a rename are inspected before the documentation exclusion.
+- A deletion or rename under the configured module root, `templates/` or a
+  mapped source forces a full run, including a mapped Markdown asset moved to
+  an ignored path. Both paths of a rename are inspected before the documentation exclusion.
 - A change to a source module with no selected tests and no consumers forces a
   full run and is listed as unclassified.
 - Unclassified changes outside known conventions force a full run.

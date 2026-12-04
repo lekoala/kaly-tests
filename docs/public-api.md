@@ -22,7 +22,7 @@ function skip(string $reason): never;
 
 | Contract | Namespace | Signature |
 | --- | --- | --- |
-| `TestDefinition` | `Kaly\Tests\Definition` | `with(array ...$rows): self`, `withNamed(string $name, array $arguments = []): self`, `withDataset(iterable $cases): self`, `skip(string $reason): self`, `reusable(string ...$classes): self` |
+| `TestDefinition` | `Kaly\Tests\Definition` | `with(array ...$rows): self`, `withNamed(string $name, array $arguments = []): self`, `withDataset(iterable $cases): self`, `skip(string $reason): self`, `reusable(string ...$classes): self`, `dependsOnFiles(string ...$files): self` |
 | `ResponseExpectation` | `Kaly\Tests\Assertion` | `toHaveStatus(int $expected)`, `toHaveHeader(string $name, string $expected)`, `notToHaveHeader(string $name)`, `toHaveLocation(string $expected)`, `toHaveBody(string $expected)`, `toHaveBodyContaining(string $expected)`, `toHaveJson(mixed $expected)`, `toHaveJsonSubset(mixed $expected)` |
 | `Expectation` | `Kaly\Tests\Assertion` | `toBe`, `notToBe`, `toEqual`, `notToEqual`, `toBeTrue`, `toBeFalse`, `toBeNull`, `notToBeNull`, `toBeInstanceOf(string $class)`, `toBeEmpty()`, `notToBeEmpty()`, `toHaveCount(int $expected)`, `toContain(mixed $needle)`, `notToContain(mixed $needle)`, `toHaveKey(int\|string $key)`, `notToHaveKey(int\|string $key)`, `toMatch(string $pattern)`, `toStartWith(string $prefix)`, `toEndWith(string $suffix)`, `toBeGreaterThan`, `toBeGreaterThanOrEqual`, `toBeLessThan`, `toBeLessThanOrEqual` (`int\|float`), `toBeString`, `toBeInt`, `toBeFloat`, `toBeArray`, `toBeBool`, `toBeFile`, `toBeDirectory`, `toThrow(string $expectedClass, ?string $messageContains = null)` |
 | `ResourceDefinitions` | `Kaly\Tests\Resource` | `create(): self`, `factory(string $id, Closure $factory, ?Closure $release = null, Scope $scope = Scope::Test): self`, `tag(string $id, string ...$tags): self` |
@@ -82,7 +82,7 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--changed[=REF]` | off | Select from working-tree changes, optionally since a Git reference |
 | `--failed-history=FILE` | per resolved resources file: `.kaly-tests/failed.json` for `tests/resources.php`, `.kaly-tests/compositions/<path>.json` otherwise | Failure history store |
 | `--no-failed-history` | off | Do not read or write failure history |
-| `--reuse-from=REF` | off | Reuse validation evidence attested for REF in Git notes (experimental spike) |
+| `--reuse-from=REF` | off | Reuse validation evidence attested for REF in Git notes (experimental) |
 | `--write-evidence=FILE` | off | Execute reusable cases and write a validation evidence artifact |
 | `--evidence-producer=NAME` | `local` | Producer name written to evidence |
 | `--trust-producer=NAME` | none | Accept evidence only from this original execution producer |
@@ -318,7 +318,8 @@ produces a JUnit report.
 ```
 
 The example above is the output of
-`php bin/kaly-tests --tests=examples/invitations --filter="each scenario" --plan --json=plan.json`.
+`php bin/kaly-tests --tests=examples/invitations --filter="each scenario" --plan --json=plan.json`
+from a development checkout.
 Timings and the run id vary between runs.
 
 `runId` identifies the current invocation; a plan and the execution that follows
@@ -376,8 +377,8 @@ for fingerprints, provenance, trust, failure-history interaction and reporting.
 ## Compatibility
 
 - Minimum PHP: 8.3.
-- Kaly DI: `^0.4 || ^0.6` is declared because a supported Kaly application still
-  uses 0.4. Both series are verified by the contract suite, not merely by
+- Kaly DI: `^0.6` is the supported dependency range. The supported minimum and
+  latest 0.6.x releases are verified by the contract suite, not merely by
   callable signatures. The engine uses only `Kaly\Di\Injector`.
 - Default execution is sequential (`--workers=1`). Explicit parallelism via
   `--workers=N` uses a supervisor and persistent child workers communicating
@@ -396,9 +397,10 @@ for fingerprints, provenance, trust, failure-history interaction and reporting.
   resource cleanup (such as external database schemas). Use `RunContext::$id`
   and `WorkerContext::$id` to namespace external state so concurrent runs do not
   collide.
-- Coverage, native mocking, PHPUnit compatibility, sharding and a plugin system
-  are not part of 0.2. Portable validation evidence in [Validation evidence](validation-evidence.md)
-  is an experimental spike, not a release commitment.
+- Coverage, native mocking, PHPUnit compatibility, distributed workers and a
+  plugin system remain explicit non-goals. Portable validation evidence in
+  [Validation evidence](validation-evidence.md) is experimental, not
+  production-proven or a release commitment.
 - Internals are not public contracts: discovery, planner, container, runner,
   worker pool/protocol, selectors, Git changes, failure history, reporters,
   `Assertions`, `Export` and the CLI application are all `@internal`.

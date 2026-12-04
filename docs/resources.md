@@ -222,6 +222,8 @@ default DSN, and the provider refuses a database whose name does not contain
 `test` unless `KALY_TEST_POSTGRES_ALLOW_DESTRUCTIVE=1` is set; this guard runs
 before any `CREATE` or `TRUNCATE`:
 
+This example runs from a development checkout:
+
 ```sh
 KALY_TEST_POSTGRES_DSN='pgsql:host=127.0.0.1;port=5432;dbname=kaly_tests' \
 KALY_TEST_POSTGRES_USER=postgres \
@@ -279,8 +281,8 @@ return ResourceDefinitions::create()
         static fn (TestApplication $app): FaqSearch => $app->get(FaqSearch::class),
     )
     ->factory(
-        AgentPipeline::class,
-        static fn (TestApplication $app): AgentPipeline => $app->get(AgentPipeline::class),
+        ReportGenerator::class,
+        static fn (TestApplication $app): ReportGenerator => $app->get(ReportGenerator::class),
     );
 ```
 
@@ -295,7 +297,7 @@ Ownership rules:
   every service resolved from it; release the application once.
 - Test scope rebuilds the factory result, not the container's state. A service
   obtained from the long-lived container keeps its state across cases even when
-  its factory is declared Test. If `FaqSearch` or `AgentPipeline` holds mutable
+  its factory is declared Test. If `FaqSearch` or `ReportGenerator` holds mutable
   state, reset it explicitly per case, or expose a factory that builds a fresh
   instance instead of returning the container's.
 - Rebind the external boundaries in the application before boot (HTTP client,

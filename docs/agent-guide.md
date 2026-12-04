@@ -1,7 +1,52 @@
 # Using Kaly Tests as a coding agent
 
 The goal is economical, trustworthy validation, not maximal test or assertion
-counts.
+counts. Prefer the smallest validation that answers the current question, then
+run the project's required integration validation before merging.
+
+## Economical validation workflow
+
+```text
+Inspect existing tests
+        |
+        v
+Select relevant scenarios
+        |
+        v
+Explore behaviour with Runtime
+        |
+        v
+Identify a meaningful regression
+        |
+        v
+Extend or add the smallest useful test
+        |
+        v
+Run targeted validation
+        |
+        v
+Run the required integration validation
+```
+
+Start from existing tests and datasets. Extend a case or dataset when it already
+covers the same behavior; create a new definition only when it protects a
+distinct regression. Do not use test count, assertion count or reuse rate as a
+quality objective.
+
+### Validation artifacts
+
+| Artifact | Lifetime | Purpose |
+| --- | --- | --- |
+| Temporary investigation | Session or probe script | Understand or reproduce behavior; no compatibility promise |
+| Durable regression test | Versioned test suite | Protect a meaningful behavior against recurrence |
+| Reusable validation record | Explicit evidence artifact/notes | Avoid re-executing an eligible validation when its fingerprint remains valid |
+| Full fresh validation | Integration/release gate | Execute the complete inventory without relying on selection or evidence |
+
+A temporary probe is evidence about one input and environment. A durable
+regression is a maintained behavioral contract. A reused validation record is
+not fresh execution and remains experimental. A full fresh validation stays the
+default integration and release safety net even when local iteration uses
+selection or evidence.
 
 ## Compose
 
@@ -18,18 +63,27 @@ application-wide seeders. Use `Scope::Worker` for expensive preparation that is
 safe to share, and `Scope::Test` for mutable scenario state. Never share mutable
 Test state merely to make the suite faster.
 
-## Select
+## Select and target
 
 Use `--changed --plan` to understand the candidate selection and resource
 requirements. Use `--changed` during the edit loop. If a relevant test is
 absent, inspect the conventions, fix a missing map/module dependency or run a
-wider selection. Do not infer safety from zero selected tests. Run the complete
-suite before integration and report what actually ran.
+wider selection. Do not infer safety from zero selected tests.
+
+For direct investigation, prefer the narrowest truthful target:
+
+```sh
+vendor/bin/kaly-tests tests/Booking/Service.test.php
+vendor/bin/kaly-tests tests/Booking/Service.test.php:42
+vendor/bin/kaly-tests --id="tests/Booking/Service.test.php::rejects expired bookings"
+```
 
 Add `--json=FILE` to a plan to capture the selection, scope, planned cases,
 resources, resource lifetimes (`resourceScopes`) and planning errors for
-tooling; the plan document is written even when the selection is empty, and a
-plan never acquires resources or writes failure history.
+tooling. Use `--events=FILE` when another process must observe progress while a
+run is active, and `--progress` for human-readable stderr progress. Keep each
+output path distinct. Run the complete suite before integration and report what
+actually ran.
 
 ## Explore
 
@@ -38,6 +92,78 @@ ephemeral when it has no lasting regression value. If the probe reveals an
 important recurring invariant, add or extend the smallest regression test that
 protects it. The permanent regression may stay in the runner the project
 already uses; only the composition is reused.
+
+## Project-level verification recipes
+
+Kaly Tests does not orchestrate a project's whole verification pipeline. The
+application owns its Composer scripts, CI jobs and release policy. A typical
+recipe combines full-scope static analysis with selected tests locally:
+
+Define `verify` for the local loop and `verify:full` for complete fresh
+validation; [Getting started](getting-started.md#project-verification-recipes)
+shows the Composer script shape.
+
+Adapt tool names to the project. Static analysis retains its normal project
+scope: do not restrict Mago or PHPStan to changed files merely because Kaly
+Tests selects changed scenarios. `verify` is a local feedback loop, not a
+release gate. `verify:full` (or the project's equivalent CI matrix) remains the
+integration safety net. It must cover every required composition, not merely
+one default invocation: for example SQLite and PostgreSQL compositions need
+explicit recipes when both are required. Evidence reuse must be an explicit
+recipe such as `kaly-tests --reuse-from=origin/main`; do not make it implicit
+in every local run, and do not treat experimental evidence as production-proven merely because
+it exists.
+
+## Simultaneous agent execution
+
+Do not add a global project lock by default. Correct resource composition allows
+independent agent sessions to validate the same stable checkout when application
+resources are isolated. The runner does not isolate concurrent source edits:
+agents actively changing code should use independent Git worktrees or checkouts
+rather than writing different source snapshots into one working tree. The
+engine provides immutable `RunContext` and `WorkerContext` values to factories
+and tests. Use them to namespace every mutable external resource:
+
+```php
+->factory(
+    PostgresSchema::class,
+    static fn (WorkerContext $context): PostgresSchema => PostgresSchema::prepare(
+        $context->run->id,
+        $context->id,
+    ),
+    static fn (PostgresSchema $schema) => $schema->drop(),
+    Scope::Worker,
+)
+```
+
+Apply these rules:
+
+- Use unique temporary directories or files derived from the run and worker;
+  never share a fixed writable path such as `tmp/test.sqlite`.
+- Use one database schema, database or namespace per run and worker, for example
+  `kaly_{$context->run->id}_w{$context->id}`.
+- Treat schema creation, migrations and immutable fixture preparation as shared
+  Worker preparation only when they are safe to reuse within that worker.
+- Keep mutable scenario state in Test resources or reset it explicitly per case.
+- Do not point two agents at the same mutable external service account, queue,
+  bucket, mailbox or rate-limited API unless that service has explicit isolation.
+  External-service concurrency is an application boundary, not something the
+  engine can prove.
+- Give each run separate `--json`, `--junit`, `--events`, progress capture and
+  evidence artifact paths. These output files are not coordination mechanisms.
+- Concurrent failure-history writers are serialized by the store lock and atomic
+  replacement; unrelated entries from independent supervisors are preserved, and
+  the incomplete marker generation prevents a stale run from clearing a newer
+  marker. This protects atomic updates, not conflicting outcomes for the same
+  test identity across different source snapshots. Use independent worktrees
+  when agents edit source concurrently.
+- Evidence production and publication need their own policy. Concurrent matrix
+  jobs should write separate artifacts; one trusted aggregation job should
+  publish notes once.
+
+If an application cannot namespace a resource, document that validation for the
+resource is serialized by the application or CI. Do not hide that constraint in
+the engine.
 
 ## Commands in this repository
 
@@ -62,19 +188,27 @@ library's own development instructions):
 ## Testing policy
 
 - Before adding a test, identify the regression it prevents and check whether
-  an existing test already protects that behavior.
+  an existing test or dataset already protects that behavior.
 - Protect observable behavior, not private implementation details.
 - Prefer real components, null objects and typed fakes at external boundaries.
 - Request the smallest resource composition and keep scenario data explicit.
 - Reuse resource definitions; do not duplicate setup and cleanup.
-- Use `kaly-tests --changed --plan` to inspect selection and `--changed` during
-  local iteration. Run the full suite before integration.
+- Use `kaly-tests --changed --plan` to inspect working-tree selection and
+  `--changed` during local iteration. Use `--changed=REF` when committed branch
+  changes must also be considered. Use exact file, line or identity targets for
+  focused work.
 - Use `Runtime::invoke()` for temporary probes when a permanent regression
   test is unnecessary.
-- Report commands, failures, skipped tests, and any validation not performed.
+- Distinguish temporary probes, durable regression tests, reusable validation
+  evidence and full fresh validation in reports.
+- Run the project's full verification recipe before integration.
+- Namespace mutable external state with RunContext and WorkerContext when
+  concurrent agents may validate the same project.
+- Report commands, failures, skipped tests, evidence reuse and any validation
+  not performed.
 - Do not treat test count or assertion count as a quality target.
 ```
 
 Adapt the commands to the application's actual Composer setup and test policies.
-The consuming repository owns module mappings, integration safety, and any
-stricter requirements for critical behavior.
+The consuming repository owns module mappings, integration safety, external
+service isolation and any stricter requirements for critical behavior.

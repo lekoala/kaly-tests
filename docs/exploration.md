@@ -30,7 +30,7 @@ resource that is invalid in a test is also invalid here. The callback is not a
 sandbox; choose explicit safe boundaries and disposable state.
 
 `examples/exploration/runtime.php` is an executable version that reuses the
-resource example's definitions:
+resource example's definitions. Run it from a development checkout:
 
 ```sh
 php examples/exploration/runtime.php
@@ -78,8 +78,8 @@ Explore -> Discover -> Fix -> Protect
 ```
 
 Promote the result to a regression in whichever runner your project already
-trusts; it can stay in PHPUnit, Pest or Crucible. Kaly Tests only needs to keep
-the composition. A successful probe is evidence about that input and
+trusts, such as PHPUnit, Pest or another existing runner. Kaly Tests only needs
+to keep the composition. A successful probe is evidence about that input and
 environment, not proof about all behavior.
 
 The contract harness verifies that resources are released after both a normal

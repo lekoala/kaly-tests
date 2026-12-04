@@ -46,7 +46,7 @@ nature of a database, mailer, HTTP client or other resource.
 - Definition-level parallel scheduling with a per-worker file cache: under
   `--workers > 1`, the supervisor groups consecutive test definitions from the
   same file into small internal batches (`MAX_UNIT_CASES = 4`) while keeping a
-  definition's dataset together for 0.2. Splitting large files lets multiple
+  definition's dataset together. Splitting large files lets multiple
   workers share DB-heavy or slow files without changing the NDJSON protocol or
   exposing scheduling flags. Because multiple units may reference the same file,
   each worker caches per-file discovery and planning for its process lifetime
@@ -63,27 +63,26 @@ that every convention is complete.
 
 ## Non-goals
 
-For 0.1: parallel execution, native mocking, coverage instrumentation, PHPUnit
-compatibility, success caching, proprietary call-graph analysis, plugin
-architecture, framework-specific core and automatic provider discovery. New
-behavior should follow demonstrated friction in applications.
+Current explicit non-goals are PHPUnit/Pest compatibility, native mocking,
+coverage instrumentation, automatic call-graph dependency analysis, mutation
+testing, distributed worker infrastructure, a plugin framework, editor or MCP
+integrations and a framework-specific core. New behavior should follow
+demonstrated friction in applications.
 
-## Provenance
-
-The engine was imported from the validated historical spike. The exact source
-commit, imported paths and import evidence are kept in the development
-repository's `CONTRIBUTING.md` for maintainers.
+Parallel execution, structured events and portable validation evidence are
+implemented features, but portable evidence remains experimental rather than
+production-proven.
 
 ## Evidence and limits
 
-Local verification covered PHP 8.3 through 8.6, both declared Kaly DI series,
-the contract suite with assertions enabled and disabled, a disposable
-PostgreSQL 19 database, the examples, and an archive installed in a clean
-Composer consumer. Exact counts and dates belong to the release record, not to
-this design document.
+The implementation is exercised across the supported PHP versions, the
+supported Kaly DI dependency line, the contract suite with assertions enabled
+and disabled, PostgreSQL integration, examples and clean consuming projects.
+Exact counts and dates belong to maintainer release records, not to this design
+document.
 
-The historical experiments support the resource model and selection-before-discovery.
-They do not establish a universal speed advantage, sound impact analysis,
-long-term maintenance savings, Doctrine-specific support or concurrency
-support. The CI workflow declares PHP 8.3, 8.4, 8.5 and 8.6 with Kaly DI 0.4 and
-0.6; local runs do not substitute for that matrix.
+The architecture does not by itself establish a universal speed advantage,
+sound impact analysis, long-term maintenance savings, framework-specific
+support or safe concurrency for shared external services. The CI workflow
+declares PHP 8.3, 8.4, 8.5 and 8.6; local runs do not substitute for that
+matrix.
