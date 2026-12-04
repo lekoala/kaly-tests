@@ -205,7 +205,7 @@ final class Verification
 
             if (!array_key_exists($definitionId, $stableDefinitions)) {
                 $startedAt = hrtime(true);
-                $stableDefinitions[$definitionId] = $fingerprint->definition->inputsUnchanged($this->fingerprinter->hasher());
+                $stableDefinitions[$definitionId] = $this->fingerprinter->inputsUnchanged($fingerprint->definition);
                 $this->stats->timing->fingerprintMs += $this->elapsedMs($startedAt);
             }
 

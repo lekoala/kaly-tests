@@ -91,14 +91,27 @@ final class ValidationFingerprinter
             }
         }
 
+        /** @var array<string, array{relative: string, physicalPath: string, contentsHash: string}> $dependencyResolutions */
+        $dependencyResolutions = [];
+
         foreach ($plan->definition->dependencyFiles() as $dependencyFile) {
             $dependencyInput = $this->dependencyInput($dependencyFile);
 
-            if ($dependencyInput['error'] !== null || $dependencyInput['path'] === null || $dependencyInput['identity'] === null) {
+            if ($dependencyInput['error'] !== null
+                || $dependencyInput['path'] === null
+                || $dependencyInput['identity'] === null
+                || $dependencyInput['relative'] === null
+                || $dependencyInput['physicalPath'] === null
+            ) {
                 return ['fingerprint' => null, 'error' => $dependencyInput['error'] ?? 'validation file dependency is invalid'];
             }
 
             $inputs[$dependencyInput['path']] = $dependencyInput['identity'];
+            $dependencyResolutions[$dependencyInput['identity']] = [
+                'relative' => $dependencyInput['relative'],
+                'physicalPath' => $dependencyInput['physicalPath'],
+                'contentsHash' => '',
+            ];
         }
 
         $declared = [];
@@ -138,6 +151,12 @@ final class ValidationFingerprinter
             $fileHashes[$normalized] = $this->hasher->hashWithIdentity($contentsHash, $normalized);
 
             $identity = $inputs[$path] ?? $this->projectIdentity($normalized);
+
+            foreach ($dependencyResolutions as $dependencyIdentity => $resolution) {
+                if ($resolution['physicalPath'] === $normalized) {
+                    $dependencyResolutions[$dependencyIdentity]['contentsHash'] = $contentsHash;
+                }
+            }
             $projectIdentity = $this->projectIdentity($normalized);
 
             if ($identity !== null && str_starts_with($identity, 'class:') && $projectIdentity !== null) {
@@ -162,6 +181,7 @@ final class ValidationFingerprinter
                 $environmentHash,
                 $validationFileHashes,
                 $environmentHash,
+                $dependencyResolutions,
             ),
             'error' => null,
         ];
@@ -219,6 +239,32 @@ final class ValidationFingerprinter
         hash_update($datasetHash, ']');
 
         return ['hash' => hash_final($datasetHash), 'error' => null];
+    }
+
+    /**
+     * Recheck contents and the logical-to-physical resolution of explicit
+     * file dependencies. A retargeted intermediate symlink is unstable even
+     * when the originally resolved file still exists unchanged.
+     */
+    public function inputsUnchanged(DefinitionFingerprint $definition): bool
+    {
+        if (!$definition->inputsUnchanged($this->hasher)) {
+            return false;
+        }
+
+        foreach ($definition->dependencyResolutions as $resolution) {
+            $current = $this->dependencyInput($resolution['relative']);
+
+            if ($current['error'] !== null
+                || $current['physicalPath'] === null
+                || $current['physicalPath'] !== $resolution['physicalPath']
+                || $this->hasher->hashContents($current['physicalPath']) !== $resolution['contentsHash']
+            ) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public function hasher(): FileHasher
@@ -290,13 +336,28 @@ final class ValidationFingerprinter
         return true;
     }
 
-    /** @return array{path: ?string, identity: ?string, error: ?string} */
+    /**
+     * Resolve one declared logical file dependency without letting lexical
+     * normalization change its filesystem meaning. Parent segments are
+     * rejected because `link/..` is not equivalent to the project root when
+     * `link` is a symlink. Dot segments and repeated separators are only
+     * spelling normalization and remain accepted.
+     *
+     * @return array{path: ?string, identity: ?string, relative: ?string, physicalPath: ?string, error: ?string}
+     */
     private function dependencyInput(string $declaredPath): array
     {
+        $invalid = static fn (string $error): array => [
+            'path' => null,
+            'identity' => null,
+            'relative' => null,
+            'physicalPath' => null,
+            'error' => $error,
+        ];
         $path = str_replace('\\', '/', $declaredPath);
 
         if (str_starts_with($path, '/') || preg_match('/^[A-Za-z]:/', $path) === 1) {
-            return ['path' => null, 'identity' => null, 'error' => 'validation file dependency must be project-relative: ' . $declaredPath];
+            return $invalid('validation file dependency must be project-relative: ' . $declaredPath);
         }
 
         $segments = [];
@@ -307,42 +368,49 @@ final class ValidationFingerprinter
             }
 
             if ($segment === '..') {
-                if ($segments === []) {
-                    return ['path' => null, 'identity' => null, 'error' => 'validation file dependency escapes the project root: ' . $declaredPath];
-                }
-
-                array_pop($segments);
-
-                continue;
+                return $invalid('validation file dependency cannot contain a parent segment: ' . $declaredPath);
             }
 
             $segments[] = $segment;
         }
 
         if ($segments === []) {
-            return ['path' => null, 'identity' => null, 'error' => 'validation file dependency does not name a file: ' . $declaredPath];
+            return $invalid('validation file dependency does not name a file: ' . $declaredPath);
         }
 
         $relative = implode('/', $segments);
-        $absolute = $this->absolute($relative);
+        $rootReal = realpath($this->root);
+        $root = rtrim(str_replace('\\', '/', $rootReal === false ? $this->root : $rootReal), '/');
+        $absolute = $root . '/' . $relative;
+        $current = $root;
 
-        if (is_link($absolute)) {
-            return ['path' => null, 'identity' => null, 'error' => 'validation file dependency cannot be a symlink: ' . $relative];
+        foreach ($segments as $segment) {
+            $current .= '/' . $segment;
+
+            if (is_link($current)) {
+                return $invalid('validation file dependency cannot traverse a symlink: ' . $relative);
+            }
         }
 
         $real = realpath($absolute);
 
         if ($real === false || !is_file($real)) {
-            return ['path' => null, 'identity' => null, 'error' => 'validation file dependency is missing or unreadable: ' . $relative];
+            return $invalid('validation file dependency is missing or unreadable: ' . $relative);
         }
 
         $normalized = str_replace('\\', '/', $real);
 
         if ($this->projectIdentity($normalized) === null) {
-            return ['path' => null, 'identity' => null, 'error' => 'validation file dependency resolves outside the project root: ' . $relative];
+            return $invalid('validation file dependency resolves outside the project root: ' . $relative);
         }
 
-        return ['path' => $absolute, 'identity' => 'file:' . $relative, 'error' => null];
+        return [
+            'path' => $absolute,
+            'identity' => 'file:' . $relative,
+            'relative' => $relative,
+            'physicalPath' => $normalized,
+            'error' => null,
+        ];
     }
 
     private function projectIdentity(string $path): ?string

@@ -11,6 +11,7 @@ use function array_keys;
 use function debug_backtrace;
 use function get_debug_type;
 use function is_array;
+use function in_array;
 use function is_int;
 use function is_string;
 use function sprintf;
@@ -161,21 +162,15 @@ final class TestDefinition
      */
     public function dependsOnFiles(string ...$files): self
     {
-        $declared = [];
-
-        foreach ($this->dependencyFiles as $file) {
-            $declared[$file] = true;
-        }
-
         foreach ($files as $file) {
             if (trim($file) === '') {
                 throw new InvalidArgumentException('A file dependency requires a non-empty path.');
             }
 
-            $declared[$file] = true;
+            if (!in_array($file, $this->dependencyFiles, true)) {
+                $this->dependencyFiles[] = $file;
+            }
         }
-
-        $this->dependencyFiles = array_keys($declared);
 
         return $this;
     }

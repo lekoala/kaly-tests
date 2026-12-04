@@ -18,12 +18,16 @@ final class DefinitionFingerprint
 
     public readonly ?string $validationInputHash;
 
-    /** @param array<string, string> $fileHashes */
+    /**
+     * @param array<string, string> $fileHashes
+     * @param array<string, array{relative: string, physicalPath: string, contentsHash: string}> $dependencyResolutions
+     */
     public function __construct(
         array $fileHashes,
         public readonly string $environmentHash,
         array $validationFileHashes = [],
         public readonly ?string $validationEnvironmentHash = null,
+        public readonly array $dependencyResolutions = [],
     ) {
         ksort($fileHashes);
         $this->fileHashes = $fileHashes;
