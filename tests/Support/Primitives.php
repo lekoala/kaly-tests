@@ -140,6 +140,7 @@ function write_file(string $root, string $relative, string $contents): string
  * captured in files before they are read.
  *
  * @param array<int, string>|string $command
+ * @param array<string, string>|null $environment
  * @return array{exit: int, stdout: string, stderr: string}
  * @internal Runner-neutral test infrastructure primitive.
  */
