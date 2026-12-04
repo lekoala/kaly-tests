@@ -6,7 +6,6 @@ namespace Kaly\Tests\Reporting;
 
 use Kaly\Tests\Execution\RunResult;
 
-use function array_map;
 use function count;
 use function explode;
 use function implode;
@@ -16,7 +15,10 @@ use function strtoupper;
 /** @internal */
 final class TextReporter
 {
-    public function report(RunResult $result, bool $allowRisky): string
+    /**
+     * @param array<string, array{id: string, title: string}|null>|null $catalogMetadata
+     */
+    public function report(RunResult $result, bool $allowRisky, ?array $catalogMetadata = null): string
     {
         $lines = [];
 
@@ -36,7 +38,8 @@ final class TextReporter
             $label = $case->evidenceReused
                 ? ($case->evidenceSource === 'git-notes' ? 'REUSED' : 'CACHED')
                 : strtoupper($case->status->value);
-            $lines[] = sprintf('%-7s %s', $label, $case->id);
+            $catalog = $catalogMetadata[$case->id] ?? null;
+            $lines[] = sprintf('%-7s %s%s', $label, $case->id, $catalog === null ? '' : ' — ' . $catalog['title']);
 
             if ($case->message !== '') {
                 foreach (explode("\n", $case->message) as $messageLine) {

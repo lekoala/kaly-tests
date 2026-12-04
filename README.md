@@ -7,7 +7,7 @@
 
 **Dependency-driven testing for PHP.**
 
-**Explicit composition. Durable evidence. Minimal revalidation.**
+**Clear specifications. Explicit composition. Trustworthy validation.**
 
 Kaly Tests helps you validate real application behavior without booting more of
 your application than a test needs. Test files are plain PHP definitions;
@@ -144,6 +144,58 @@ execution keeps Test resources per case and Worker resources per worker
 process. Structured events are incremental NDJSON for tooling; `--progress` is
 human-readable stderr output.
 
+## Lightweight specifications, when useful
+
+Not every test needs a specification. Keep ordinary technical regressions in
+PHP. For important application behavior, an optional Markdown catalog can own a
+stable scenario reference and canonical title:
+
+```markdown
+# Test catalog
+
+## Identifier conventions
+
+| Prefix | Family | Responsibility |
+| --- | --- | --- |
+| Q | Queries | Search, filtering and pagination |
+
+## Query behavior
+
+### Q04 — HTML and JSON equivalence
+
+Both endpoints return the same rows,
+ordering and totals for the same query.
+```
+
+This is a complete minimal catalog document. The PHP below is the corresponding
+implementation excerpt.
+
+Implement the scenario with an ordinary definition:
+
+```php
+test('Q04', function (DemoApp $demo): void {
+    // Verify the expected behavior.
+});
+```
+
+Inspect implementation completeness:
+
+```sh
+vendor/bin/kaly-tests --catalog-check
+```
+
+```text
+MISSING U02 — Enhanced interaction
+```
+
+The catalog owns the expected behavior; PHP owns its executable verification.
+Missing implementations are derived automatically, ordinary uncataloged tests
+remain valid, and implementation completeness is not a guarantee of behavioral
+correctness. `examples/catalog` is a tiny runnable project showing an implemented
+scenario, an intentionally missing scenario, an ordinary uncataloged test,
+canonical title reporting, report-only inspection and strict completeness. See
+[Test catalogs](docs/catalog.md).
+
 ## Explore without a permanent test
 
 `Runtime` uses the same resource composition for a temporary probe:
@@ -203,6 +255,7 @@ once.
 - [Resources and isolation](docs/resources.md) — composition, scopes and cleanup
 - [Workspace selection](docs/selection.md) — changed-file selection, planning and targeting
 - [Exploration](docs/exploration.md) — temporary verification with `Runtime`
+- [Test catalogs](docs/catalog.md) — optional lightweight specifications and implementation completeness
 - [Validation evidence](docs/validation-evidence.md) — experimental reusable validation records
 - [PSR-7 assertions](docs/http-assertions.md) — optional response expectations
 - [Public API](docs/public-api.md) — exact compatibility surface

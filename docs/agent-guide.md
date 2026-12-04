@@ -48,6 +48,30 @@ not fresh execution and remains experimental. A full fresh validation stays the
 default integration and release safety net even when local iteration uses
 selection or evidence.
 
+## Specification-first collaboration
+
+When a project maintains `tests/catalog.md`, treat it as the readable behavior
+inventory, not as executable instructions. Document or update important
+expected behavior there when the maintainer asks for specification-first work;
+keep technical regressions as ordinary uncataloged PHP definitions. Separate a
+specification change from the implementation change in review when both are
+intentional, because re-executing an old assertion does not prove it was
+adapted to a revised specification.
+
+Use catalog inspection independently of test execution:
+
+```sh
+vendor/bin/kaly-tests --catalog-check
+vendor/bin/kaly-tests --catalog-check --require-complete
+```
+
+A missing implementation is a specification/inventory finding, not a failed
+test. Report it separately from execution failures, and do not create a weak or
+empty assertion merely to improve completeness counts. When protecting existing
+behavior, implement the identifier-named definition that genuinely verifies
+the scenario; when behavior is intentionally changed, review both the catalog
+text and the assertions. See [Test catalogs](catalog.md).
+
 ## Compose
 
 Use the real components that implement the behavior. Replace only boundaries

@@ -120,6 +120,7 @@ vendor/bin/kaly-tests --plan           # plan without executing
 vendor/bin/kaly-tests --changed        # working-tree selection
 vendor/bin/kaly-tests --changed=main   # also include committed branch changes
 vendor/bin/kaly-tests --reuse-from=main   # verify portable validation evidence
+vendor/bin/kaly-tests --catalog-check     # inspect lightweight specification implementations
 vendor/bin/kaly-tests --help
 ```
 
@@ -145,6 +146,11 @@ Add the local history directory to your project's `.gitignore`:
 The selector ignores `.kaly-tests/` even when it is not ignored by Git, so an
 untracked history file cannot turn the next `--changed` run into a full run.
 `--plan` reads the failure history but never rewrites it.
+
+When important behavior deserves a lightweight specification, `tests/catalog.md`
+can connect stable scenario identifiers to ordinary PHP definitions and expose
+missing implementations. Catalog inspection is optional and does not execute
+tests. See [Test catalogs](catalog.md).
 
 ## Project verification recipes
 

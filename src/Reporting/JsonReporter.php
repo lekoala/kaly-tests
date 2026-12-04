@@ -18,6 +18,7 @@ final class JsonReporter
     /**
      * @param array<string, float> $phases
      * @param array{selection: string, inventoryRestricted: bool, filtered: bool}|null $scope
+     * @param array<string, array{id: string, title: string}|null>|null $catalogMetadata
      */
     public function document(
         RunResult $result,
@@ -27,6 +28,7 @@ final class JsonReporter
         ?string $emptyReason = null,
         ?array $verification = null,
         ?string $root = null,
+        ?array $catalogMetadata = null,
     ): array {
         $totals = $result->counts();
         $totals['assertions'] = $result->assertions();
@@ -74,6 +76,7 @@ final class JsonReporter
                 'evidenceSource' => $case->evidenceReused ? $case->evidenceSource : null,
                 'evidenceCommit' => $case->evidenceReused ? $case->evidenceCommit : null,
                 'evidenceProducer' => $case->evidenceReused ? $case->evidenceProducer : null,
+                ...($catalogMetadata === null ? [] : ['catalog' => $catalogMetadata[$case->id] ?? null]),
             ], $result->results),
         ];
     }

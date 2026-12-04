@@ -38,6 +38,17 @@ reference, `--changed=REF` combines that working-tree status with
 base, so commits already on the reference branch are not treated as new. A
 blank reference (`--changed=`) is a configuration error.
 
+## Catalog completeness is separate
+
+Selection still happens before test-file discovery when a catalog is active.
+A selected run validates only the catalog references in the files it actually
+discovers; it does not load unrelated definitions and a green partial run does
+not prove specification completeness. Use the unrestricted
+`vendor/bin/kaly-tests --catalog-check` inspection for global missing-scenario
+conclusions. If specification edits should widen execution selection, declare
+that explicitly with `invalidateOn('tests/catalog.md')` or a project-specific
+map. See [Test catalogs](catalog.md).
+
 ## Configuration
 
 Selection reads `tests/selection.php` by default, or `--selection=FILE`:
