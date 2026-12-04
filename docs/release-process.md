@@ -18,6 +18,8 @@ version-specific gates here; record the result in the release notes or PR.
 - [ ] `composer test` and `composer test:no-assertions` pass with the minimum
       supported Kaly DI 0.6.0 release and with the latest 0.6.x release.
 - [ ] `php bin/kaly-tests --tests=examples/resources` passes.
+- [ ] `cd examples/catalog && php ../../bin/kaly-tests --catalog-check` and the
+      strict `--require-complete` variant return the documented exit codes.
 - [ ] `composer analyze`, `composer lint` and `composer validate --strict` exit
       without errors; remaining warnings are reviewed as deliberate.
 - [ ] The CI matrix is green on the integration commit, including Windows,
@@ -38,7 +40,8 @@ version-specific gates here; record the result in the release notes or PR.
 - [ ] CI is green on the tag.
 - [ ] Install the tagged release in a clean Composer consumer with
       `composer require --dev lekoala/kaly-tests`, run the binary and a
-      representative test sequentially and in parallel, and inspect the
+      representative test sequentially and in parallel, inspect the catalog
+      example when the release contains catalog support, and inspect the
       installed archive for unintended `vendor`, tests or development files.
 - [ ] Record actual verification results in the release notes or PR. Do not
       claim checks that were not run.
@@ -68,8 +71,9 @@ The following records are historical evidence, not current checklists:
   validation, pilot measurements and published distribution verification.
 - `0.3.0`: machine-readable plan documents, resource lifetimes and output-path
   collision protection.
-- `0.4.0` through `0.6.0`: incremental public API, resource, reporting and
-  selection improvements recorded in [CHANGELOG.md](../CHANGELOG.md).
+- `0.4.0` through `0.7.0`: incremental public API, resource, reporting,
+  selection, validation evidence, observability and addressability improvements
+  recorded in [CHANGELOG.md](../CHANGELOG.md).
 
 Exact commit SHAs, counts and run identifiers belong to those historical
 records and release notes. They are not prerequisites to repeat verbatim for

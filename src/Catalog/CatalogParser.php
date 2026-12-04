@@ -130,7 +130,7 @@ final class CatalogParser
                 }
 
                 if (preg_match('/^(.+?)\s+—\s+(.+)$/', $headingText, $scenarioParts) !== 1) {
-                    if (preg_match('/^[A-Z]\d/', $headingText) === 1) {
+                    if (preg_match('/^[A-Za-z]\d/', $headingText) === 1) {
                         $errors[] = new CatalogDiagnostic(
                             'malformed-scenario-heading',
                             sprintf('Malformed scenario heading "%s"; use "### ID — Title".', $headingText),
@@ -145,7 +145,7 @@ final class CatalogParser
                 $id = trim($scenarioParts[1]);
                 $title = trim($scenarioParts[2]);
 
-                if (preg_match('/^[A-Z]\d/', $id) !== 1) {
+                if (preg_match('/^[A-Za-z]\d/', $id) !== 1) {
                     continue;
                 }
 
@@ -162,7 +162,10 @@ final class CatalogParser
                 if (preg_match(self::IDENTIFIER_PATTERN, $id) !== 1) {
                     $errors[] = new CatalogDiagnostic(
                         'invalid-scenario-identifier',
-                        sprintf('Invalid scenario identifier "%s".', $id),
+                        sprintf(
+                            'Invalid scenario identifier "%s"; use an uppercase prefix, two digits and an optional lowercase dotted segment.',
+                            $id,
+                        ),
                         $path,
                         $lineNumber,
                     );

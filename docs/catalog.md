@@ -167,7 +167,10 @@ A global completeness conclusion requires the normally configured unrestricted
 inventory. `--catalog-check` therefore rejects selection and execution
 restrictions such as `--changed`, `--filter`, `--without`, `--requires`,
 `--id`, positional targets, `--plan`, `--workers`, `--junit`, `--events`,
-`--progress`, `--write-evidence` and `--reuse-from`. An explicit `--tests`
+`--progress`, `--write-evidence` and `--reuse-from`. Options that only affect
+execution, failure history, workers or evidence are likewise rejected:
+`--allow-risky`, `--failed-history`, `--evidence-producer`, `--trust-producer`,
+`--environment-fingerprint` and `--worker-timeout`. An explicit `--tests`
 override is rejected in this version even when it names the same directory.
 
 A catalog may exist before any PHP test. If the inventory is valid but empty,
@@ -178,7 +181,12 @@ all scenarios are reported missing. Report-only mode exits successfully;
 | --- | --- |
 | `0` | Valid inspection, including missing implementations in report-only mode |
 | `1` | Missing implementations in strict mode, or invalid discovery/planning |
-| `2` | Invalid catalog, invalid references, duplicate implementations or invalid options |
+| `2` | Invalid catalog, invalid references, conflicting implementations or invalid options |
+
+`duplicateImplementations` counts conflicting definitions, not distinct
+conflicting scenarios: when two definitions implement one scenario, the counter
+is two. It is a diagnostic weight for the conflicting implementation inventory,
+not a count of scenarios.
 
 ## Partial runs and execution reports
 
