@@ -80,10 +80,6 @@ final class Runtime
             $cleanupErrors[] = 'Worker cleanup failed: ' . $exception->getMessage();
         }
 
-        foreach ($worker->takeInvalidationErrors() as $error) {
-            $cleanupErrors[] = $error;
-        }
-
         if ($primary !== null) {
             if ($cleanupErrors === []) {
                 throw $primary;
