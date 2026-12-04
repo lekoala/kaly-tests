@@ -11,6 +11,7 @@ use function array_keys;
 use function debug_backtrace;
 use function get_debug_type;
 use function is_array;
+use function in_array;
 use function is_int;
 use function is_string;
 use function sprintf;
@@ -33,6 +34,9 @@ final class TestDefinition
 
     /** @var list<string>|null */
     private ?array $reusableClasses = null;
+
+    /** @var list<string> */
+    private array $dependencyFiles = [];
 
     private readonly ?string $declarationFile;
 
@@ -149,6 +153,28 @@ final class TestDefinition
         return $this;
     }
 
+    /**
+     * Declare exact project-relative file inputs for validation evidence.
+     *
+     * File dependencies do not imply reuse eligibility by themselves: reusable()
+     * remains the explicit opt-in. Paths are resolved and validated by the
+     * evidence fingerprinter so definitions stay independent of the checkout.
+     */
+    public function dependsOnFiles(string ...$files): self
+    {
+        foreach ($files as $file) {
+            if (trim($file) === '') {
+                throw new InvalidArgumentException('A file dependency requires a non-empty path.');
+            }
+
+            if (!in_array($file, $this->dependencyFiles, true)) {
+                $this->dependencyFiles[] = $file;
+            }
+        }
+
+        return $this;
+    }
+
     /** @internal */
     public function name(): string
     {
@@ -201,5 +227,14 @@ final class TestDefinition
     public function reusableClasses(): ?array
     {
         return $this->reusableClasses;
+    }
+
+    /**
+     * @internal
+     * @return list<string>
+     */
+    public function dependencyFiles(): array
+    {
+        return $this->dependencyFiles;
     }
 }

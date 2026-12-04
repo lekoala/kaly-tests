@@ -4,6 +4,13 @@
 
 ### Added
 
+- Explicit non-PHP validation dependencies: `TestDefinition::dependsOnFiles()`
+  declares exact project-relative file inputs for portable evidence. Templates,
+  fixtures and other deterministic files are content-fingerprinted before and
+  after execution, portable across checkouts, and conservatively ineligible
+  when missing, unreadable, absolute, containing parent segments or symlinked
+  in any path component. Logical-to-physical resolution is rechecked after
+  execution. File dependencies never imply reuse eligibility by themselves.
 - Parallel portable validation evidence: workers report their effective
   post-bootstrap validation environment, evidence-enabled parallel dispatch is
   gated on that measurement, homogeneous workers can produce and reuse evidence,

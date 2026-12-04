@@ -730,7 +730,7 @@ final class Application
 
                     if ($currentFingerprint === null
                         || $currentFingerprint->validationInputHash !== $baseline['inputHash']
-                        || !$baseline['fingerprint']->inputsUnchanged($baselineFingerprinter->hasher())
+                        || !$baselineFingerprinter->inputsUnchanged($baseline['fingerprint'])
                     ) {
                         $inputMutatedBeforeVerification = true;
                         break;
