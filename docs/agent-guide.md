@@ -25,6 +25,9 @@ Extend or add the smallest useful test
 Run targeted validation
         |
         v
+Challenge critical operator assumptions when useful
+        |
+        v
 Run the required integration validation
 ```
 
@@ -117,6 +120,29 @@ ephemeral when it has no lasting regression value. If the probe reveals an
 important recurring invariant, add or extend the smallest regression test that
 protects it. The permanent regression may stay in the runner the project
 already uses; only the composition is reused.
+
+## Challenge a regression test (experimental)
+
+When a new regression or boundary test protects an operator-sensitive line,
+use targeted mutation proof after the test passes:
+
+```sh
+vendor/bin/kaly-tests --mutate=src/Booking/Price.php:42 tests/Booking/Price.test.php
+```
+
+Inspect each `UNDETECTED` mutation before adding assertions: it may reveal a
+missing boundary, an equivalent mutation in the input domain, or intentionally
+unspecified behavior. For a regression test whose explicit purpose is to kill
+all generated mutations on that line, use strict mode:
+
+```sh
+vendor/bin/kaly-tests --mutate=src/Booking/Price.php:42 tests/Booking/Price.test.php --require-detected
+```
+
+Do not turn the number of killed mutations into a project-wide score and do not
+mutate broad file ranges by default. Use this as targeted evidence while the
+workspace is not edited or served concurrently. See
+[Targeted mutation proof](mutation-proof.md).
 
 ## Project-level verification recipes
 
@@ -228,6 +254,9 @@ library's own development instructions):
   focused work.
 - Use `Runtime::invoke()` for temporary probes when a permanent regression
   test is unnecessary.
+- For important operator-sensitive regressions, use targeted mutation proof
+  (`--mutate=FILE:LINE`) as evidence; use `--require-detected` only when the
+  regression is expected to kill every generated mutation.
 - Distinguish temporary probes, durable regression tests, reusable validation
   evidence and full fresh validation in reports.
 - Run the project's full verification recipe before integration.

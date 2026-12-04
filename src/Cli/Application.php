@@ -23,6 +23,7 @@ use Kaly\Tests\Validation\EnvironmentFingerprint;
 use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Planning\PlanningResult;
 use Kaly\Tests\Planning\TestPlan;
+use Kaly\Tests\Proof\MutationCommand;
 use Kaly\Tests\Reporting\EventStream;
 use Kaly\Tests\Reporting\JsonPlanReporter;
 use Kaly\Tests\Reporting\JsonReporter;
@@ -168,7 +169,16 @@ final class Application
     /** @param list<string> $argv */
     private function execute(array $argv): int
     {
-        $options = $this->parse(array_slice($argv, 1));
+        $arguments = array_slice($argv, 1);
+
+        if ($this->mutationModeRequested($arguments)) {
+            return (new MutationCommand(
+                $this->root,
+                $this->resolveBinaryPath($argv[0] ?? null),
+            ))->run($arguments);
+        }
+
+        $options = $this->parse($arguments);
 
         // Hidden worker mode: skip supervisor setup and run the worker loop.
         if ($options['workerDir'] !== null) {
@@ -1220,6 +1230,18 @@ final class Application
         ]);
 
         return $this->exitWithEventReportingStatus($exitCode, $eventStream);
+    }
+
+    /** @param list<string> $arguments */
+    private function mutationModeRequested(array $arguments): bool
+    {
+        foreach ($arguments as $argument) {
+            if ($argument === '--mutate' || str_starts_with($argument, '--mutate=')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -2802,6 +2824,11 @@ Usage: kaly-tests [options] [FILE[:LINE]]
                         (rejects selection, targeting, execution and evidence options)
   --require-complete    Fail --catalog-check when documented scenarios are missing
   --plan                Print the plan without executing or acquiring resources
+  --mutate=FILE:LINE    Experimentally mutate supported operators on LINE while
+                        running the selected tests in isolated proof executions
+  --mutate=FILE:START-END
+                        Mutate supported operators in a targeted line range
+  --require-detected    With --mutate, fail when any generated mutation survives
   --workers=N           Number of parallel worker processes (default: 1)
   --worker-timeout=SEC  Worker inactivity timeout in seconds (default: 600, 0 disables)
   --json=FILE           Write a JSON report (a plan document with --plan)

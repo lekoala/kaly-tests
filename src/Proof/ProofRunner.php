@@ -1,0 +1,360 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kaly\Tests\Proof;
+
+use InvalidArgumentException;
+use RuntimeException;
+use Throwable;
+
+use function array_merge;
+use function count;
+use function fclose;
+use function file_get_contents;
+use function implode;
+use function is_array;
+use function is_file;
+use function is_resource;
+use function is_string;
+use function json_decode;
+use function proc_close;
+use function proc_open;
+use function restore_error_handler;
+use function set_error_handler;
+use function strlen;
+use function substr;
+use function sys_get_temp_dir;
+use function tempnam;
+use function trim;
+use function unlink;
+
+use const JSON_THROW_ON_ERROR;
+
+/**
+ * Orchestrates baseline, independent mutations, restoration and final baseline.
+ *
+ * @internal Experimental implementation, not part of the public engine surface.
+ */
+final class ProofRunner
+{
+    private readonly SourceTransaction $transaction;
+
+    /**
+     * @param list<string> $runnerArgs Ordinary kaly-tests selection and configuration arguments
+     */
+    public function __construct(
+        private readonly string $root,
+        private readonly string $binaryPath,
+        private readonly array $runnerArgs,
+        ?SourceTransaction $transaction = null,
+    ) {
+        $this->transaction = $transaction ?? new SourceTransaction($root);
+    }
+
+    /** @param list<Challenge> $challenges */
+    public function run(array $challenges): ProofReport
+    {
+        if ($challenges === []) {
+            throw new InvalidArgumentException('No proof challenges were generated.');
+        }
+
+        $this->transaction->acquire();
+        $baseline = $this->executeTests($this->runnerArgs, 0);
+        $results = [];
+        $restorationVerified = true;
+        $finalBaseline = null;
+
+        if ($baseline->passed) {
+            foreach ($challenges as $index => $challenge) {
+                try {
+                    $result = $this->evaluateChallenge($challenge, $index + 1);
+                } catch (Throwable $exception) {
+                    $result = new ProofResult(
+                        $challenge,
+                        ProofResult::INVALID,
+                        detail: $exception->getMessage(),
+                    );
+                }
+
+                $results[] = $result;
+
+                if ($this->transaction->hasActiveTransaction()) {
+                    // The mutation could not be restored safely. Continuing
+                    // would make every following result meaningless.
+                    $restorationVerified = false;
+                    break;
+                }
+            }
+
+            if ($restorationVerified) {
+                $finalBaseline = $this->executeTests($this->runnerArgs, 1_000_000);
+            }
+        }
+
+        return new ProofReport(
+            $baseline,
+            $finalBaseline,
+            $restorationVerified,
+            $results,
+            $baseline->passed
+                && $restorationVerified
+                && ($finalBaseline?->passed ?? false)
+                && $this->invalidCount($results) === 0,
+        );
+    }
+
+    private function evaluateChallenge(Challenge $challenge, int $sequence): ProofResult
+    {
+        $this->transaction->apply($challenge);
+
+        try {
+            if (!$this->lintFile($challenge->file)) {
+                return new ProofResult(
+                    $challenge,
+                    ProofResult::INVALID,
+                    detail: 'The mutation does not produce valid PHP syntax.',
+                );
+            }
+
+            $evidence = $this->executeTests($challenge->args ?? $this->runnerArgs, $sequence);
+
+            if ($evidence->structuralError !== null) {
+                return new ProofResult(
+                    $challenge,
+                    ProofResult::INVALID,
+                    detail: $evidence->structuralError . $this->suffixDetail($evidence->detail),
+                );
+            }
+
+            if ($evidence->witnessId !== null) {
+                return new ProofResult(
+                    $challenge,
+                    ProofResult::DETECTED,
+                    $evidence->witnessId,
+                    $evidence->witnessMessage,
+                );
+            }
+
+            if ($evidence->exitCode === 0) {
+                return new ProofResult($challenge, ProofResult::UNDETECTED);
+            }
+
+            return new ProofResult(
+                $challenge,
+                ProofResult::INVALID,
+                detail: 'The test run failed without a behavioral failure witness.' . $this->suffixDetail($evidence->detail),
+            );
+        } finally {
+            $this->transaction->restore();
+        }
+    }
+
+    /** @param list<string> $args */
+    private function executeTests(array $args, int $sequence): ProofEvidence
+    {
+        $reportPath = $this->transaction->directory() . '/run-' . $sequence . '.json';
+        $command = array_merge(
+            [PHP_BINARY, '-d', 'opcache.enable_cli=0', $this->binaryPath],
+            $args,
+            ['--no-failed-history', '--json=' . $reportPath],
+        );
+        $process = $this->runProcess($command);
+        $report = null;
+        $reportError = null;
+
+        if (is_file($reportPath)) {
+            try {
+                $decoded = json_decode((string) file_get_contents($reportPath), true, 512, JSON_THROW_ON_ERROR);
+
+                if (is_array($decoded)) {
+                    /** @var array<string, mixed> $report */
+                    $report = $decoded;
+                }
+            } catch (Throwable $exception) {
+                $reportError = $exception->getMessage();
+            }
+
+            $this->removeFile($reportPath);
+        }
+
+        $detail = $this->outputDetail($process['stdout'], $process['stderr']);
+        $structuralError = null;
+        $witnessId = null;
+        $witnessMessage = null;
+        $testCount = 0;
+
+        if ($report === null) {
+            $structuralError = 'The test runner did not produce a valid JSON report.'
+                . ($reportError === null ? '' : ' ' . $reportError);
+        } else {
+            foreach (['planningErrors', 'runtimeErrors', 'missing'] as $key) {
+                $errors = $report[$key] ?? [];
+
+                if (is_array($errors) && $errors !== []) {
+                    $structuralError = 'The test run is structurally invalid (' . $key . ').';
+                    break;
+                }
+            }
+
+            $tests = $report['tests'] ?? null;
+
+            if (!is_array($tests) || $tests === []) {
+                $structuralError ??= 'The test run executed no test cases.';
+            } else {
+                $testCount = count($tests);
+                $passedCases = 0;
+                $riskyCases = 0;
+
+                foreach ($tests as $test) {
+                    if (!is_array($test)) {
+                        continue;
+                    }
+
+                    $status = $test['status'] ?? null;
+
+                    if ($status === 'passed') {
+                        $passedCases++;
+                    }
+
+                    if ($status === 'risky') {
+                        $riskyCases++;
+                    }
+
+                    if (($status === 'failed' || $status === 'error') && is_string($test['id'] ?? null)) {
+                        $witnessId = $test['id'];
+                        $witnessMessage = is_string($test['message'] ?? null) ? $test['message'] : null;
+                        break;
+                    }
+                }
+
+                if ($witnessId === null && $riskyCases > 0) {
+                    $structuralError ??= 'The test run contains risky cases without assertions.';
+                } elseif ($witnessId === null && $passedCases === 0) {
+                    $structuralError ??= 'The test run contains no passing behavioral test case.';
+                }
+            }
+        }
+
+        return new ProofEvidence(
+            $process['exit'],
+            $testCount,
+            $structuralError === null && $process['exit'] === 0,
+            $structuralError,
+            $witnessId,
+            $witnessMessage,
+            $detail,
+        );
+    }
+
+    private function lintFile(string $file): bool
+    {
+        $result = $this->runProcess([PHP_BINARY, '-l', $file]);
+
+        return $result['exit'] === 0;
+    }
+
+    /**
+     * Runs a process without pipe-buffer deadlocks.
+     *
+     * @param list<string> $command
+     * @return array{exit: int, stdout: string, stderr: string}
+     */
+    private function runProcess(array $command): array
+    {
+        $stdoutFile = tempnam(sys_get_temp_dir(), 'kaly-proof-out-');
+        $stderrFile = tempnam(sys_get_temp_dir(), 'kaly-proof-err-');
+
+        if ($stdoutFile === false || $stdoutFile === '' || $stderrFile === false || $stderrFile === '') {
+            throw new RuntimeException('Cannot create proof process capture files.');
+        }
+
+        $pipes = [];
+        $descriptors = [
+            0 => ['pipe', 'r'],
+            1 => ['file', $stdoutFile, 'w'],
+            2 => ['file', $stderrFile, 'w'],
+        ];
+
+        set_error_handler(static fn (): bool => true);
+
+        try {
+            $process = proc_open(
+                $command,
+                $descriptors,
+                $pipes,
+                $this->root !== '' ? $this->root : null,
+            );
+        } finally {
+            restore_error_handler();
+        }
+
+        if (!is_resource($process)) {
+            $this->removeFile($stdoutFile);
+            $this->removeFile($stderrFile);
+
+            throw new RuntimeException('Cannot start proof process: ' . implode(' ', $command));
+        }
+
+        if (isset($pipes[0]) && is_resource($pipes[0])) {
+            fclose($pipes[0]);
+        }
+
+        $exit = proc_close($process);
+        $stdout = (string) file_get_contents($stdoutFile);
+        $stderr = (string) file_get_contents($stderrFile);
+        $this->removeFile($stdoutFile);
+        $this->removeFile($stderrFile);
+
+        return ['exit' => $exit, 'stdout' => $stdout, 'stderr' => $stderr];
+    }
+
+    /** @param list<ProofResult> $results */
+    private function invalidCount(array $results): int
+    {
+        $total = 0;
+
+        foreach ($results as $result) {
+            if ($result->status === ProofResult::INVALID) {
+                $total++;
+            }
+        }
+
+        return $total;
+    }
+
+    private function outputDetail(string $stdout, string $stderr): ?string
+    {
+        $detail = trim($stderr . "\n" . $stdout);
+
+        if ($detail === '') {
+            return null;
+        }
+
+        if (strlen($detail) > 800) {
+            return substr($detail, 0, 800) . '…';
+        }
+
+        return $detail;
+    }
+
+    private function suffixDetail(?string $detail): string
+    {
+        return $detail === null ? '' : "\n" . $detail;
+    }
+
+    private function removeFile(string $path): void
+    {
+        if (!is_file($path)) {
+            return;
+        }
+
+        set_error_handler(static fn (): bool => true);
+
+        try {
+            unlink($path);
+        } finally {
+            restore_error_handler();
+        }
+    }
+}

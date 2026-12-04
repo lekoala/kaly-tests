@@ -50,7 +50,7 @@ Update the relevant topical documentation and changelog when a public contract c
 
 ## 6. Explicit non-goals
 
-No PHPUnit compatibility layer, native mocking, coverage engine, automatic call-graph dependency analysis, mutation testing, distributed worker infrastructure, plugin architecture, editor or MCP integration, mandatory external analyzer or Doctrine-specific core. Portable validation evidence is implemented but remains experimental; do not present it as production-proven. A new feature requires explicit maintainer approval and a demonstrated application need. Correctness fixes are not speculative scope expansion.
+No PHPUnit compatibility layer, native mocking, coverage engine, automatic call-graph dependency analysis, project-wide mutation-testing campaigns or scores, distributed worker infrastructure, plugin architecture, editor or MCP integration, mandatory external analyzer or Doctrine-specific core. Targeted lexical mutation proof is experimental when explicitly approved by the maintainer; do not expand it into a general mutation framework. Portable validation evidence is implemented but remains experimental; do not present it as production-proven. A new feature requires explicit maintainer approval and a demonstrated application need. Correctness fixes are not speculative scope expansion.
 
 ## 7. Delivery and reporting
 

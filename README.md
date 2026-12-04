@@ -144,6 +144,28 @@ execution keeps Test resources per case and Worker resources per worker
 process. Structured events are incremental NDJSON for tooling; `--progress` is
 human-readable stderr output.
 
+## Torture a regression test with targeted mutations (experimental)
+
+When a boundary or regression test matters, ask whether it would notice small
+operator changes in the implementation line it protects:
+
+```sh
+vendor/bin/kaly-tests --mutate=src/Price.php:42 tests/Price.test.php
+```
+
+Kaly Tests generates independent lexical mutations with PHP's native tokenizer,
+runs the selected tests once per mutation in isolated processes, restores the
+source byte for byte and reports each mutation as `DETECTED`, `UNDETECTED` or
+`INVALID`. For strict regression validation, add `--require-detected` so any
+surviving mutation fails the command:
+
+```sh
+vendor/bin/kaly-tests --mutate=src/Price.php:42 tests/Price.test.php --require-detected
+```
+
+This is targeted evidence, not a project-wide mutation score. See
+[Targeted mutation proof](docs/mutation-proof.md).
+
 ## Lightweight specifications, when useful
 
 Not every test needs a specification. Keep ordinary technical regressions in
@@ -257,6 +279,7 @@ once.
 - [Exploration](docs/exploration.md) — temporary verification with `Runtime`
 - [Test catalogs](docs/catalog.md) — optional lightweight specifications and implementation completeness
 - [Validation evidence](docs/validation-evidence.md) — experimental reusable validation records
+- [Targeted mutation proof](docs/mutation-proof.md) — experimental operator challenges for focused tests
 - [PSR-7 assertions](docs/http-assertions.md) — optional response expectations
 - [Public API](docs/public-api.md) — exact compatibility surface
 - [Agent guide](docs/agent-guide.md) — validation policy for coding agents
