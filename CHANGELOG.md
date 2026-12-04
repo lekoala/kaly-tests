@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-04
+
 ### Added
 
 - With an active catalog, `--id` accepts a scenario identifier (`--id=Q04`) and
