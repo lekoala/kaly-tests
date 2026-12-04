@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.0 - 2026-12-04
+## 0.8.0 - 2026-12-04
 
 ### Added
 
@@ -11,10 +11,54 @@
   inspects complete implementation inventory without executing tests or acquiring
   resources, `--require-complete` enforces implementation presence, and
   `--json=FILE` can write a machine-readable `kind: "catalog"` completeness
-  report. Invalid discovery or planning produces an explicitly invalid report
-  rather than authoritative missing-implementation totals. Human-readable, plan
-  and run reports gain additive catalog metadata; uncataloged ordinary tests
-  remain valid.
+  report. Human-readable, plan and run reports gain additive catalog metadata;
+  uncataloged ordinary tests remain valid.
+- A small runnable catalog example in `examples/catalog` demonstrates implemented,
+  intentionally missing and uncataloged definitions plus report-only and strict
+  completeness inspection.
+
+### Fixed
+
+- Catalog inspection reports invalid discovery or planning as an explicitly
+  invalid inventory instead of deriving authoritative missing-implementation
+  totals from it.
+- Catalog parsing now recognizes identifier-like scenario headings before strict
+  grammar validation, so malformed lowercase identifiers such as `q04` produce
+  actionable diagnostics instead of being silently ignored. Valid identifiers are
+  not normalized or rewritten.
+- `--catalog-check` explicitly rejects execution-only options: `--allow-risky`,
+  `--failed-history`, `--evidence-producer`, `--trust-producer`,
+  `--environment-fingerprint` and `--worker-timeout`.
+- The active catalog is protected from resolved failure-history output
+  collisions, catalog prefix-table rows are validated strictly, fenced examples
+  use CommonMark-compatible fence closing rules, and catalog hashes use the exact
+  loaded bytes.
+- Catalog metadata is resolved through actual definition ownership rather than
+  case-id prefix scanning, preserving exact execution identities and dataset
+  behavior.
+
+### Changed
+
+- Development static analysis tooling uses Mago 1.63.2.
+- Catalog documentation now states invalid-inventory semantics, parser limits,
+  incompatible inspection options, duplicate-implementation counting and the
+  separation between selection, execution evidence and specification metadata.
+
+### Application validation evidence
+
+A downstream application replay against catalog implementation commit `2336940`
+(the same tree later merged as `2df0ce4`) reached exact parity with its
+application-specific comparator: 49 documented scenarios, 46 implemented
+scenarios, three intentionally missing implementations, zero unknown, invalid or
+duplicate references, seven uncataloged definitions and all 53 execution
+identities preserved. The full application suite passed with 384 assertions, and
+its benchmark reported no measurable planning overhead. These results are
+application-specific observations, not general performance guarantees.
+
+## 0.7.0 - 2026-12-04
+
+### Added
+
 - Explicit non-PHP validation dependencies: `TestDefinition::dependsOnFiles()`
   declares exact project-relative file inputs for portable evidence. Templates,
   fixtures and other deterministic files are content-fingerprinted before and
