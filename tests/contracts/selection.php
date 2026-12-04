@@ -429,6 +429,18 @@ $selection = select($root, $config);
 check($selection->isEmpty(), 'A deleted unmapped document selects nothing.');
 check(!$selection->fullRun, 'A deleted unmapped document remains inert.');
 
+[$root] = repository();
+put($root, 'templates/mail.md', "# Mail\n");
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'mail template']);
+put($root, 'templates/mail.md', "# Mail updated\n");
+$config = SelectionConfig::create()
+    ->tests('tests')
+    ->map('templates/', 'tests/Missing/');
+$selection = select($root, $config);
+check($selection->fullRun, 'A mapped Markdown asset with an empty target widens the selection.');
+checkContains('mapped target has no tests: tests/Missing', implode(' ', $selection->fullReasons), 'The empty mapped target is explicit.');
+
 $root = sys_get_temp_dir() . '/kaly-selection-custom-' . bin2hex(random_bytes(5));
 mkdir($root, 0o777, true);
 SmokeState::$fixtures[] = $root;
@@ -538,6 +550,12 @@ $selection = select($root, $config);
 check($selection->fullRun, 'A renamed source file forces a full run.');
 
 [$root, $config] = repository();
+git($root, ['mv', 'src/Booking/Service.php', 'tests/Booking/FromSource.test.php']);
+$selection = select($root, $config);
+check($selection->fullRun, 'A source file renamed to a test file still forces a full run.');
+checkContains('source deletion or rename', implode(' ', $selection->fullReasons), 'The source removal is explicit for a rename to a test file.');
+
+[$root, $config] = repository();
 git($root, ['mv', 'tests/Booking/Service.test.php', 'tests/Booking/Renamed.test.php']);
 $selection = select($root, $config);
 checkSame(['tests/Booking/Renamed.test.php'], $selection->files, 'A renamed test file selects the new path.');
@@ -596,6 +614,13 @@ checkSame(['tests/Billing/Invoice.test.php'], $selection->files, '--changed=REF 
 $selection = select($root, $config, null, ['tests/Booking/Service.test.php::booking passes']);
 checkSame(['tests/Booking/Service.test.php'], $selection->files, 'A previous failure is reintegrated.');
 checkContains('previous failure', implode(' ', $selection->reasons['tests/Booking/Service.test.php']), 'The previous-failure reason is explicit.');
+
+[$root, $config] = repository();
+$selection = (new ChangedSelector($config, ['./tests/Booking/']))->select([], [
+    'tests/Booking/Service.test.php::booking passes',
+    'tests/Billing/Invoice.test.php::billing passes',
+], $root);
+checkSame(['tests/Booking/Service.test.php'], $selection->files, 'A previous failure outside the inventory restriction is not reintegrated.');
 
 [$root, $config] = repository();
 $selection = select($root, $config, null, ['tests/Gone/Gone.test.php::gone']);
@@ -831,6 +856,20 @@ $result = cli($root, ['--tests=tests']);
 checkSame(0, $result['exit'], 'An explicit --tests run still works.');
 check(!str_contains($result['stdout'], 'modules/Pay/tests/Pay/Two.test.php'), 'An explicit --tests overrides the configured directories.');
 
+$payTest = $root . '/modules/Pay/tests/Pay/Two.test.php';
+$passingPayTest = (string) file_get_contents($payTest);
+put($root, 'modules/Pay/tests/Pay/Two.test.php', str_replace('expect(1)->toBe(1);', 'expect(1)->toBe(2);', $passingPayTest));
+$result = cli($root, []);
+checkSame(1, $result['exit'], 'A full run records a failure outside a later --tests restriction.');
+checkContains('modules/Pay/tests/Pay/Two.test.php::pay passes', implode(',', failedIds($root)), 'The outside failure is recorded.');
+git($root, ['checkout', '--', 'modules/Pay/tests/Pay/Two.test.php']);
+put($root, 'README.md', "# Changed outside tests\n");
+$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+checkSame(0, $result['exit'], 'A restricted changed plan ignores an outside previous failure.');
+check(!str_contains($result['stdout'], 'modules/Pay/tests/Pay/Two.test.php'), 'The outside previous failure is not reintegrated.');
+checkContains('No tests selected (no_relevant_changes)', $result['stdout'], 'The restricted selection stays empty.');
+checkContains('modules/Pay/tests/Pay/Two.test.php::pay passes', implode(',', failedIds($root)), 'The outside failure remains in history.');
+
 [$root, $config] = repository(true);
 put($root, 'tests/Booking/Failing.test.php', <<<'PHP'
 <?php
@@ -852,7 +891,7 @@ checkSame(1, $result['exit'], 'A full run records the failing test.');
 check(is_file($root . '/.kaly-tests/failed.json'), 'The failure history is written.');
 
 put($root, 'README.md', "# Changed\n");
-$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+$result = cli($root, ['--tests=./tests', '--changed', '--plan']);
 checkSame(0, $result['exit'], '--changed --plan exits successfully with a previous failure.');
 checkContains('tests/Booking/Failing.test.php', $result['stdout'], 'A previous failure is reintegrated by --changed.');
 checkContains('previous failure', $result['stderr'], 'The previous failure is justified.');

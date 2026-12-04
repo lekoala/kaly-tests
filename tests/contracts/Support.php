@@ -93,6 +93,8 @@ final class WorkerResource
 
     public readonly int $id;
 
+    public bool $closed = false;
+
     private function __construct(int $id)
     {
         $this->id = $id;
@@ -107,6 +109,7 @@ final class WorkerResource
 
     public function release(): void
     {
+        $this->closed = true;
         self::$released++;
         self::$releaseOrder[] = 'worker';
     }
@@ -153,6 +156,10 @@ final class PerCaseResource
 
     public function release(): void
     {
+        if ($this->worker->closed) {
+            throw new RuntimeException('worker dependency was already closed');
+        }
+
         self::$released++;
         WorkerResource::$releaseOrder[] = 'case';
     }

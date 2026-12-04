@@ -154,9 +154,12 @@ incomplete full-run marker and never counts as full inventory validation.
   run.
 - A deletion or rename under the configured module root, `templates/` or a
   mapped source forces a full run, including a mapped Markdown asset moved to
-  an ignored path. Both paths of a rename are inspected before the documentation exclusion.
+  an ignored path and a source file renamed to `*.test.php`. Both paths of a
+  rename are inspected before the test-file and documentation exclusions.
 - A change to a source module with no selected tests and no consumers forces a
-  full run and is listed as unclassified.
+  full run and is listed as unclassified. Likewise, a documentation-like source
+  explicitly mapped to a target that contains no test in the current inventory
+  widens to a full run: an empty mapping is not proof that the change is irrelevant.
 - Unclassified changes outside known conventions force a full run.
 - Markdown files and `docs/` are ignored, unless the same change also touches a
   non-documentation path. An explicit `invalidateOn()` path wins over this
@@ -174,7 +177,9 @@ change widens selection rather than silently dropping tests.
 ## Failure history
 
 Previous failures are added to the candidate files until they pass or their file
-disappears. Planning errors are retained in the same store under a separate
+disappears. An explicit `--tests=DIR` restriction applies to these entries too:
+failures outside the current inventory stay in the store but are not selected.
+Planning errors are retained in the same store under a separate
 list, so a clean `--changed` run reintroduces a test whose signature or resource
 is still invalid. A planning entry is cleared as soon as the test plans
 successfully again.

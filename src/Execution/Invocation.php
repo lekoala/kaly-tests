@@ -62,9 +62,9 @@ final class Invocation
     /**
      * Releases the Test-scope container and reports every cleanup failure.
      *
-     * A Test cleanup failure invalidates the worker; a failed worker
-     * invalidation may itself have produced a cleanup error. Both are returned
-     * so the caller never silently drops the secondary error.
+     * A Test cleanup failure invalidates the worker. The scope owner releases
+     * Worker resources afterwards, so their cleanup errors stay ordered after
+     * this Test-scope cleanup.
      *
      * @return list<string>
      */
@@ -77,10 +77,6 @@ final class Invocation
         } catch (Throwable $exception) {
             $errors[] = 'Test cleanup failed: ' . $exception->getMessage();
             $this->worker->invalidateAfterCleanupFailure($exception);
-        }
-
-        foreach ($this->worker->takeInvalidationErrors() as $error) {
-            $errors[] = $error;
         }
 
         return $errors;

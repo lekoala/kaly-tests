@@ -601,6 +601,11 @@ checkSame(
     \Kaly\Tests\Definition\TestSource::canonicalPath('//server/share/../share/tests/A.test.php'),
     'UNC path canonicalization keeps the server prefix.',
 );
+checkSame(
+    '../outside/A.test.php',
+    \Kaly\Tests\Definition\TestSource::canonicalPath('../outside/A.test.php'),
+    'Relative parent segments that escape the workspace are preserved.',
+);
 
 if (PHP_OS_FAMILY !== 'Windows') {
     check(symlink('Target.test.php', $root . '/tests/Addressing/Alias.test.php'), 'The alias fixture symlink is created.');

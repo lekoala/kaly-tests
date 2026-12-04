@@ -50,9 +50,6 @@ final class ResourceContainer implements ContainerInterface
 
     private string $invalidatedReason = '';
 
-    /** @var list<string> */
-    private array $invalidationErrors = [];
-
     /** @var array<string, array{scope: string, acquisitions: int, acquisitionMs: float, cleanupMs: float}> */
     private array $stats = [];
 
@@ -231,22 +228,6 @@ final class ResourceContainer implements ContainerInterface
             . $cause->getMessage();
     }
 
-    /**
-     * Cleanup failures that happened while invalidating a worker scope.
-     *
-     * The worker is already poisoned; these messages let the runner report the
-     * secondary error instead of losing it inside the invalidation reason.
-     *
-     * @return list<string>
-     */
-    public function takeInvalidationErrors(): array
-    {
-        $errors = $this->invalidationErrors;
-        $this->invalidationErrors = [];
-
-        return $errors;
-    }
-
     public function release(): void
     {
         $errors = [];
@@ -280,22 +261,16 @@ final class ResourceContainer implements ContainerInterface
     }
 
     /**
-     * A failed worker acquisition leaves a partially prepared scope. Releasing
-     * it now prevents a later case from using half-initialised shared state,
-     * and poisons the scope so every later acquisition fails loudly.
+     * A failed worker acquisition leaves a partially prepared scope. Poison it
+     * immediately so no later acquisition can use half-initialised shared state,
+     * but leave release to the scope owner: active Test resources must be
+     * cleaned up before the Worker resources they still depend on.
      */
     private function invalidate(Throwable $cause): void
     {
         $this->invalidated = true;
         $this->invalidatedReason = 'Worker resources were invalidated after a failed acquisition: '
             . $cause->getMessage();
-
-        try {
-            $this->release();
-        } catch (Throwable $cleanup) {
-            $this->invalidatedReason .= '; worker cleanup failed: ' . $cleanup->getMessage();
-            $this->invalidationErrors[] = 'Worker cleanup failed: ' . $cleanup->getMessage();
-        }
     }
 
     private function recordAcquisition(string $id, float $durationMs): void

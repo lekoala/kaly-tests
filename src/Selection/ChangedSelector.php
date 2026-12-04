@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Selection;
 
+use Kaly\Tests\Definition\TestSource;
 use FilesystemIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -139,15 +140,12 @@ final class ChangedSelector
                 continue;
             }
 
-            if ($isTestFile || $oldIsTestFile) {
-                $this->selectTestFileChange($change, $selectFile, $selectPrefix, $warnings, $inventory, $root);
-                continue;
-            }
-
             // Both paths of a rename are inspected before the documentation
             // exclusion: a file may leave a mapped source for an ignored path,
             // and a deleted Markdown template is still a structural source
-            // change. Only a modification or an addition is inert documentation.
+            // change. This also wins over the test-file branch: renaming a
+            // source to *.test.php still removes that source. Only a
+            // modification or an addition is inert documentation.
             if (($change->status === Change::DELETED || $change->status === Change::RENAMED)
                 && ($this->isSourcePath($path, $maps) || ($oldPath !== null && $this->isSourcePath($oldPath, $maps)))
             ) {
@@ -155,15 +153,24 @@ final class ChangedSelector
                 continue;
             }
 
+            if ($isTestFile || $oldIsTestFile) {
+                $this->selectTestFileChange($change, $selectFile, $selectPrefix, $warnings, $inventory, $root);
+                continue;
+            }
+
             if ($this->isDocumentation($path) && ($oldPath === null || $this->isDocumentation($oldPath))) {
                 // A mapped source may contain documentation-like assets, such
                 // as Markdown mail templates. The map is explicit, so it wins
                 // over the generic documentation exclusion.
-                if (($change->status === Change::MODIFIED || $change->status === Change::ADDED)
-                    && $this->selectMappedPath($path, $maps, $selectPrefix)
-                ) {
-                    if (($module = $this->moduleOfSourcePath($path)) !== null) {
-                        $this->selectConsumers($module, $dependencies, $maps, $selectPrefix);
+                if ($change->status === Change::MODIFIED || $change->status === Change::ADDED) {
+                    $mapped = $this->selectMappedPath($path, $maps, $selectPrefix);
+
+                    if ($mapped['matched']) {
+                        if ($mapped['missing'] !== []) {
+                            $markFull('mapped target has no tests: ' . implode(', ', $mapped['missing']) . ' (' . $path . ')');
+                        } elseif (($module = $this->moduleOfSourcePath($path)) !== null) {
+                            $this->selectConsumers($module, $dependencies, $maps, $selectPrefix);
+                        }
                     }
                 }
 
@@ -177,7 +184,9 @@ final class ChangedSelector
                 continue;
             }
 
-            if ($this->selectMappedPath($path, $maps, $selectPrefix)) {
+            $mapped = $this->selectMappedPath($path, $maps, $selectPrefix);
+
+            if ($mapped['selected']) {
                 if (($module = $this->moduleOfSourcePath($path)) !== null) {
                     $this->selectConsumers($module, $dependencies, $maps, $selectPrefix);
                 }
@@ -220,7 +229,11 @@ final class ChangedSelector
         }
 
         foreach ($previousFailures as $testId) {
-            $file = explode('::', $testId, 2)[0];
+            $file = TestSource::canonicalPath(explode('::', $testId, 2)[0]);
+
+            if (!$this->isUnderTestDirectory($file, $testDirectories)) {
+                continue;
+            }
 
             if (!is_file($root . '/' . $file)) {
                 $warnings[] = 'Previous failure no longer exists: ' . $testId;
@@ -391,22 +404,38 @@ final class ChangedSelector
     /**
      * Every map whose source matches contributes its target. Declaring two
      * maps for the same source must not silently discard the first target.
+     * A target without tests cannot prove the impact of its source, so the
+     * caller widens the selection instead of accepting an empty target.
      *
      * @param list<array{source: string, target: string}> $maps
      * @param callable(string, string): bool $selectPrefix
+     * @return array{matched: bool, selected: bool, missing: list<string>}
      */
-    private function selectMappedPath(string $path, array $maps, callable $selectPrefix): bool
+    private function selectMappedPath(string $path, array $maps, callable $selectPrefix): array
     {
         $matched = false;
+        $selected = false;
+        $missing = [];
 
         foreach ($maps as $map) {
-            if ($this->matchesPath($path, $map['source'])) {
-                $matched = $selectPrefix($map['target'], 'mapped from ' . $map['source'] . ' (' . $path . ')')
-                    || $matched;
+            if (!$this->matchesPath($path, $map['source'])) {
+                continue;
+            }
+
+            $matched = true;
+
+            if ($selectPrefix($map['target'], 'mapped from ' . $map['source'] . ' (' . $path . ')')) {
+                $selected = true;
+            } else {
+                $missing[] = $map['target'];
             }
         }
 
-        return $matched;
+        return [
+            'matched' => $matched,
+            'selected' => $selected,
+            'missing' => array_values(array_unique($missing)),
+        ];
     }
 
     /**
@@ -462,7 +491,15 @@ final class ChangedSelector
     /** @param list<string> $testDirectories */
     private function isUnderTestDirectory(string $path, array $testDirectories): bool
     {
+        $path = TestSource::canonicalPath($path);
+
         foreach ($testDirectories as $directory) {
+            $directory = TestSource::canonicalPath($directory);
+
+            if ($directory === '') {
+                return true;
+            }
+
             if ($path === $directory || str_starts_with($path, $directory . '/')) {
                 return true;
             }
@@ -593,7 +630,14 @@ final class ChangedSelector
     /** @return list<string> */
     private function inventoryDirectories(): array
     {
-        return $this->testDirectories ?? $this->config->testDirectories();
+        $directories = $this->testDirectories ?? $this->config->testDirectories();
+        $normalized = [];
+
+        foreach ($directories as $directory) {
+            $normalized[] = TestSource::canonicalPath($directory);
+        }
+
+        return array_values(array_unique($normalized));
     }
 
     /** @param list<string> $testDirectories @return list<string> */
@@ -628,7 +672,7 @@ final class ChangedSelector
                     $path = substr($path, strlen($root) + 1);
                 }
 
-                $files[$path] = true;
+                $files[TestSource::canonicalPath($path)] = true;
             }
         }
 

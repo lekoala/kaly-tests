@@ -119,10 +119,6 @@ final class WorkerSession
         $workerResources = $this->worker->acquiredIds();
         $runtimeErrors = [];
 
-        foreach ($this->worker->takeInvalidationErrors() as $message) {
-            $runtimeErrors[] = ['id' => '<worker>', 'message' => $message];
-        }
-
         try {
             $this->worker->release();
         } catch (Throwable $exception) {

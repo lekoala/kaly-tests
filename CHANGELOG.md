@@ -23,6 +23,17 @@
   without moving foundational runner, CLI, worker or evidence checks onto the
   runner being verified.
 
+### Fixed
+
+- `--changed` treats renaming a source file to `*.test.php` as a source removal
+  requiring a full run instead of selecting only the new test file.
+- Failure-history reintegration now honors the explicit `--tests=DIR` inventory
+  restriction; entries outside that inventory remain stored but are not selected.
+- An explicitly mapped documentation asset whose target contains no test widens
+  to the configured inventory instead of producing a successful empty selection.
+- A failed Worker acquisition now poisons later acquisitions without closing
+  already acquired Worker resources before active Test resources are cleaned up.
+
 ## 0.8.0 - 2026-12-04
 
 ### Added
