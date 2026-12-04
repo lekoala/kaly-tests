@@ -10,6 +10,7 @@ declare(strict_types=1);
  */
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
+require __DIR__ . '/Harness.php';
 
 $expectedAssertions = getenv('KALY_TEST_EXPECT_ASSERTIONS');
 
@@ -19,134 +20,6 @@ if ($expectedAssertions !== false && (string) ini_get('zend.assertions') !== $ex
 }
 
 echo 'Events contract harness running with zend.assertions=' . ini_get('zend.assertions') . ".\n";
-
-final class EventsHarnessState
-{
-    public static int $checks = 0;
-
-    /** @var list<string> */
-    public static array $directories = [];
-}
-
-function check(bool $condition, string $message): void
-{
-    EventsHarnessState::$checks++;
-
-    if (!$condition) {
-        fwrite(STDERR, 'FAIL: ' . $message . "\n");
-        exit(1);
-    }
-}
-
-function checkSame(mixed $expected, mixed $actual, string $message): void
-{
-    EventsHarnessState::$checks++;
-
-    if ($expected !== $actual) {
-        fwrite(STDERR, 'FAIL: ' . $message . "\n"
-            . '  expected: ' . var_export($expected, true) . "\n"
-            . '  actual:   ' . var_export($actual, true) . "\n");
-        exit(1);
-    }
-}
-
-function makeTempDir(string $prefix): string
-{
-    $dir = rtrim(sys_get_temp_dir(), '/\\') . '/' . $prefix . '-' . bin2hex(random_bytes(6));
-
-    if (!mkdir($dir, 0o777, true) && !is_dir($dir)) {
-        fwrite(STDERR, 'FAIL: Cannot create temp dir.' . "\n");
-        exit(1);
-    }
-
-    EventsHarnessState::$directories[] = $dir;
-
-    return $dir;
-}
-
-function removeTree(string $dir): void
-{
-    if (!is_dir($dir)) {
-        return;
-    }
-
-    $iterator = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
-        RecursiveIteratorIterator::CHILD_FIRST,
-    );
-
-    foreach ($iterator as $item) {
-        if (!$item instanceof SplFileInfo) {
-            continue;
-        }
-
-        $path = $item->getPathname();
-
-        if ($item->isLink()) {
-            unlink($path);
-            continue;
-        }
-
-        if (!is_writable($path)) {
-            chmod($path, 0o777);
-        }
-
-        $item->isDir() ? rmdir($path) : unlink($path);
-    }
-
-    if (!is_writable($dir)) {
-        chmod($dir, 0o777);
-    }
-
-    rmdir($dir);
-}
-
-register_shutdown_function(static function (): void {
-    foreach (EventsHarnessState::$directories as $directory) {
-        removeTree($directory);
-    }
-});
-
-function putFile(string $root, string $relative, string $contents): void
-{
-    $path = $root . '/' . ltrim($relative, '/');
-    $directory = dirname($path);
-
-    if (!is_dir($directory) && !mkdir($directory, 0o777, true) && !is_dir($directory)) {
-        fwrite(STDERR, 'FAIL: Cannot create fixture directory.' . "\n");
-        exit(1);
-    }
-
-    file_put_contents($path, $contents);
-}
-
-/** @param list<string> $args @return array{exit: int, stdout: string, stderr: string} */
-function runProcess(array $args, string $cwd): array
-{
-    $stdoutFile = tempnam(sys_get_temp_dir(), 'kaly-events-out-');
-    $stderrFile = tempnam(sys_get_temp_dir(), 'kaly-events-err-');
-    $pipes = [];
-    $process = proc_open(
-        $args,
-        [0 => ['pipe', 'r'], 1 => ['file', $stdoutFile, 'w'], 2 => ['file', $stderrFile, 'w']],
-        $pipes,
-        $cwd,
-    );
-
-    if (!is_resource($process)) {
-        fwrite(STDERR, 'FAIL: Cannot launch process.' . "\n");
-        exit(1);
-    }
-
-    fclose($pipes[0]);
-    $exit = proc_close($process);
-    $stdout = (string) file_get_contents($stdoutFile);
-    $stderr = (string) file_get_contents($stderrFile);
-    unlink($stdoutFile);
-    unlink($stderrFile);
-
-    return ['exit' => $exit, 'stdout' => $stdout, 'stderr' => $stderr];
-}
 
 /** @param list<string> $args @return array{exit: int, stdout: string, stderr: string} */
 function runGit(string $root, array $args): array
@@ -561,4 +434,4 @@ checkSame(1, $default['exit'], 'Default mixed run behavior is unchanged.');
 check(!str_contains($default['stderr'], 'passed,'), 'Progress is disabled by default.');
 check(!is_file($root . '/events.ndjson'), 'No implicit event stream is written.');
 
-fwrite(STDOUT, 'Events contract: ' . EventsHarnessState::$checks . " checks passed.\n");
+fwrite(STDOUT, 'Events contract: ' . ContractHarnessState::$checks . " checks passed.\n");

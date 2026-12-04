@@ -15,6 +15,14 @@
 - A per-worker PostgreSQL database recipe covering naming, connection options,
   ownership and cleanup.
 
+### Changed
+
+- Repository verification now runs independent contract harnesses before a
+  small native self-test inventory for component-level catalog parsing and
+  selection behavior. Shared procedural harness support is consolidated
+  without moving foundational runner, CLI, worker or evidence checks onto the
+  runner being verified.
+
 ### Fixed
 
 - `--changed` treats renaming a source file to `*.test.php` as a source removal

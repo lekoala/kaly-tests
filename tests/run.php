@@ -11,6 +11,7 @@ declare(strict_types=1);
  */
 
 $scripts = [
+    __DIR__ . '/contracts/infrastructure.php',
     __DIR__ . '/contracts/documentation.php',
     __DIR__ . '/contracts/engine.php',
     __DIR__ . '/contracts/addressability.php',

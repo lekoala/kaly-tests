@@ -24,6 +24,7 @@ if (is_string($expectedAssertions) && ini_get('zend.assertions') !== $expectedAs
 echo 'Selection contract harness running with zend.assertions=' . ini_get('zend.assertions') . ".\n";
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
+require __DIR__ . '/Harness.php';
 require __DIR__ . '/Support.php';
 
 register_shutdown_function(static function (): void {
@@ -35,33 +36,6 @@ register_shutdown_function(static function (): void {
 
     restore_error_handler();
 });
-
-function check(bool $condition, string $message): void
-{
-    SmokeState::$checks++;
-
-    if (!$condition) {
-        fwrite(STDERR, 'FAIL: ' . $message . "\n");
-
-        exit(1);
-    }
-}
-
-function checkSame(mixed $expected, mixed $actual, string $message): void
-{
-    if ($expected !== $actual) {
-        fwrite(STDERR, "FAIL: {$message}\n  expected: " . var_export($expected, true) . "\n  actual: " . var_export($actual, true) . "\n");
-
-        exit(1);
-    }
-
-    SmokeState::$checks++;
-}
-
-function checkContains(string $needle, string $haystack, string $message): void
-{
-    check(str_contains($haystack, $needle), $message . ' (missing: ' . $needle . ')');
-}
 
 function removePath(string $path): void
 {
@@ -363,14 +337,6 @@ git($root, ['mv', 'tests/Booking/Service.test.php', 'docs/Service.php']);
 $selection = select($root, $config);
 checkContains('tests/Booking/Other.test.php', implode(',', $selection->files), 'A test file renamed to a non-test file keeps its old module selected.');
 
-[$root, $config] = repository();
-put($root, 'src/Shared/Util.php', "<?php // changed\n");
-$selection = select($root, $config);
-checkContains('tests/Shared/Util.test.php', implode(',', $selection->files), 'A shared module selects its own tests.');
-checkContains('tests/Booking/Service.test.php', implode(',', $selection->files), 'A shared module selects declared consumers.');
-checkContains('tests/Billing/Invoice.test.php', implode(',', $selection->files), 'A shared module selects every declared consumer.');
-check(!$selection->fullRun, 'Declared module dependencies do not force a full run.');
-
 [$root] = repository();
 $config = SelectionConfig::create()
     ->tests('tests')
@@ -532,12 +498,6 @@ check($selection->fullRun, 'A mapped source with no tests or consumers forces a 
 checkContains('source module has no tests or consumers', implode(' ', $selection->fullReasons), 'The unmapped module is reported.');
 
 [$root, $config] = repository();
-put($root, 'tests/support.php', "<?php // changed\n");
-$selection = select($root, $config);
-check($selection->fullRun, 'A test support file forces a full run.');
-checkContains('test support file changed', implode(' ', $selection->fullReasons), 'The support-file reason is explicit.');
-
-[$root, $config] = repository();
 mkdir($root . '/docs');
 git($root, ['mv', 'tests/support.php', 'docs/support.php']);
 $selection = select($root, $config);
@@ -557,12 +517,6 @@ check(!$selection->fullRun, 'Local engine state is ignored by selection.');
 put($root, 'composer.lock', "{}\n// changed\n");
 $selection = select($root, $config);
 check($selection->fullRun, 'A lock file forces a full run.');
-
-[$root, $config] = repository();
-put($root, 'README.md', "# Changed\n");
-$selection = select($root, $config);
-check($selection->isEmpty(), 'A documentation-only change selects no tests.');
-check(!$selection->fullRun, 'A documentation-only change does not force a full run.');
 
 [$root] = repository();
 $config = SelectionConfig::create()->tests('tests')->invalidateOn('config/');
@@ -1662,4 +1616,4 @@ checkContains(
     'A nested resources file is pointed at explicitly.',
 );
 
-echo 'OK: ' . SmokeState::$checks . " selection checks passed.\n";
+echo 'OK: ' . \ContractHarnessState::$checks . " selection checks passed.\n";

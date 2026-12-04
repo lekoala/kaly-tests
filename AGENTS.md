@@ -27,18 +27,20 @@ This repository is a clean product repository. The historical spike is the sourc
 
 Before adding a test, identify the regression it prevents, check whether an existing case already protects it and choose the smallest reliable composition. Protect externally observable contracts rather than private method names. Extend existing cases or datasets when appropriate. Keep scenarios deterministic, and use real temporary Git repositories for Git behavior. Prefer typed fakes and null objects for external boundaries; no dynamic mocking infrastructure.
 
-The independent contract harness in `tests/contracts/` must not use the runner to judge the runner's own behavior. Use explicit failure mechanisms, including when `zend.assertions=-1`; `tests/run.php` forwards that setting to every child harness. A temporary probe is appropriate for investigations that do not warrant permanent regression coverage.
+The independent contract harness in `tests/contracts/` must not use the runner to judge the runner's own behavior. Use explicit failure mechanisms, including when `zend.assertions=-1`; `tests/run.php` forwards that setting to every child harness. Component-level self-tests may use ordinary Kaly Tests definitions in `tests/unit/`, but they are always executed after the independent contracts and never replace false-green prevention coverage. A temporary probe is appropriate for investigations that do not warrant permanent regression coverage.
 
 Commands:
 
 ```sh
-composer test
+composer test             # contracts, then native self-tests
+composer test:contracts
+composer test:unit
 composer test:no-assertions
 composer test:postgres   # opt-in, needs KALY_TEST_POSTGRES_DSN
 php bin/kaly-tests --tests=examples/resources
 ```
 
-Run the contract suite and relevant checks before committing; run the full suite before integration. Benchmark changes only when they address an actual performance hypothesis. Never claim that fewer selected tests, more assertions, or a green partial run proves correctness.
+Run the contract suite and relevant checks before committing; run the complete fresh suite before integration. Do not use changed-only selection or evidence reuse for this repository's own verification. Benchmark changes only when they address an actual performance hypothesis. Never claim that fewer selected tests, more assertions, or a green partial run proves correctness.
 
 ## 5. API and documentation
 
