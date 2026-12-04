@@ -1021,12 +1021,12 @@ PHP);
 putFile($numericFileRoot, '123', "numeric
 ");
 commitFiles($numericFileRoot, ['123', 'tests/evidence.test.php'], 'numeric file dependency');
-$numericFileWrite = runJson($numericFileRoot, ['--bootstrap=bootstrap.php', '--workers=2', '--write-evidence=evidence.json']);
+$numericFileWrite = runJson($numericFileRoot, ['--bootstrap=bootstrap.php', '--write-evidence=evidence.json']);
 checkSame(0, $numericFileWrite['exit'], 'A numeric file dependency does not fail fingerprinting.');
 checkSame(1, $numericFileWrite['json']['verification']['written'] ?? null, 'Repeated normalized file dependency declarations still produce exactly one case evidence entry.');
 publishEvidence($numericFileRoot);
 $numericFileClone = cloneProject($numericFileRoot);
-$numericFileReuse = runJson($numericFileClone, ['--bootstrap=bootstrap.php', '--workers=2', '--reuse-from=' . head($numericFileRoot)]);
+$numericFileReuse = runJson($numericFileClone, ['--bootstrap=bootstrap.php', '--reuse-from=' . head($numericFileRoot)]);
 checkSame(1, $numericFileReuse['json']['verification']['reused'] ?? null, 'Repeated normalized file dependency declarations preserve a reusable portable fingerprint.');
 
 // Missing and escaping file dependencies are safe evidence misses while real execution continues.

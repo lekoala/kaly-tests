@@ -9,9 +9,8 @@ use Kaly\Tests\Planning\CasePlan;
 use Kaly\Tests\Planning\TestPlan;
 
 use function array_keys;
-use function array_pop;
-use function array_unique;
 use function bin2hex;
+use function clearstatcache;
 use function count;
 use function explode;
 use function hash;
@@ -347,6 +346,7 @@ final class ValidationFingerprinter
      */
     private function dependencyInput(string $declaredPath): array
     {
+        clearstatcache(true);
         $invalid = static fn (string $error): array => [
             'path' => null,
             'identity' => null,
