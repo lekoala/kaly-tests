@@ -100,6 +100,7 @@ For direct investigation, prefer the narrowest truthful target:
 vendor/bin/kaly-tests tests/Booking/Service.test.php
 vendor/bin/kaly-tests tests/Booking/Service.test.php:42
 vendor/bin/kaly-tests --id="tests/Booking/Service.test.php::rejects expired bookings"
+vendor/bin/kaly-tests --id=Q04   # with an active catalog: the scenario's definition
 ```
 
 Add `--json=FILE` to a plan to capture the selection, scope, planned cases,

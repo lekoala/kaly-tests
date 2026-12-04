@@ -893,5 +893,88 @@ check(
     'Catalog parser diagnostics include source file and line.',
 );
 
+// --id accepts a catalog scenario identifier and resolves it, after discovery
+// and without acquiring resources, to the one implementing definition.
+$scenarioRoot = makeTempDir('kaly-catalog-scenario-id');
+writeCatalogProject($scenarioRoot, <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    return \Kaly\Tests\test('Q04', function (int $value): void {
+        \Kaly\Tests\expect($value)->toBe($value);
+    })->with([1], [2]);
+    PHP);
+putFile($scenarioRoot, 'tests/Nested/two.test.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    return \Kaly\Tests\test('needs a resource', function (stdClass $probe): void {});
+    PHP);
+putFile($scenarioRoot, 'tests/resources.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    return \Kaly\Tests\Resource\ResourceDefinitions::create()->factory(stdClass::class, static function (): stdClass {
+        touch(dirname(__DIR__) . '/acquired');
+
+        return new stdClass();
+    });
+    PHP);
+
+$result = runCatalogCli($scenarioRoot, ['--id=Q04', '--plan', '--json=scenario-plan.json']);
+checkSame(0, $result['exit'], 'A catalog scenario identifier can be planned through --id.');
+$scenarioPlan = readJson($scenarioRoot . '/scenario-plan.json');
+checkSame(
+    ['tests/one.test.php::Q04'],
+    array_column($scenarioPlan['tests'] ?? [], 'id'),
+    'A scenario identifier resolves to the canonical execution identity.',
+);
+checkSame('targeted', $scenarioPlan['scope']['selection'] ?? null, 'A scenario target is reported as a targeted selection.');
+check(str_contains($result['stdout'], 'tests/one.test.php::Q04::#2'), 'A scenario target plans every dataset case.');
+
+$result = runCatalogCli($scenarioRoot, ['--id=Q04', '--json=scenario-run.json', '--failed-history=history.json']);
+checkSame(0, $result['exit'], 'A catalog scenario identifier executes through --id.');
+checkSame(
+    ['tests/one.test.php::Q04::#1', 'tests/one.test.php::Q04::#2'],
+    array_column(readJson($scenarioRoot . '/scenario-run.json')['tests'] ?? [], 'id'),
+    'Executed cases keep their unchanged execution identities.',
+);
+check(!is_file($scenarioRoot . '/acquired'), 'Resolving a scenario target acquires no resource of other definitions.');
+
+$result = runCatalogCli($scenarioRoot, ['--id=Q05', '--plan']);
+checkSame(2, $result['exit'], 'A documented but unimplemented scenario is refused.');
+check(
+    str_contains($result['stderr'], 'Catalog scenario "Q05" is documented but has no implementation'),
+    'An unimplemented scenario target has its own diagnostic.',
+);
+
+$result = runCatalogCli($scenarioRoot, ['--id=Q77', '--plan']);
+checkSame(2, $result['exit'], 'An unknown scenario target is refused.');
+check(str_contains($result['stderr'], 'Unknown catalog scenario "Q77"'), 'An unknown scenario target is named.');
+
+$result = runCatalogCli($scenarioRoot, ['--no-catalog', '--id=Q04', '--plan']);
+checkSame(2, $result['exit'], 'Without an active catalog, a bare identifier is not an execution identity.');
+check(str_contains($result['stderr'], 'no catalog is active'), 'The refusal without a catalog explains how to target.');
+
+$result = runCatalogCli($scenarioRoot, ['--id=tests/one.test.php::Q04::#2', '--plan', '--json=exact-plan.json']);
+checkSame(0, $result['exit'], 'Exact identities keep working when a catalog is active.');
+
+putFile($scenarioRoot, 'tests/Nested/three.test.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    return \Kaly\Tests\test('Q04', function (): void {});
+    PHP);
+$result = runCatalogCli($scenarioRoot, ['--id=Q04', '--plan']);
+checkSame(2, $result['exit'], 'A scenario with several implementations is refused.');
+check(
+    str_contains($result['stderr'], 'duplicate implementation at "tests/Nested/three.test.php::Q04"'),
+    'An ambiguous scenario target names its implementations.',
+);
+
 printf("Catalog contract harness passed (%d checks).\n", CatalogHarnessState::$checks);
 exit(0);

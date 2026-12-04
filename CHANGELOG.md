@@ -4,6 +4,12 @@
 
 ### Added
 
+- With an active catalog, `--id` accepts a scenario identifier (`--id=Q04`) and
+  runs or plans the one definition implementing it, all dataset cases included.
+  Resolution discovers the configured inventory without acquiring resources;
+  unknown, unimplemented and ambiguous scenarios are explicit errors.
+  Execution identities, failure history, evidence, reports and worker dispatch
+  are unchanged, and so is `--id` without a catalog.
 - A Composer-distributed agent skill that consuming projects can adapt to
   their testing practices.
 - A per-worker PostgreSQL database recipe covering naming, connection options,

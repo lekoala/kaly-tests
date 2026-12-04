@@ -216,6 +216,15 @@ final class Application
             throw new InvalidArgumentException('--catalog-check requires an available catalog.');
         }
 
+        // --id=Q04 names a catalog scenario rather than an execution identity.
+        // It is resolved after the inventory is discovered; until then the
+        // invocation behaves as a full discovery with nothing acquired.
+        $scenarioId = $this->catalogScenarioTarget($options['id'], $catalog);
+
+        if ($scenarioId !== null) {
+            $options['id'] = null;
+        }
+
         $options['filter'] = $this->normalizeFilter($options['filter']);
 
         if ($options['filter'] !== null) {
@@ -269,7 +278,7 @@ final class Application
             );
         }
 
-        $targeted = $targetFile !== null;
+        $targeted = $targetFile !== null || $scenarioId !== null;
         $selection = null;
         $historyPath = $this->historyPath($options['failedHistory'], $resourcesPath);
 
@@ -316,6 +325,11 @@ final class Application
         // selection file; only the inventory start point is narrowed here.
         $discoveryPaths = $targetFile !== null ? [$targetFile] : $inventoryDirectories;
         $scope = $this->scope($options, $inventoryDirectories, $selectionConfig);
+
+        if ($scenarioId !== null) {
+            $scope['selection'] = 'targeted';
+            $scope['inventoryRestricted'] = true;
+        }
         $selectionMs = 0.0;
 
         $composition = $this->compositionName($resourcesPath);
@@ -440,6 +454,10 @@ final class Application
             throw new InvalidArgumentException("Catalog reference validation failed:
 " . implode("
 ", $messages));
+        }
+
+        if ($scenarioId !== null && $catalogIndex !== null) {
+            $options['id'] = $this->resolveCatalogScenario($catalogIndex, $scenarioId);
         }
 
         $targetLineDefinitionIds = null;
@@ -1701,6 +1719,61 @@ final class Application
         return $options['tests'];
     }
 
+    /**
+     * The catalog scenario named by --id, or null when --id is an execution
+     * identity (or absent). A bare identifier without an active catalog keeps
+     * the exact-identity contract, with a hint.
+     */
+    private function catalogScenarioTarget(?string $id, ?TestCatalog $catalog): ?string
+    {
+        if ($id === null || str_contains($id, '::') || preg_match(CatalogParser::IDENTIFIER_PATTERN, $id) !== 1) {
+            return null;
+        }
+
+        if ($catalog === null) {
+            throw new InvalidArgumentException(sprintf(
+                '--id=%s looks like a catalog scenario, but no catalog is active. Pass --catalog=FILE, or the exact identity FILE::NAME.',
+                $id,
+            ));
+        }
+
+        if ($catalog->entry($id) === null) {
+            throw new InvalidArgumentException(sprintf(
+                'Unknown catalog scenario "%s" in %s.',
+                $id,
+                $catalog->path,
+            ));
+        }
+
+        return $id;
+    }
+
+    /**
+     * The canonical execution identity of the one definition implementing a
+     * catalog scenario. All of its dataset cases run.
+     */
+    private function resolveCatalogScenario(CatalogIndex $index, string $scenarioId): string
+    {
+        $implementations = $index->implementations[$scenarioId] ?? [];
+
+        if ($implementations === []) {
+            throw new InvalidArgumentException(sprintf(
+                'Catalog scenario "%s" is documented but has no implementation in the test inventory.',
+                $scenarioId,
+            ));
+        }
+
+        if (count($implementations) > 1) {
+            throw new InvalidArgumentException(sprintf(
+                'Catalog scenario "%s" is ambiguous: implemented by %s.',
+                $scenarioId,
+                implode(', ', array_column($implementations, 'id')),
+            ));
+        }
+
+        return $implementations[0]['id'];
+    }
+
     private function identityFile(string $id): string
     {
         $separator = strpos($id, '::');
@@ -2658,7 +2731,9 @@ final class Application
 Usage: kaly-tests [options] [FILE[:LINE]]
 
   FILE[:LINE]           Run one test file, or the single definition at LINE
-  --id=ID               Run one exact test or dataset case identity
+  --id=ID               Run one exact test or dataset case identity (FILE::NAME[::CASE]),
+                        or, with an active catalog, the definition implementing
+                        a catalog scenario (eg: --id=Q04), all its cases included
   --tests=DIR           Test directory (default: tests)
   --resources=FILE      Resource definitions (default: <tests>/resources.php)
   --selection=FILE      Selection configuration (default: <tests>/selection.php)

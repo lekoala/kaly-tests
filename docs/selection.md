@@ -130,7 +130,9 @@ such a miss to the whole file or suite.
 `--id` is exact identity matching, not `--filter`: no regular expression, no
 substring expansion and no wildcard. A test identity selects all its dataset
 cases; an exact case identity selects only that case. Unknown identities exit
-with `2`.
+with `2`. With an active catalog, `--id=Q04` targets the definition that
+implements scenario `Q04`, wherever it lives
+([catalog.md](catalog.md#targeting-a-scenario)).
 
 Explicit targets are mutually exclusive with `--changed`, `--tests`, `--filter`,
 `--without`, `--requires` and each other. A targeted run is restricted: it never

@@ -128,6 +128,36 @@ Changing `--tests` does not relocate the conventional catalog. An explicit
 missing or unreadable catalog is a configuration error. `--catalog` conflicts
 with `--no-catalog`, and `--require-complete` requires `--catalog-check`.
 
+## Targeting a scenario
+
+With an active catalog, `--id` also accepts a scenario identifier:
+
+```sh
+vendor/bin/kaly-tests --id=Q04
+vendor/bin/kaly-tests --id=Q04 --plan
+```
+
+The identifier selects the one definition that implements the scenario and all
+of its dataset cases, so the command survives moving the test to another file.
+It is resolved to that definition's execution identity
+(`tests/one.test.php::Q04`); reports, failure history, evidence and workers only
+ever see execution identities.
+
+Resolution discovers the configured inventory, because uniqueness cannot be
+proved from one file, but acquires no resource and runs nothing else. A
+definition file that fails discovery therefore fails the invocation. Like other
+targets, a scenario target is a restricted run and cannot be combined with
+`--changed`, `--tests`, `--filter`, `--without` or `--requires`.
+
+| Situation | Result (exit `2`) |
+| --- | --- |
+| The identifier is not in the catalog | `Unknown catalog scenario "Q77"` |
+| The scenario is documented but not implemented | `Catalog scenario "Q05" is documented but has no implementation` |
+| Several definitions implement it | Catalog reference validation fails with each duplicate implementation |
+| No catalog is active (`--no-catalog`, none found) | Refused: pass `--catalog=FILE` or the exact `FILE::NAME` identity |
+
+An identity that contains `::` is always an execution identity, as before.
+
 ## Inspecting completeness
 
 ```sh

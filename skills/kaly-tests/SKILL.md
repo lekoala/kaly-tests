@@ -51,6 +51,9 @@ the regression fails for the expected reason before the fix. See the installed
 Use the project's scripts for focused diagnosis. When the installed runner
 supports direct targets, pass a test file or `FILE:LINE`, or use `--id=ID` with
 an exact case identity from the plan or report, including any dataset suffix.
+When the project has an active catalog, `--id=Q04` targets the definition that
+implements that scenario, with all its cases. Prefer these targets to rerunning
+the full suite or writing a throwaway script while iterating.
 
 Use `--changed --plan` to inspect candidate cases and resources, then
 `--changed` to execute the selection when it covers the behavior. Use

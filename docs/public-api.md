@@ -103,7 +103,7 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--progress` | off | Write throttled human-readable execution progress to stderr |
 | `--allow-risky` | off | Accept cases that executed no assertion |
 | `--bootstrap=FILE` | none | Load a project bootstrap after the package autoloader and before discovery |
-| `--id=ID` | none | Run one exact test or dataset case identity; no regex or substring matching |
+| `--id=ID` | none | Run one exact test or dataset case identity, or, with an active catalog, the definition implementing a catalog scenario (`--id=Q04`); no regex or substring matching |
 | `--help`, `-h` | | Print usage |
 
 Exit codes: `0` success, help, or an empty selection explained by a reason;
@@ -117,7 +117,9 @@ inside the configured inventory. `FILE` runs every definition in that file;
 callback source range contains the line. It is an error when the line resolves to
 zero or several definitions. `--id=ID` instead selects one exact final identity: a
 test identity selects all its dataset cases, while an exact case identity selects
-only that case. Neither form is a substring or regular-expression match. Targeted
+only that case. With an active catalog, a bare scenario identifier such as `Q04`
+resolves to the identity of its one implementing definition; see
+[catalog.md](catalog.md#targeting-a-scenario). Neither form is a substring or regular-expression match. Targeted
 selection cannot be combined with `--changed`, `--tests`, `--filter`, `--without`,
 `--requires`, or each other. Explicit unknown targets, lines and identities exit
 with `2` rather than widening to the full suite.
