@@ -218,11 +218,11 @@ test('adds one day across a month boundary', function (): void {
 ```
 
 This is an author contract, not a proof by the engine. Declare every
-application class whose behavior participates in the result. The spike is
-disabled by default, applies per dataset case, excludes injected resources and
-runtime contexts, and only accepts scalar/array datasets. Read
-[Portable validation evidence](validation-evidence.md) before relying on it: helper files,
-transitive dependencies and side effects are not discovered.
+application class whose behavior participates in the result. The experimental
+feature is disabled by default, applies per dataset case, excludes injected
+resources and runtime contexts, and only accepts scalar/array datasets. Read
+[Portable validation evidence](validation-evidence.md) before relying on it:
+helper files, transitive dependencies and side effects are not discovered.
 
 ## Behavior and boundaries
 

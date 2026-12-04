@@ -6,19 +6,19 @@ than prepared globally.
 
 ## Installation
 
-The package is not published on Packagist yet. Until the first release, install
-it from a checkout with a Composer path repository:
+The package is published as GitHub tags; Packagist is not configured yet.
+Install a tagged release through a Composer VCS repository:
 
 ```json
 {
     "repositories": [
         {
-            "type": "path",
-            "url": "../kaly-tests"
+            "type": "vcs",
+            "url": "https://github.com/lekoala/kaly-tests"
         }
     ],
     "require-dev": {
-        "lekoala/kaly-tests": "@dev"
+        "lekoala/kaly-tests": "^0.6"
     },
     "autoload": {
         "psr-4": {
@@ -30,10 +30,10 @@ it from a checkout with a Composer path repository:
 
 Then run `composer update`. A fresh project has no lock file, so Composer
 refuses a partial `composer update lekoala/kaly-tests`; the full command
-resolves the path dependency and writes the lock file. If you add the `App\\`
-mapping to an existing project, run `composer dump-autoload` so the test
-classes can be resolved. After publication, the intended command is
-`composer require --dev lekoala/kaly-tests`.
+resolves the repository dependency and writes the lock file. If you add the
+`App\\` mapping to an existing project, run `composer dump-autoload` so the
+test classes can be resolved. For a development checkout instead of a tag, use
+a Composer `path` repository and `lekoala/kaly-tests: "@dev"`.
 
 Use PHP 8.3 or later. Git is required for changed-file selection, not for
 running the full suite. Resource-specific requirements belong to the consuming
@@ -163,6 +163,32 @@ Add the local history directory to your project's `.gitignore`:
 The selector ignores `.kaly-tests/` even when it is not ignored by Git, so an
 untracked history file cannot turn the next `--changed` run into a full run.
 `--plan` reads the failure history but never rewrites it.
+
+
+## Project verification recipes
+
+The runner does not orchestrate the whole project pipeline. Keep verification
+recipes in the application, for example:
+
+```json
+{
+    "scripts": {
+        "verify": [
+            "mago analyze",
+            "kaly-tests --changed"
+        ],
+        "verify:full": [
+            "mago analyze",
+            "kaly-tests --workers=4"
+        ]
+    }
+}
+```
+
+Static analysis retains its normal full project scope. `verify` is a local
+feedback loop; the full fresh validation recipe remains the integration and
+release safety net. Evidence reuse policies belong in explicit project recipes.
+See [Using Kaly Tests as a coding agent](agent-guide.md).
 
 The complete option and report reference is in
 [Public API and compatibility](public-api.md).

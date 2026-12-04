@@ -46,7 +46,7 @@ nature of a database, mailer, HTTP client or other resource.
 - Definition-level parallel scheduling with a per-worker file cache: under
   `--workers > 1`, the supervisor groups consecutive test definitions from the
   same file into small internal batches (`MAX_UNIT_CASES = 4`) while keeping a
-  definition's dataset together for 0.2. Splitting large files lets multiple
+  definition's dataset together. Splitting large files lets multiple
   workers share DB-heavy or slow files without changing the NDJSON protocol or
   exposing scheduling flags. Because multiple units may reference the same file,
   each worker caches per-file discovery and planning for its process lifetime
@@ -63,10 +63,17 @@ that every convention is complete.
 
 ## Non-goals
 
-For 0.1: parallel execution, native mocking, coverage instrumentation, PHPUnit
-compatibility, success caching, proprietary call-graph analysis, plugin
-architecture, framework-specific core and automatic provider discovery. New
-behavior should follow demonstrated friction in applications.
+Current explicit non-goals are PHPUnit/Pest compatibility, native mocking,
+coverage instrumentation, automatic call-graph dependency analysis, mutation
+testing, distributed worker infrastructure, a plugin framework, editor or MCP
+integrations and a framework-specific core. New behavior should follow
+demonstrated friction in applications.
+
+Parallel execution, structured events and portable validation evidence are
+implemented features, but portable evidence remains experimental rather than
+production-proven. The earlier local success-cache spike is historical research
+and was abandoned in favor of explicit durable evidence; it is not a hidden
+feature or compatibility promise.
 
 ## Provenance
 

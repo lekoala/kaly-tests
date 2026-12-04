@@ -35,6 +35,14 @@
   runs and preserve unrelated failure-history entries and incomplete-run
   markers.
 
+### Changed
+
+- Agent and project documentation now distinguishes implemented features,
+  experimental validation evidence, explicit non-goals and historical research;
+  documents economical regression workflow, application-owned verification
+  recipes and simultaneous agent execution with run/worker-scoped resources;
+  updates installation guidance for tagged VCS releases.
+
 ## 0.6.0 - 2026-12-02
 
 ### Added

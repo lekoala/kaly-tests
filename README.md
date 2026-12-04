@@ -232,7 +232,7 @@ unselected code is unaffected.
 - [Writing tests](docs/writing-tests.md)
 - [Resources and isolation](docs/resources.md)
 - [Workspace selection](docs/selection.md)
-- [Portable validation evidence spike](docs/validation-evidence.md)
+- [Portable validation evidence (experimental)](docs/validation-evidence.md)
 - [Exploration with Runtime](docs/exploration.md)
 - [Public API and compatibility](docs/public-api.md)
 - [Guide for application agents](docs/agent-guide.md)
@@ -241,10 +241,12 @@ unselected code is unaffected.
 ## Scope
 
 Kaly Tests is not a PHPUnit compatibility layer, a mocking framework, a
-coverage engine, a database framework or a static analyzer. The 0.2 line is
-experimental. Portable validation evidence is an evaluation spike rather than a
-release commitment. Coverage, native mocking, PHPUnit compatibility, sharding
-and a plugin system are not part of 0.2.
+coverage engine, a database framework or a static analyzer. The `0.x` line is
+experimental. Parallel execution, structured events, targeting and portable
+validation evidence are implemented; portable evidence remains experimental and
+is not production-proven or a release-safety replacement for fresh full
+validation. Coverage, native mocking, PHPUnit compatibility, distributed
+workers and a plugin system remain explicit non-goals.
 
 ## Requirements
 
@@ -269,5 +271,5 @@ installed dependency.
 Development notes are kept in `CONTRIBUTING.md` and `AGENTS.md` in the
 development repository. The historical spike lives in a separate repository;
 this repository contains the product, not its entire research history.
-[docs/design.md](docs/design.md) records the exact source commit and the
-evidence carried over from it.
+[CONTRIBUTING.md](CONTRIBUTING.md) records the exact source commit;
+[docs/design.md](docs/design.md) explains the architecture and current boundaries.
