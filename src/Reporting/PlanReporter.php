@@ -12,7 +12,10 @@ use function implode;
 /** @internal */
 final class PlanReporter
 {
-    public function report(PlanningResult $planning): string
+    /**
+     * @param array<string, array{id: string, title: string}|null>|null $catalogMetadata
+     */
+    public function report(PlanningResult $planning, ?array $catalogMetadata = null): string
     {
         $lines = [];
 
@@ -23,6 +26,11 @@ final class PlanReporter
         foreach ($planning->plans as $plan) {
             $lines[] = $plan->id;
             $lines[] = '  file: ' . $plan->file;
+            $catalog = $catalogMetadata[$plan->id] ?? null;
+
+            if ($catalog !== null) {
+                $lines[] = '  catalog: ' . $catalog['id'] . ' — ' . $catalog['title'];
+            }
 
             $tags = $plan->tags();
 

@@ -4,6 +4,15 @@
 
 ### Added
 
+- Optional Markdown test catalogs and lightweight specifications: a conventional
+  or explicit catalog declares application-owned scenario prefixes, `### ID — Title`
+  scenarios and canonical titles; exact identifier-named definitions resolve to
+  those scenarios without changing execution identities. `--catalog-check`
+  inspects complete implementation inventory without executing tests or acquiring
+  resources, `--require-complete` enforces implementation presence, and
+  `--json=FILE` can write a machine-readable `kind: "catalog"` completeness
+  report. Human-readable, plan and run reports gain additive catalog metadata;
+  uncataloged ordinary tests remain valid.
 - Explicit non-PHP validation dependencies: `TestDefinition::dependsOnFiles()`
   declares exact project-relative file inputs for portable evidence. Templates,
   fixtures and other deterministic files are content-fingerprinted before and

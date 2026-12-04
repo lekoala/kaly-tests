@@ -5,6 +5,11 @@ declare(strict_types=1);
 namespace Kaly\Tests\Cli;
 
 use InvalidArgumentException;
+use Kaly\Tests\Catalog\CatalogDiagnostic;
+use Kaly\Tests\Catalog\CatalogIndex;
+use Kaly\Tests\Catalog\CatalogParser;
+use Kaly\Tests\Catalog\CatalogReporter;
+use Kaly\Tests\Catalog\TestCatalog;
 use Kaly\Tests\Definition\DiscoveredTest;
 use Kaly\Tests\Definition\Discovery;
 use Kaly\Tests\Definition\TestSource;
@@ -121,6 +126,11 @@ use const STDOUT;
  *   target: ?string,
  *   targetLine: ?int,
  *   id: ?string,
+ *   catalog: ?string,
+ *   noCatalog: bool,
+ *   catalogCheck: bool,
+ *   requireComplete: bool,
+ *   workersExplicit: bool,
  *   help: bool
  * }
  *
@@ -166,6 +176,41 @@ final class Application
         }
 
         $this->validatePaths($options);
+
+        $catalog = null;
+        $catalogPath = null;
+
+        if (!$options['noCatalog']) {
+            $catalogPath = $options['catalog'];
+
+            if ($catalogPath === null && is_file($this->absolute('tests/catalog.md'))) {
+                $catalogPath = 'tests/catalog.md';
+            }
+
+            if ($catalogPath !== null) {
+                $catalogAbsolutePath = $this->absolute($catalogPath);
+
+                foreach ([
+                    '--json' => $options['json'],
+                    '--junit' => $options['junit'],
+                    '--write-evidence' => $options['writeEvidence'],
+                    '--events' => $options['events'],
+                ] as $option => $outputPath) {
+                    if ($outputPath !== null && $this->samePath($this->absolute($outputPath), $catalogAbsolutePath)) {
+                        throw new InvalidArgumentException($option . ' would overwrite the active catalog. Choose another report path.');
+                    }
+                }
+
+                $catalog = (new CatalogParser())->parseFile(
+                    $catalogAbsolutePath,
+                    $this->relativeToRoot($catalogAbsolutePath),
+                );
+            }
+        }
+
+        if ($options['catalogCheck'] && $catalog === null) {
+            throw new InvalidArgumentException('--catalog-check requires an available catalog.');
+        }
 
         $options['filter'] = $this->normalizeFilter($options['filter']);
 
@@ -246,7 +291,7 @@ final class Application
             ]);
         }
 
-        $history = $options['noFailedHistory']
+        $history = $options['noFailedHistory'] || $options['catalogCheck']
             ? null
             : new FailedHistory($historyPath);
         $history?->snapshot();
@@ -357,6 +402,21 @@ final class Application
         $discoveryStartedAt = hrtime(true);
         $tests = (new Discovery())->discover($discoveryPaths, $this->root, true);
         $discoveryMs = (hrtime(true) - $discoveryStartedAt) / 1_000_000;
+        $catalogIndex = $catalog === null
+            ? null
+            : CatalogIndex::fromDiscovered($catalog, $tests, $this->root);
+
+        if ($catalogIndex !== null && !$options['catalogCheck'] && $catalogIndex->diagnostics !== []) {
+            $messages = [];
+
+            foreach ($catalogIndex->diagnostics as $diagnostic) {
+                $messages[] = $diagnostic->format();
+            }
+
+            throw new InvalidArgumentException("Catalog reference validation failed:
+" . implode("
+", $messages));
+        }
 
         $targetLineDefinitionIds = null;
 
@@ -377,6 +437,16 @@ final class Application
             // configuration failure, not an empty run.
             if ($options['changed'] && $selection !== null && $selection->files !== []) {
                 throw new InvalidArgumentException('Selected test files produced no definitions.');
+            }
+
+            if ($options['catalogCheck'] && $catalog !== null && $catalogIndex !== null) {
+                return $this->finishCatalogCheck(
+                    $catalog,
+                    $catalogIndex,
+                    [],
+                    $options['json'],
+                    $options['requireComplete'],
+                );
             }
 
             $this->reportEmpty(
@@ -462,10 +532,37 @@ final class Application
         }
 
         $effective = new PlanningResult($plans, $effectiveErrors);
+
+        if ($options['catalogCheck'] && $catalog !== null && $catalogIndex !== null) {
+            return $this->finishCatalogCheck(
+                $catalog,
+                $catalogIndex,
+                $effectiveErrors,
+                $options['json'],
+                $options['requireComplete'],
+            );
+        }
+
         $plannedCaseCount = 0;
 
         foreach ($plans as $plan) {
             $plannedCaseCount += count($plan->cases);
+        }
+
+        $catalogDefinitionMetadata = null;
+        $catalogCaseMetadata = null;
+
+        if ($catalogIndex !== null) {
+            $catalogDefinitionMetadata = [];
+            $catalogCaseMetadata = [];
+
+            foreach ($plans as $plan) {
+                $catalogDefinitionMetadata[$plan->id] = $catalogIndex->metadataForCase($plan->id);
+
+                foreach ($plan->cases as $case) {
+                    $catalogCaseMetadata[$case->id] = $catalogIndex->metadataForCase($case->id);
+                }
+            }
         }
 
         $eventStream?->emit('plan:complete', [
@@ -511,7 +608,7 @@ final class Application
         }
 
         if ($options['plan']) {
-            fwrite(STDOUT, (new PlanReporter())->report($effective));
+            fwrite(STDOUT, (new PlanReporter())->report($effective, $catalogDefinitionMetadata));
 
             if ($options['json'] !== null) {
                 $this->writeJson(
@@ -525,6 +622,7 @@ final class Application
                         $resources,
                         null,
                         $this->root,
+                        $catalogDefinitionMetadata,
                     ),
                     'JSON plan',
                 );
@@ -997,7 +1095,7 @@ final class Application
         ];
 
         $reporter = new TextReporter();
-        fwrite(STDOUT, $reporter->report($result, $options['allowRisky']));
+        fwrite(STDOUT, $reporter->report($result, $options['allowRisky'], $catalogCaseMetadata));
         fwrite(STDOUT, $reporter->phasesLine($phases) . "\n");
 
         if ($verificationStats !== null) {
@@ -1007,7 +1105,7 @@ final class Application
         if ($options['json'] !== null) {
             $this->writeJson(
                 $options['json'],
-                (new JsonReporter())->document($result, $phases, $selection, $scope, null, $verificationStats?->document(), $this->root),
+                (new JsonReporter())->document($result, $phases, $selection, $scope, null, $verificationStats?->document(), $this->root, $catalogCaseMetadata),
             );
         }
 
@@ -1071,6 +1169,11 @@ final class Application
      *   target: ?string,
      *   targetLine: ?int,
      *   id: ?string,
+     *   catalog: ?string,
+     *   noCatalog: bool,
+     *   catalogCheck: bool,
+     *   requireComplete: bool,
+     *   workersExplicit: bool,
      *   help: bool
      * }
      */
@@ -1108,6 +1211,11 @@ final class Application
             'target' => null,
             'targetLine' => null,
             'id' => null,
+            'catalog' => null,
+            'noCatalog' => false,
+            'catalogCheck' => false,
+            'requireComplete' => false,
+            'workersExplicit' => false,
             'help' => false,
         ];
 
@@ -1250,6 +1358,26 @@ final class Application
                 continue;
             }
 
+            if (str_starts_with($argument, '--catalog=')) {
+                $options['catalog'] = $this->pathValue($argument, 10, '--catalog');
+                continue;
+            }
+
+            if ($argument === '--no-catalog') {
+                $options['noCatalog'] = true;
+                continue;
+            }
+
+            if ($argument === '--catalog-check') {
+                $options['catalogCheck'] = true;
+                continue;
+            }
+
+            if ($argument === '--require-complete') {
+                $options['requireComplete'] = true;
+                continue;
+            }
+
             if (str_starts_with($argument, '--json=')) {
                 $options['json'] = $this->pathValue($argument, 7, '--json');
                 continue;
@@ -1272,6 +1400,7 @@ final class Application
 
             if (str_starts_with($argument, '--workers=')) {
                 $options['workers'] = $this->intValue($argument, 10, '--workers', 1);
+                $options['workersExplicit'] = true;
                 continue;
             }
 
@@ -1319,6 +1448,67 @@ final class Application
 
         if ($targeted && ($options['without'] !== [] || $options['requires'] !== [])) {
             throw new InvalidArgumentException('A positional test target or --id cannot be combined with --without or --requires.');
+        }
+
+        if ($options['catalog'] !== null && $options['noCatalog']) {
+            throw new InvalidArgumentException('--catalog cannot be combined with --no-catalog.');
+        }
+
+        if ($options['catalogCheck'] && $options['noCatalog']) {
+            throw new InvalidArgumentException('--catalog-check cannot be combined with --no-catalog.');
+        }
+
+        if ($options['requireComplete'] && !$options['catalogCheck']) {
+            throw new InvalidArgumentException('--require-complete requires --catalog-check.');
+        }
+
+        if ($options['catalogCheck']) {
+            $restrictions = [];
+
+            if ($options['testsExplicit']) {
+                $restrictions[] = '--tests';
+            }
+
+            if ($options['changed']) {
+                $restrictions[] = '--changed';
+            }
+
+            if ($targeted) {
+                $restrictions[] = 'targeting';
+            }
+
+            if ($options['filter'] !== null) {
+                $restrictions[] = '--filter';
+            }
+
+            if ($options['without'] !== []) {
+                $restrictions[] = '--without';
+            }
+
+            if ($options['requires'] !== []) {
+                $restrictions[] = '--requires';
+            }
+
+            foreach ([
+                '--plan' => $options['plan'],
+                '--workers' => $options['workersExplicit'],
+                '--junit' => $options['junit'] !== null,
+                '--events' => $options['events'] !== null,
+                '--progress' => $options['progress'],
+                '--write-evidence' => $options['writeEvidence'] !== null,
+                '--reuse-from' => $options['reuseFrom'] !== null,
+            ] as $option => $used) {
+                if ($used) {
+                    $restrictions[] = $option;
+                }
+            }
+
+            if ($restrictions !== []) {
+                throw new InvalidArgumentException(
+                    '--catalog-check requires the complete unrestricted inventory and cannot be combined with: '
+                    . implode(', ', $restrictions) . '.',
+                );
+            }
         }
 
         if ($options['plan'] && $options['writeEvidence'] !== null) {
@@ -2093,6 +2283,58 @@ final class Application
     }
 
     /**
+     * Writes the catalog completeness report without executing tests or
+     * acquiring resources. Planning errors make the inventory incomplete;
+     * catalog consistency errors remain configuration errors.
+     *
+     * @param list<array{id: string, message: string}> $planningErrors
+     */
+    private function finishCatalogCheck(
+        TestCatalog $catalog,
+        CatalogIndex $index,
+        array $planningErrors,
+        ?string $json,
+        bool $requireComplete,
+    ): int {
+        $inventoryDiagnostics = [];
+
+        foreach ($planningErrors as $error) {
+            [$file] = explode('::', $error['id'], 2);
+            $inventoryDiagnostics[] = new CatalogDiagnostic(
+                'invalid-inventory',
+                $error['id'] . ': ' . $error['message'],
+                $file,
+            );
+        }
+
+        $inventoryComplete = $planningErrors === [];
+        $reporter = new CatalogReporter();
+        fwrite(STDOUT, $reporter->text($catalog, $index, $inventoryComplete, $inventoryDiagnostics));
+
+        if ($json !== null) {
+            $this->writeJson(
+                $json,
+                $reporter->document($catalog, $index, $inventoryComplete, $inventoryDiagnostics),
+                'JSON catalog report',
+            );
+        }
+
+        if ($index->diagnostics !== []) {
+            return 2;
+        }
+
+        if (!$inventoryComplete) {
+            return 1;
+        }
+
+        if ($requireComplete && $index->missingScenarioIds($catalog) !== []) {
+            return 1;
+        }
+
+        return 0;
+    }
+
+    /**
      * Reports a selection that planned no case, in text and optionally
      * JSON/JUnit. With --plan it writes the plan document instead.
      *
@@ -2393,6 +2635,10 @@ Usage: kaly-tests [options] [FILE[:LINE]]
   --filter=REGEX        Run cases whose id matches
   --without=TAG[,TAG]   Skip tests using any of these resource tags
   --requires=TAG[,TAG]  Run only tests using all of these tags
+  --catalog=FILE        Load a Markdown test catalog (default: tests/catalog.md when present)
+  --no-catalog          Disable test catalog loading
+  --catalog-check       Inspect catalog implementation completeness without executing tests
+  --require-complete    Fail --catalog-check when documented scenarios are missing
   --plan                Print the plan without executing or acquiring resources
   --workers=N           Number of parallel worker processes (default: 1)
   --worker-timeout=SEC  Worker inactivity timeout in seconds (default: 600, 0 disables)

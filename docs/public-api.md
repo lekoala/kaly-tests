@@ -90,6 +90,10 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--filter=REGEX` | none | Keep cases whose id matches; a bare value is a literal substring |
 | `--without=TAG[,TAG]` | none | Skip plans using any listed resource tag; repeatable, values accumulate |
 | `--requires=TAG[,TAG]` | none | Keep only plans using all listed tags; repeatable, values accumulate |
+| `--catalog=FILE` | `tests/catalog.md` when present | Load a Markdown test catalog |
+| `--no-catalog` | off | Disable test catalog loading |
+| `--catalog-check` | off | Inspect catalog implementation completeness without execution |
+| `--require-complete` | off | Fail catalog inspection when documented scenarios are missing |
 | `--plan` | off | Print the plan without executing, acquiring resources or writing failure history |
 | `--workers=N` | `1` | Run up to `N` persistent worker processes (`1` stays sequential in-process) |
 | `--worker-timeout=SEC` | `600` | Worker inactivity watchdog in seconds (`0` disables) |
@@ -140,6 +144,15 @@ A successful empty selection writes an empty evidence manifest so publishers
 never mistake a stale artifact for the current result; a failed inventory writes
 nothing.
 
+`tests/catalog.md` is loaded automatically when present, unless `--no-catalog`
+is used. `--catalog=FILE` overrides that conventional path and must be readable.
+Catalog parsing is supervisor-only. `--catalog-check` requires an available
+catalog and the unrestricted inventory; selection, targeting, filtering,
+execution, evidence and worker options are rejected. It discovers and plans the
+inventory without acquiring resources, executing callbacks, starting workers or
+using failure history/evidence. `--require-complete` changes only the treatment
+of missing implementations. See [Test catalogs](catalog.md).
+
 `--bootstrap` is optional. Its path is resolved relative to the current working
 directory unless absolute. The CLI loads it after argument validation and
 before the resource and selection definitions, so a project autoloader is
@@ -166,7 +179,11 @@ resource (`scope`, `acquisitions`, `acquisitionMs`, `cleanupMs`). Each test
 exposes `id`, `status`, `message`, `location`, `assertions`, `durationMs`,
 `acquisitionMs`, `testMs`, `cleanupMs`, `resources`, `workerId`, `evidenceStatus`
 (`validation-reuse` or `executed`), `evidenceAssertions`, `evidenceCommit` and
-`evidenceProducer`, `definitionLocation` and `callbackLocation`.
+`evidenceProducer`, `definitionLocation` and `callbackLocation`. When a test
+catalog is active, each result also exposes `catalog` as `{id, title}` or `null`;
+the field is omitted when no catalog is active. Dataset cases inherit their
+parent definition metadata. Catalog metadata is presentation metadata only and
+never changes execution identity.
 
 When evidence verification is enabled, the `verification` object exposes machine-readable counters (`missingEvidence` for unavailable evidence, `ineligible` for incompatible cases, `reused`, `written`, `forced` and `unstable`), `reuseDisabled`, an optional `disabledReason` for conservative parallel fallback, `manifestPublished` and `manifestStatus` (`written`, `not-written` or `not-requested`). A preserved artifact from an earlier invocation therefore cannot be mistaken for a manifest written by the current invocation.
 
@@ -342,7 +359,28 @@ they are absent from the table.
 
 An empty selection writes a plan document too, with `tests: []`, an
 `emptyReason` and the selection that produced it (`no_workspace_changes`,
-`no_relevant_changes`, `excluded_by_filters` or `no_tests_found`).
+`no_relevant_changes`, `excluded_by_filters` or `no_tests_found`). With an
+active catalog, each planned definition also exposes `catalog` as `{id, title}`
+or `null`; without a catalog the field is omitted.
+
+### Catalog reports
+
+With `--catalog-check`, `--json=FILE` writes a distinct document with
+`schemaVersion: 1` and `kind: "catalog"`. Its top-level fields are `catalog`
+(`path` and content `sha256`), `inventoryComplete`, `totals`, `scenarios`,
+`uncataloged` and `diagnostics`. Totals count `documented`, `implemented`,
+`missing`, `unknownPrefixes`, `unknownScenarios`, `invalidReferences`,
+`duplicateImplementations` and `uncataloged` definitions. Scenario entries use
+implementation-inventory statuses (`implemented` or `missing`), never execution
+statuses, and list implementation ids plus source file and line. Diagnostics are
+objects with `type`, `message`, `file` and `line`.
+
+When planning fails, `inventoryComplete` is `false` and the totals are not a
+global completeness proof. A strict completeness failure still writes the
+report. Catalog inspection exits `0` for a valid report-only inspection, `1`
+for missing implementations in strict mode or invalid planning, and `2` for an
+invalid catalog, invalid references, duplicate implementations or invalid
+option combinations.
 
 A `--json`, `--junit` or `--events` path that resolves to the failure history is rejected
 before anything is read or written, and the CLI exits with `2`. A plan would
