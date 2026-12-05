@@ -279,7 +279,14 @@ final class SourceTransaction
     {
         $temporary = dirname($path) . '/.kaly-proof-' . getmypid() . '.tmp';
         $permissions = fileperms($path);
-        $this->writeBytes($temporary, $contents);
+
+        try {
+            $this->writeBytes($temporary, $contents);
+        } catch (RuntimeException $exception) {
+            $this->removeIfExists($temporary);
+
+            throw $exception;
+        }
 
         if ($permissions !== false) {
             set_error_handler(static fn (): bool => true);

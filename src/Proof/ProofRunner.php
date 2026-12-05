@@ -9,10 +9,12 @@ use RuntimeException;
 use Throwable;
 
 use function array_key_exists;
+use function bin2hex;
 use function array_merge;
 use function count;
 use function fclose;
 use function file_get_contents;
+use function getmypid;
 use function implode;
 use function is_array;
 use function is_file;
@@ -25,6 +27,7 @@ use function proc_close;
 use function proc_get_status;
 use function proc_terminate;
 use function proc_open;
+use function random_bytes;
 use function restore_error_handler;
 use function set_error_handler;
 use function strlen;
@@ -45,6 +48,7 @@ use const JSON_THROW_ON_ERROR;
 final class ProofRunner
 {
     private readonly SourceTransaction $transaction;
+    private readonly string $processToken;
 
     /**
      * @param list<string> $runnerArgs Ordinary kaly-tests selection and configuration arguments
@@ -57,6 +61,7 @@ final class ProofRunner
         private readonly int $timeoutSeconds = 30,
     ) {
         $this->transaction = $transaction ?? new SourceTransaction($root);
+        $this->processToken = getmypid() . '-' . bin2hex(random_bytes(6));
     }
 
     /**
@@ -277,7 +282,7 @@ final class ProofRunner
     /** @param list<string> $args */
     private function executeTests(array $args, int $sequence): ProofEvidence
     {
-        $reportPath = $this->transaction->directory() . '/run-' . $sequence . '.json';
+        $reportPath = $this->transaction->directory() . '/run-' . $this->processToken . '-' . $sequence . '.json';
         $this->removeFile($reportPath);
         $command = array_merge(
             [PHP_BINARY, '-d', 'opcache.enable_cli=0', $this->binaryPath],

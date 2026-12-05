@@ -42,8 +42,6 @@ use const STDOUT;
  */
 final class MutationCommand
 {
-    /**
-     */
     public function __construct(
         private readonly string $root,
         private readonly string $binaryPath,
@@ -271,10 +269,19 @@ final class MutationCommand
         if ($payload instanceof ProofEvidence) {
             $label = $stage === 'baseline' ? 'Baseline' : 'Final baseline';
 
-            return $label . ' · ' . $payload->testCount . ' tests · '
+            $line = $label . ' · ' . $payload->testCount . ' tests · '
                 . ($payload->passed ? 'PASS' : 'INVALID')
-                . ($payload->structuralError === null ? '' : ' · ' . $payload->structuralError)
-                . "\n";
+                . ($payload->structuralError === null ? '' : ' · ' . $payload->structuralError);
+
+            if (!$payload->passed && $payload->structuralError === null && $payload->detail !== null) {
+                $detail = strtok($payload->detail, "\n");
+
+                if (is_string($detail) && $detail !== '') {
+                    $line .= ' · ' . $detail;
+                }
+            }
+
+            return $line . "\n";
         }
 
         if ($payload instanceof ProofResult) {
@@ -437,7 +444,7 @@ final class MutationCommand
 
     private function absolute(string $path): string
     {
-        if (str_starts_with($path, '/') || preg_match('/^[A-Za-z]:\//', $path) === 1) {
+        if (str_starts_with($path, '/') || preg_match('/^[A-Za-z]:[\\\/]/', $path) === 1) {
             return $path;
         }
 

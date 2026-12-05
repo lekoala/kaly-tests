@@ -6,9 +6,7 @@ namespace Kaly\Tests\Proof;
 
 use InvalidArgumentException;
 
-use function is_int;
 use function strlen;
-use function strpos;
 use function substr;
 use function substr_replace;
 
@@ -24,7 +22,7 @@ final class Challenge
         public readonly string $file,
         public readonly string $replace,
         public readonly string $with,
-        public readonly ?int $position = null,
+        public readonly int $position,
         public readonly ?int $line = null,
         public readonly ?string $description = null,
     ) {
@@ -44,7 +42,7 @@ final class Challenge
             throw new InvalidArgumentException('Proof challenge ' . $id . ' must change the source.');
         }
 
-        if ($position !== null && $position < 0) {
+        if ($position < 0) {
             throw new InvalidArgumentException('Proof challenge ' . $id . ' has a negative source position.');
         }
     }
@@ -54,35 +52,17 @@ final class Challenge
     {
         $length = strlen($this->replace);
 
-        if ($this->position !== null) {
-            if ($this->position < 0) {
-                throw new InvalidArgumentException('Proof challenge ' . $this->id . ' has a negative source position.');
-            }
-
-            if (substr($source, $this->position, $length) !== $this->replace) {
-                throw new InvalidArgumentException(
-                    'Proof challenge ' . $this->id . ' does not match the source at its recorded position.',
-                );
-            }
-
-            return ['position' => $this->position, 'length' => $length];
+        if ($this->position < 0) {
+            throw new InvalidArgumentException('Proof challenge ' . $this->id . ' has a negative source position.');
         }
 
-        $first = strpos($source, $this->replace);
-
-        if (!is_int($first)) {
+        if (substr($source, $this->position, $length) !== $this->replace) {
             throw new InvalidArgumentException(
-                'Proof challenge ' . $this->id . ' target was not found in ' . $this->file . '.',
+                'Proof challenge ' . $this->id . ' does not match the source at its recorded position.',
             );
         }
 
-        if (strpos($source, $this->replace, $first + 1) !== false) {
-            throw new InvalidArgumentException(
-                'Proof challenge ' . $this->id . ' target is not unique in ' . $this->file . '.',
-            );
-        }
-
-        return ['position' => $first, 'length' => $length];
+        return ['position' => $this->position, 'length' => $length];
     }
 
     public function applyTo(string $source): string

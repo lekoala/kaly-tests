@@ -159,6 +159,73 @@ checkContains('Final baseline', $failing['stdout'], 'The report states that the 
 checkContains('NOT RUN', $failing['stdout'], 'Mutations are not evaluated after a failing baseline.');
 checkSame($failingSource, file_get_contents($failingRoot . '/src/Price.php'), 'A failing baseline leaves the source untouched.');
 
+
+[$interruptRoot, $interruptSource] = mutationProject('kaly-mutation-interrupt-', true);
+putFile($interruptRoot, 'tests/price.test.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    use function Kaly\Tests\expect;
+    use function Kaly\Tests\test;
+
+    require_once dirname(__DIR__) . '/src/Price.php';
+
+    return [
+        test('slow boundary', function (): void {
+            usleep(500000);
+            expect(isPremium(100))->toBeTrue();
+            expect(isPremium(99))->toBeFalse();
+        }),
+    ];
+    PHP);
+$interruptOut = tempnam(sys_get_temp_dir(), 'kaly-interrupt-out-');
+$interruptErr = tempnam(sys_get_temp_dir(), 'kaly-interrupt-err-');
+check(is_string($interruptOut) && is_string($interruptErr), 'Interruption capture files can be created.');
+$interruptPipes = [];
+$interruptProcess = proc_open(
+    array_merge(
+        [PHP_BINARY, dirname(__DIR__, 2) . '/bin/kaly-tests'],
+        ['--mutate=src/Price.php:7', 'tests/price.test.php'],
+    ),
+    [
+        0 => ['pipe', 'r'],
+        1 => ['file', $interruptOut, 'w'],
+        2 => ['file', $interruptErr, 'w'],
+    ],
+    $interruptPipes,
+    $interruptRoot,
+);
+check(is_resource($interruptProcess), 'Interrupted proof process can start.');
+if (isset($interruptPipes[0]) && is_resource($interruptPipes[0])) {
+    fclose($interruptPipes[0]);
+}
+
+$observedMutation = false;
+for ($i = 0; $i < 500; $i++) {
+    $current = file_get_contents($interruptRoot . '/src/Price.php');
+    if (is_string($current) && hash('sha256', $current) !== hash('sha256', $interruptSource)) {
+        $observedMutation = true;
+        break;
+    }
+    usleep(5000);
+}
+
+check($observedMutation, 'The interrupted process reaches a real mutated source state.');
+proc_terminate($interruptProcess, 9);
+proc_close($interruptProcess);
+unlink($interruptOut);
+unlink($interruptErr);
+usleep(600000);
+
+check(is_file($interruptRoot . '/.kaly-tests/proof/transaction.json'), 'A real interruption leaves the recovery journal.');
+$interruptedRecovery = mutationCli($interruptRoot, [
+    '--mutate=src/Price.php:7',
+    'tests/price.test.php',
+]);
+checkSame(0, $interruptedRecovery['exit'], 'A real interrupted mutation process is recovered by the next invocation.');
+checkSame($interruptSource, file_get_contents($interruptRoot . '/src/Price.php'), 'Real interrupted recovery restores exact source bytes.');
+
 [$recoveryRoot, $recoverySource] = mutationProject('kaly-mutation-recovery-', true);
 $mutated = str_replace('>= 100', '> 100', $recoverySource);
 $backup = $recoveryRoot . '/.kaly-tests/proof/original.bin';

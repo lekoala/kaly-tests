@@ -218,7 +218,8 @@ each one and the run exits with `1`.
 `workers` lists per-worker summaries (`id`, `pid`, `cases`, `durationMs`,
 `busyMs`, `idleMs`, `status`, `exitCode`, `started`). `started` means the worker completed its protocol hello; compare it with `workerCount` when diagnosing startup failures. `resourceStats` aggregates per
 resource (`scope`, `acquisitions`, `acquisitionMs`, `cleanupMs`). Each test
-exposes `id`, `status`, `message`, `location`, `assertions`, `durationMs`,
+exposes `id`, `status`, `message`, `location`, `failureKind` (`test-assertion`,
+`resource-assertion` or `null`), `assertions`, `durationMs`,
 `acquisitionMs`, `testMs`, `cleanupMs`, `resources`, `workerId`, `evidenceStatus`
 (`validation-reuse` or `executed`), `evidenceAssertions`, `evidenceCommit` and
 `evidenceProducer`, `definitionLocation` and `callbackLocation`. When a test

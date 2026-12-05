@@ -11,7 +11,8 @@
   and invalid mutations. `--require-detected` provides strict opt-in regression
   validation, explicit test targeting is required, isolated executions are
   bounded by `--mutation-timeout` and `--json=FILE` writes a machine-readable
-  mutation-proof report.
+  mutation-proof report. JSON test entries now expose `failureKind` to distinguish
+  assertion failures in test bodies from resource-acquisition assertions.
 
 ## 0.9.0 - 2026-12-04
 
