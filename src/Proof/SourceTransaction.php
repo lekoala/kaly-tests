@@ -6,8 +6,11 @@ namespace Kaly\Tests\Proof;
 
 use RuntimeException;
 
+use function chmod;
+use function dirname;
 use function fclose;
 use function file_get_contents;
+use function fileperms;
 use function file_put_contents;
 use function flock;
 use function fopen;
@@ -26,6 +29,7 @@ use function rename;
 use function restore_error_handler;
 use function rtrim;
 use function set_error_handler;
+use function getmypid;
 use function sprintf;
 use function strlen;
 use function unlink;
@@ -138,7 +142,12 @@ final class SourceTransaction
         // partial write is still recoverable through the shutdown hook or the
         // next proof invocation.
         $this->active = $state;
-        $this->writeBytes($challenge->file, $mutated);
+
+        if (hash('sha256', $this->readBytes($challenge->file)) !== $state['originalHash']) {
+            throw new RuntimeException('Refusing to mutate ' . $challenge->file . ' because it changed while the proof was prepared.');
+        }
+
+        $this->replaceBytesAtomically($challenge->file, $mutated);
 
         if (hash('sha256', $this->readBytes($challenge->file)) !== $state['mutatedHash']) {
             throw new RuntimeException('The mutated source could not be verified after writing: ' . $challenge->file);
@@ -204,7 +213,7 @@ final class SourceTransaction
                 );
             }
 
-            $this->writeBytes($state['file'], $original);
+            $this->replaceBytesAtomically($state['file'], $original);
             $restoredHash = hash('sha256', $this->readBytes($state['file']));
 
             if ($restoredHash !== $state['originalHash']) {
@@ -266,6 +275,43 @@ final class SourceTransaction
         }
     }
 
+    private function replaceBytesAtomically(string $path, string $contents): void
+    {
+        $temporary = dirname($path) . '/.kaly-proof-' . getmypid() . '.tmp';
+        $permissions = fileperms($path);
+        $this->writeBytes($temporary, $contents);
+
+        if ($permissions !== false) {
+            set_error_handler(static fn (): bool => true);
+
+            try {
+                chmod($temporary, $permissions & 0o777);
+            } finally {
+                restore_error_handler();
+            }
+        }
+
+        if ($this->readBytes($temporary) !== $contents) {
+            $this->removeIfExists($temporary);
+
+            throw new RuntimeException('The temporary source replacement could not be verified: ' . $path);
+        }
+
+        set_error_handler(static fn (): bool => true);
+
+        try {
+            $renamed = rename($temporary, $path);
+        } finally {
+            restore_error_handler();
+        }
+
+        if (!$renamed) {
+            $this->removeIfExists($temporary);
+
+            throw new RuntimeException('Cannot atomically replace source file: ' . $path);
+        }
+    }
+
     private function removeIfExists(string $path): void
     {
         if (!is_file($path)) {
@@ -275,9 +321,13 @@ final class SourceTransaction
         set_error_handler(static fn (): bool => true);
 
         try {
-            unlink($path);
+            $removed = unlink($path);
         } finally {
             restore_error_handler();
+        }
+
+        if (!$removed) {
+            throw new RuntimeException('Cannot remove proof state file: ' . $path);
         }
     }
 

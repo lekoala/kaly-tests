@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 
+use function array_key_exists;
 use function array_merge;
 use function count;
 use function fclose;
@@ -15,10 +16,14 @@ use function file_get_contents;
 use function implode;
 use function is_array;
 use function is_file;
+use function is_int;
 use function is_resource;
 use function is_string;
 use function json_decode;
+use function microtime;
 use function proc_close;
+use function proc_get_status;
+use function proc_terminate;
 use function proc_open;
 use function restore_error_handler;
 use function set_error_handler;
@@ -28,6 +33,7 @@ use function sys_get_temp_dir;
 use function tempnam;
 use function trim;
 use function unlink;
+use function usleep;
 
 use const JSON_THROW_ON_ERROR;
 
@@ -48,19 +54,32 @@ final class ProofRunner
         private readonly string $binaryPath,
         private readonly array $runnerArgs,
         ?SourceTransaction $transaction = null,
+        private readonly int $timeoutSeconds = 30,
     ) {
         $this->transaction = $transaction ?? new SourceTransaction($root);
     }
 
-    /** @param list<Challenge> $challenges */
-    public function run(array $challenges): ProofReport
+    /**
+     * @param list<Challenge> $challenges
+     * @param (callable(string, object): void)|null $progress
+     */
+    public function run(array $challenges, ?callable $progress = null): ProofReport
     {
         if ($challenges === []) {
             throw new InvalidArgumentException('No proof challenges were generated.');
         }
 
+        if ($this->timeoutSeconds < 1) {
+            throw new InvalidArgumentException('Mutation proof requires a positive process timeout.');
+        }
+
         $this->transaction->acquire();
         $baseline = $this->executeTests($this->runnerArgs, 0);
+
+        if ($progress !== null) {
+            $progress('baseline', $baseline);
+        }
+
         $results = [];
         $restorationVerified = true;
         $finalBaseline = null;
@@ -68,7 +87,7 @@ final class ProofRunner
         if ($baseline->passed) {
             foreach ($challenges as $index => $challenge) {
                 try {
-                    $result = $this->evaluateChallenge($challenge, $index + 1);
+                    $result = $this->evaluateChallenge($challenge, $index + 1, $baseline);
                 } catch (Throwable $exception) {
                     $result = new ProofResult(
                         $challenge,
@@ -78,6 +97,10 @@ final class ProofRunner
                 }
 
                 $results[] = $result;
+
+                if ($progress !== null) {
+                    $progress('mutation', $result);
+                }
 
                 if ($this->transaction->hasActiveTransaction()) {
                     // The mutation could not be restored safely. Continuing
@@ -89,6 +112,15 @@ final class ProofRunner
 
             if ($restorationVerified) {
                 $finalBaseline = $this->executeTests($this->runnerArgs, 1_000_000);
+                $finalComparisonError = $this->finalBaselineError($baseline, $finalBaseline);
+
+                if ($finalComparisonError !== null) {
+                    $finalBaseline = $this->invalidateEvidence($finalBaseline, $finalComparisonError);
+                }
+
+                if ($progress !== null) {
+                    $progress('final', $finalBaseline);
+                }
             }
         }
 
@@ -104,7 +136,7 @@ final class ProofRunner
         );
     }
 
-    private function evaluateChallenge(Challenge $challenge, int $sequence): ProofResult
+    private function evaluateChallenge(Challenge $challenge, int $sequence, ProofEvidence $baseline): ProofResult
     {
         $this->transaction->apply($challenge);
 
@@ -117,13 +149,23 @@ final class ProofRunner
                 );
             }
 
-            $evidence = $this->executeTests($challenge->args ?? $this->runnerArgs, $sequence);
+            $evidence = $this->executeTests($this->runnerArgs, $sequence);
 
             if ($evidence->structuralError !== null) {
                 return new ProofResult(
                     $challenge,
                     ProofResult::INVALID,
                     detail: $evidence->structuralError . $this->suffixDetail($evidence->detail),
+                );
+            }
+
+            $comparisonError = $this->mutationComparisonError($baseline, $evidence);
+
+            if ($comparisonError !== null) {
+                return new ProofResult(
+                    $challenge,
+                    ProofResult::INVALID,
+                    detail: $comparisonError . $this->suffixDetail($evidence->detail),
                 );
             }
 
@@ -150,16 +192,99 @@ final class ProofRunner
         }
     }
 
+    private function mutationComparisonError(ProofEvidence $baseline, ProofEvidence $evidence): ?string
+    {
+        $inventoryError = $this->inventoryError($baseline, $evidence);
+
+        if ($inventoryError !== null) {
+            return $inventoryError;
+        }
+
+        foreach ($baseline->caseStatuses as $id => $baselineStatus) {
+            $mutantStatus = $evidence->caseStatuses[$id];
+
+            if ($baselineStatus !== 'passed') {
+                if ($mutantStatus !== $baselineStatus) {
+                    return 'The mutation changed the status of non-passing baseline case ' . $id . '.';
+                }
+
+                continue;
+            }
+
+            if ($mutantStatus === 'passed') {
+                continue;
+            }
+
+            if ($mutantStatus === 'failed' && ($evidence->failureKinds[$id] ?? null) === 'test-assertion') {
+                continue;
+            }
+
+            return 'The mutation changed case ' . $id . ' to non-behavioral status ' . $mutantStatus . '.';
+        }
+
+        return null;
+    }
+
+    private function finalBaselineError(ProofEvidence $baseline, ProofEvidence $finalBaseline): ?string
+    {
+        $inventoryError = $this->inventoryError($baseline, $finalBaseline);
+
+        if ($inventoryError !== null) {
+            return 'The final baseline inventory differs from the initial baseline: ' . $inventoryError;
+        }
+
+        foreach ($baseline->caseStatuses as $id => $status) {
+            if ($finalBaseline->caseStatuses[$id] !== $status) {
+                return 'The final baseline status differs for case ' . $id . '.';
+            }
+        }
+
+        return null;
+    }
+
+    private function inventoryError(ProofEvidence $expected, ProofEvidence $actual): ?string
+    {
+        foreach ($expected->caseStatuses as $id => $_status) {
+            if (!array_key_exists($id, $actual->caseStatuses)) {
+                return 'Missing test case ' . $id . '.';
+            }
+        }
+
+        foreach ($actual->caseStatuses as $id => $_status) {
+            if (!array_key_exists($id, $expected->caseStatuses)) {
+                return 'Unexpected test case ' . $id . '.';
+            }
+        }
+
+        return null;
+    }
+
+    private function invalidateEvidence(ProofEvidence $evidence, string $structuralError): ProofEvidence
+    {
+        return new ProofEvidence(
+            $evidence->exitCode,
+            $evidence->testCount,
+            false,
+            $structuralError,
+            null,
+            null,
+            $evidence->detail,
+            $evidence->caseStatuses,
+            $evidence->failureKinds,
+        );
+    }
+
     /** @param list<string> $args */
     private function executeTests(array $args, int $sequence): ProofEvidence
     {
         $reportPath = $this->transaction->directory() . '/run-' . $sequence . '.json';
+        $this->removeFile($reportPath);
         $command = array_merge(
             [PHP_BINARY, '-d', 'opcache.enable_cli=0', $this->binaryPath],
             $args,
-            ['--no-failed-history', '--json=' . $reportPath],
+            ['--workers=1', '--no-failed-history', '--json=' . $reportPath],
         );
-        $process = $this->runProcess($command);
+        $process = $this->runProcess($command, $this->timeoutSeconds);
         $report = null;
         $reportError = null;
 
@@ -183,10 +308,16 @@ final class ProofRunner
         $witnessId = null;
         $witnessMessage = null;
         $testCount = 0;
+        /** @var array<string, string> $caseStatuses */
+        $caseStatuses = [];
+        /** @var array<string, ?string> $failureKinds */
+        $failureKinds = [];
 
         if ($report === null) {
-            $structuralError = 'The test runner did not produce a valid JSON report.'
-                . ($reportError === null ? '' : ' ' . $reportError);
+            $structuralError = $process['exit'] === 124
+                ? 'The test run exceeded the mutation process timeout.'
+                : 'The test runner did not produce a valid JSON report.'
+                    . ($reportError === null ? '' : ' ' . $reportError);
         } else {
             foreach (['planningErrors', 'runtimeErrors', 'missing'] as $key) {
                 $errors = $report[$key] ?? [];
@@ -207,11 +338,15 @@ final class ProofRunner
                 $riskyCases = 0;
 
                 foreach ($tests as $test) {
-                    if (!is_array($test)) {
+                    if (!is_array($test) || !is_string($test['id'] ?? null) || !is_string($test['status'] ?? null)) {
                         continue;
                     }
 
-                    $status = $test['status'] ?? null;
+                    $id = $test['id'];
+                    $status = $test['status'];
+                    $failureKind = is_string($test['failureKind'] ?? null) ? $test['failureKind'] : null;
+                    $caseStatuses[$id] = $status;
+                    $failureKinds[$id] = $failureKind;
 
                     if ($status === 'passed') {
                         $passedCases++;
@@ -221,10 +356,9 @@ final class ProofRunner
                         $riskyCases++;
                     }
 
-                    if (($status === 'failed' || $status === 'error') && is_string($test['id'] ?? null)) {
-                        $witnessId = $test['id'];
+                    if ($status === 'failed' && $failureKind === 'test-assertion' && $witnessId === null) {
+                        $witnessId = $id;
                         $witnessMessage = is_string($test['message'] ?? null) ? $test['message'] : null;
-                        break;
                     }
                 }
 
@@ -244,12 +378,14 @@ final class ProofRunner
             $witnessId,
             $witnessMessage,
             $detail,
+            $caseStatuses,
+            $failureKinds,
         );
     }
 
     private function lintFile(string $file): bool
     {
-        $result = $this->runProcess([PHP_BINARY, '-l', $file]);
+        $result = $this->runProcess([PHP_BINARY, '-l', $file], 10);
 
         return $result['exit'] === 0;
     }
@@ -260,7 +396,7 @@ final class ProofRunner
      * @param list<string> $command
      * @return array{exit: int, stdout: string, stderr: string}
      */
-    private function runProcess(array $command): array
+    private function runProcess(array $command, ?int $timeoutSeconds = null): array
     {
         $stdoutFile = tempnam(sys_get_temp_dir(), 'kaly-proof-out-');
         $stderrFile = tempnam(sys_get_temp_dir(), 'kaly-proof-err-');
@@ -269,6 +405,7 @@ final class ProofRunner
             throw new RuntimeException('Cannot create proof process capture files.');
         }
 
+        $timeoutSeconds ??= $this->timeoutSeconds;
         $pipes = [];
         $descriptors = [
             0 => ['pipe', 'r'],
@@ -300,13 +437,65 @@ final class ProofRunner
             fclose($pipes[0]);
         }
 
-        $exit = proc_close($process);
+        [$exit, $timedOut] = $this->closeProcess($process, $timeoutSeconds);
         $stdout = (string) file_get_contents($stdoutFile);
         $stderr = (string) file_get_contents($stderrFile);
+
+        if ($timedOut) {
+            $stderr = trim($stderr . "
+Mutation proof process exceeded the {$timeoutSeconds} second timeout.");
+        }
         $this->removeFile($stdoutFile);
         $this->removeFile($stderrFile);
 
         return ['exit' => $exit, 'stdout' => $stdout, 'stderr' => $stderr];
+    }
+
+    /**
+     * @param resource $process
+     * @return array{int, bool}
+     */
+    private function closeProcess(mixed $process, int $timeoutSeconds): array
+    {
+        $startedAt = microtime(true);
+        $timedOut = false;
+        $exitCode = null;
+
+        while (true) {
+            $status = proc_get_status($process);
+
+            if (!is_array($status) || !$status['running']) {
+                if (is_array($status) && is_int($status['exitcode'] ?? null) && $status['exitcode'] >= 0) {
+                    $exitCode = $status['exitcode'];
+                }
+
+                break;
+            }
+
+            if ((microtime(true) - $startedAt) >= $timeoutSeconds) {
+                $timedOut = true;
+                proc_terminate($process, 15);
+                usleep(100_000);
+
+                $status = proc_get_status($process);
+
+                if (is_array($status) && $status['running']) {
+                    proc_terminate($process, 9);
+                }
+
+                break;
+            }
+
+            usleep(20_000);
+        }
+
+        $closeExit = proc_close($process);
+
+        if ($exitCode === null && $closeExit >= 0) {
+            $exitCode = $closeExit;
+        }
+
+        return [$timedOut ? 124 : ($exitCode ?? 1), $timedOut];
     }
 
     /** @param list<ProofResult> $results */
@@ -352,9 +541,13 @@ final class ProofRunner
         set_error_handler(static fn (): bool => true);
 
         try {
-            unlink($path);
+            $removed = unlink($path);
         } finally {
             restore_error_handler();
+        }
+
+        if (!$removed) {
+            throw new RuntimeException('Cannot remove proof process file: ' . $path);
         }
     }
 }

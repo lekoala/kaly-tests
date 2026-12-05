@@ -2829,6 +2829,8 @@ Usage: kaly-tests [options] [FILE[:LINE]]
   --mutate=FILE:START-END
                         Mutate supported operators in a targeted line range
   --require-detected    With --mutate, fail when any generated mutation survives
+  --mutation-timeout=SEC
+                        With --mutate, bound each isolated execution (default: 30)
   --workers=N           Number of parallel worker processes (default: 1)
   --worker-timeout=SEC  Worker inactivity timeout in seconds (default: 600, 0 disables)
   --json=FILE           Write a JSON report (a plan document with --plan)

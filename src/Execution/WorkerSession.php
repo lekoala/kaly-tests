@@ -171,6 +171,8 @@ final class WorkerSession
         $acquisitionMs = 0.0;
         $testMs = 0.0;
         $cleanupMs = 0.0;
+        $inTestBody = false;
+        $failureKind = null;
 
         Assertions::reset();
 
@@ -191,6 +193,7 @@ final class WorkerSession
             Assertions::reset();
 
             $testStartedAt = hrtime(true);
+            $inTestBody = true;
 
             try {
                 $invocation->invoke($plan->definition->callback(), $arguments);
@@ -212,6 +215,7 @@ final class WorkerSession
             $status = TestStatus::Failed;
             $message = $exception->getMessage();
             $location = $exception->location();
+            $failureKind = $inTestBody ? 'test-assertion' : 'resource-assertion';
         } catch (SkipSignal $signal) {
             // Reached only from acquisition: a factory must not skip a suite.
             $status = TestStatus::Error;
@@ -252,6 +256,7 @@ final class WorkerSession
             $this->workerId,
             definitionLocation: $definitionLocation,
             callbackLocation: $callbackLocation,
+            failureKind: $failureKind,
         );
     }
 

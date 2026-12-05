@@ -19,9 +19,6 @@ use function substr_replace;
  */
 final class Challenge
 {
-    /**
-     * @param list<string>|null $args Runner arguments overriding the command-wide arguments
-     */
     public function __construct(
         public readonly string $id,
         public readonly string $file,
@@ -30,7 +27,6 @@ final class Challenge
         public readonly ?int $position = null,
         public readonly ?int $line = null,
         public readonly ?string $description = null,
-        public readonly ?array $args = null,
     ) {
         if ($id === '') {
             throw new InvalidArgumentException('A proof challenge requires a non-empty id.');

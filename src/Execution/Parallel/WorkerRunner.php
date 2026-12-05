@@ -300,6 +300,7 @@ final class WorkerRunner
                         'status' => $result->status->value,
                         'message' => $result->message,
                         'location' => $result->location,
+                        'failureKind' => $result->failureKind,
                         'assertions' => $result->assertions,
                         'durationMs' => $result->durationMs,
                         'acquisitionMs' => $result->acquisitionMs,

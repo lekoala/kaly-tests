@@ -97,6 +97,7 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--plan` | off | Print the plan without executing, acquiring resources or writing failure history |
 | `--mutate=FILE:LINE` / `--mutate=FILE:START-END` | off | Experimental targeted lexical mutation proof for the selected tests |
 | `--require-detected` | off | With `--mutate`, exit `1` when any generated mutation survives |
+| `--mutation-timeout=SEC` | `30` | Bound every isolated mutation-proof execution |
 | `--workers=N` | `1` | Run up to `N` persistent worker processes (`1` stays sequential in-process) |
 | `--worker-timeout=SEC` | `600` | Worker inactivity watchdog in seconds (`0` disables) |
 | `--json=FILE` | none | Write a JSON report; with `--plan`, a plan document |
@@ -140,17 +141,21 @@ forwarded to each execution; for example
 supported operators on line 42 and runs that test file after a passing baseline.
 `--require-detected` is optional strict regression validation: the command exits
 `1` when any generated mutation survives. Without it, survivors are reported as
-evidence but do not by themselves fail a mechanically valid proof.
+evidence but do not by themselves fail a mechanically valid proof. Explicit test
+targeting is required through a positional file, `--id`, `--filter` or `--tests`.
 
 Mutation mode uses PHP's native tokenizer, requires no additional dependency,
 applies one independent token replacement at a time, checks PHP syntax before
-execution, executes every mutation in a fresh CLI process, restores the original
-source byte for byte and finishes with another baseline. A run containing no
+execution, executes every mutation sequentially in a fresh CLI process bounded
+by `--mutation-timeout` (default `30` seconds), restores the original
+source byte for byte and finishes with another baseline on the successful path. A run containing no
 passing behavioral case or a risky assertion-free case is invalid proof
 evidence even when `--allow-risky` is forwarded. It acquires a proof lock in
 `.kaly-tests/proof` and journals enough state to recover an interrupted
 mutation on the next invocation. A concurrent source modification is never
-overwritten silently. Use it only with exclusive local access to the workspace.
+overwritten silently when the conflict is detected. Because unrelated tools do
+not acquire the proof lock, use mutation mode only with exclusive local access
+to the workspace.
 
 Failure history is forced off for nested executions. `--changed`, `--plan`,
 `--junit`, `--events`, evidence reuse/production and the hidden worker mode are

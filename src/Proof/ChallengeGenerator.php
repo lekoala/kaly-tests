@@ -45,6 +45,29 @@ final class ChallengeGenerator
         'false' => ['true'],
     ];
 
+
+    /** @var array<string, list<int>> */
+    private const array TOKEN_IDS = [
+        '===' => [T_IS_IDENTICAL],
+        '!==' => [T_IS_NOT_IDENTICAL],
+        '==' => [T_IS_EQUAL],
+        '!=' => [T_IS_NOT_EQUAL],
+        '>' => [62],
+        '>=' => [T_IS_GREATER_OR_EQUAL],
+        '<' => [60],
+        '<=' => [T_IS_SMALLER_OR_EQUAL],
+        '&&' => [T_BOOLEAN_AND],
+        '||' => [T_BOOLEAN_OR],
+        '+' => [43],
+        '-' => [45],
+        '*' => [42],
+        '/' => [47],
+        '++' => [T_INC],
+        '--' => [T_DEC],
+        'true' => [T_STRING],
+        'false' => [T_STRING],
+    ];
+
     /** @return list<Challenge> */
     public function generate(string $file, int $startLine, ?int $endLine = null): array
     {
@@ -72,21 +95,33 @@ final class ChallengeGenerator
 
         $challenges = [];
         $sequence = 0;
+        $previousMeaningful = null;
 
         foreach (PhpToken::tokenize($source) as $token) {
+            if (!in_array($token->id, [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
+                $currentMeaningful = $token->text;
+            } else {
+                $currentMeaningful = null;
+            }
+
             if ($token->line < $startLine || $token->line > $endLine) {
                 continue;
             }
 
-            if (!array_key_exists($token->text, self::MUTATIONS)) {
+            $memberOperator = $previousMeaningful;
+
+            if ($currentMeaningful !== null) {
+                $previousMeaningful = $currentMeaningful;
+            }
+
+            if (!array_key_exists($token->text, self::MUTATIONS)
+                || !in_array($token->id, self::TOKEN_IDS[$token->text], true)) {
                 continue;
             }
 
-            // true and false are T_STRING tokens for the lexer. Restricting
-            // them to lowercase avoids mutating userland constants in upper or
-            // mixed case, while operators are already represented by dedicated
-            // tokens and cannot occur inside strings or comments.
-            if (in_array($token->text, ['true', 'false'], true) && $token->id !== T_STRING) {
+            // true and false are T_STRING tokens and can also be member names.
+            if (in_array($token->text, ['true', 'false'], true)
+                && in_array($memberOperator, ['->', '?->', '::'], true)) {
                 continue;
             }
 

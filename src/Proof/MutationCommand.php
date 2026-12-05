@@ -18,10 +18,14 @@ use function is_string;
 use function json_encode;
 use function mkdir;
 use function preg_match;
+use function preg_replace;
+use function realpath;
 use function str_starts_with;
 use function strrpos;
 use function strtoupper;
+use function str_ends_with;
 use function substr;
+use function strtok;
 use function trim;
 
 use const JSON_PRETTY_PRINT;
@@ -48,7 +52,7 @@ final class MutationCommand
     public function run(array $argv): int
     {
         try {
-            [$target, $runnerArgs, $jsonPath, $help, $requireDetected] = $this->parse($argv);
+            [$target, $runnerArgs, $jsonPath, $help, $requireDetected, $timeoutSeconds] = $this->parse($argv);
 
             if ($help) {
                 fwrite(STDOUT, $this->usage());
@@ -56,7 +60,17 @@ final class MutationCommand
                 return 0;
             }
 
+            if (!$this->hasExplicitTestTargeting($runnerArgs)) {
+                throw new InvalidArgumentException('Mutation proof requires explicit test targeting: a test file, --id, --filter or --tests.');
+            }
+
             [$file, $startLine, $endLine] = $this->parseTarget($target);
+            $this->assertSafeMutationTarget($file, $runnerArgs);
+
+            if ($jsonPath !== null) {
+                $this->assertSafeReportPath($jsonPath, $file);
+            }
+
             $transaction = new SourceTransaction($this->root);
             $transaction->acquire();
             $challenges = (new ChallengeGenerator())->generate($file, $startLine, $endLine);
@@ -65,7 +79,15 @@ final class MutationCommand
                 throw new InvalidArgumentException('No supported mutation operators were found in the targeted line range.');
             }
 
-            $report = (new ProofRunner($this->root, $this->binaryPath, $runnerArgs, $transaction))->run($challenges);
+            fwrite(STDOUT, 'Kaly Tests — Mutation proof' . "\n\n");
+            fwrite(STDOUT, 'Target · ' . ProofResult::relativeFile($file, $this->root) . ':' . $startLine
+                . ($endLine === $startLine ? '' : '-' . $endLine) . "\n\n");
+
+            $progress = function (string $stage, object $payload): void {
+                fwrite(STDOUT, $this->renderProgress($stage, $payload));
+            };
+            $report = (new ProofRunner($this->root, $this->binaryPath, $runnerArgs, $transaction, $timeoutSeconds))
+                ->run($challenges, $progress);
             fwrite(STDOUT, $this->render($report, $file, $startLine, $endLine, $requireDetected));
 
             if ($jsonPath !== null) {
@@ -82,7 +104,7 @@ final class MutationCommand
 
     /**
      * @param list<string> $argv
-     * @return array{string, list<string>, ?string, bool, bool}
+     * @return array{string, list<string>, ?string, bool, bool, int}
      */
     private function parse(array $argv): array
     {
@@ -90,6 +112,7 @@ final class MutationCommand
         $jsonPath = null;
         $help = false;
         $requireDetected = false;
+        $timeoutSeconds = 30;
         $runnerArgs = [];
 
         foreach ($argv as $argument) {
@@ -121,6 +144,16 @@ final class MutationCommand
                 continue;
             }
 
+            if (str_starts_with($argument, '--mutation-timeout=')) {
+                $timeoutSeconds = (int) substr($argument, 19);
+
+                if ($timeoutSeconds < 1) {
+                    throw new InvalidArgumentException('--mutation-timeout requires a positive number of seconds.');
+                }
+
+                continue;
+            }
+
             if (str_starts_with($argument, '--json=')) {
                 $jsonPath = substr($argument, 7);
 
@@ -136,14 +169,14 @@ final class MutationCommand
         }
 
         if ($help) {
-            return ['', [], null, true, false];
+            return ['', [], null, true, false, 30];
         }
 
         if ($target === null) {
             throw new InvalidArgumentException('Missing required --mutate=FILE:LINE target.');
         }
 
-        return [$target, $runnerArgs, $jsonPath, false, $requireDetected];
+        return [$target, $runnerArgs, $jsonPath, false, $requireDetected, $timeoutSeconds];
     }
 
     private function assertAllowedRunnerArgument(string $argument): void
@@ -205,55 +238,22 @@ final class MutationCommand
 
     private function render(ProofReport $report, string $file, int $startLine, int $endLine, bool $requireDetected): string
     {
-        /** @var list<string> $lines */
-        $lines = [];
-        $lines[] = 'Kaly Tests — Mutation proof';
-        $lines[] = '';
-        $lines[] = 'Target · ' . ProofResult::relativeFile($file, $this->root) . ':' . $startLine
-            . ($endLine === $startLine ? '' : '-' . $endLine);
-        $lines[] = '';
-        $lines[] = 'Baseline · ' . $report->baseline->testCount . ' tests';
-        $lines[] = $report->baseline->passed ? 'PASS' : 'INVALID';
-        $this->appendDetail($lines, $report->baseline);
-
-        foreach ($report->results as $result) {
-            $lines[] = '';
-            $lines[] = $result->challenge->label();
-            $lines[] = strtoupper($result->status);
-
-            if ($result->witnessId !== null) {
-                $witness = 'Witness: ' . $result->witnessId;
-
-                if (is_string($result->witnessMessage) && trim($result->witnessMessage) !== '') {
-                    $witness .= ' · ' . trim($result->witnessMessage);
-                }
-
-                $lines[] = $witness;
-            }
-
-            if ($result->detail !== null) {
-                $lines[] = 'Detail: ' . $result->detail;
-            }
-        }
-
-        $lines[] = '';
-        $lines[] = 'Source restoration';
-        $lines[] = $report->restorationVerified ? 'VERIFIED' : 'FAILED';
-        $lines[] = '';
-        $lines[] = 'Final baseline';
-
-        if ($report->finalBaseline === null) {
-            $lines[] = 'NOT RUN';
-        } else {
-            $lines[] = $report->finalBaseline->passed ? 'PASS' : 'INVALID';
-            $this->appendDetail($lines, $report->finalBaseline);
-        }
-
         $detected = $report->countWithStatus(ProofResult::DETECTED);
         $invalid = $report->countWithStatus(ProofResult::INVALID);
-        $lines[] = '';
-        $lines[] = $detected . '/' . $report->total() . ' mutations detected'
-            . ($invalid === 0 ? '' : ' · ' . $invalid . ' invalid');
+        $lines = [
+            '',
+            'Proof summary',
+            'Target · ' . ProofResult::relativeFile($file, $this->root) . ':' . $startLine
+                . ($endLine === $startLine ? '' : '-' . $endLine),
+            'Source restoration',
+            $report->restorationVerified ? 'VERIFIED' : 'FAILED',
+            '',
+            'Final baseline',
+            $report->finalBaseline === null ? 'NOT RUN' : ($report->finalBaseline->passed ? 'PASS' : 'INVALID'),
+            '',
+            $detected . '/' . $report->total() . ' mutations detected'
+                . ($invalid === 0 ? '' : ' · ' . $invalid . ' invalid'),
+        ];
 
         if ($requireDetected) {
             $lines[] = 'Detection requirement';
@@ -265,18 +265,34 @@ final class MutationCommand
         return implode("\n", $lines);
     }
 
-    /** @param list<string> $lines */
-    private function appendDetail(array &$lines, ProofEvidence $evidence): void
+    private function renderProgress(string $stage, object $payload): string
     {
-        if ($evidence->passed) {
-            return;
+        if ($payload instanceof ProofEvidence) {
+            $label = $stage === 'baseline' ? 'Baseline' : 'Final baseline';
+
+            return $label . ' · ' . $payload->testCount . ' tests · '
+                . ($payload->passed ? 'PASS' : 'INVALID')
+                . ($payload->structuralError === null ? '' : ' · ' . $payload->structuralError)
+                . "\n";
         }
 
-        $detail = $evidence->structuralError ?? $evidence->detail;
+        if ($payload instanceof ProofResult) {
+            $line = strtoupper($payload->status) . ' · ' . $payload->challenge->label();
 
-        if (is_string($detail) && $detail !== '') {
-            $lines[] = 'Detail: ' . $detail;
+            if ($payload->witnessId !== null) {
+                $line .= ' · witness ' . $payload->witnessId;
+            } elseif ($payload->detail !== null) {
+                $detail = strtok($payload->detail, "\n");
+
+                if (is_string($detail) && $detail !== '') {
+                    $line .= ' · ' . $detail;
+                }
+            }
+
+            return $line . "\n";
         }
+
+        return '';
     }
 
     /** @return array<string, mixed> */
@@ -307,6 +323,86 @@ final class MutationCommand
                 $report->results,
             ),
         ];
+    }
+
+    /** @param list<string> $runnerArgs */
+    private function hasExplicitTestTargeting(array $runnerArgs): bool
+    {
+        foreach ($runnerArgs as $argument) {
+            if ($argument !== '' && !str_starts_with($argument, '-')) {
+                return true;
+            }
+
+            foreach (['--id=', '--filter=', '--tests='] as $prefix) {
+                if (str_starts_with($argument, $prefix)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /** @param list<string> $runnerArgs */
+    private function assertSafeMutationTarget(string $file, array $runnerArgs): void
+    {
+        $root = realpath($this->root);
+        $target = realpath($file);
+
+        if ($root === false || $target === false || !$this->withinPath($target, $root)) {
+            throw new InvalidArgumentException('Mutation targets must be existing files inside the workspace.');
+        }
+
+        $proofState = $root . '/.kaly-tests/proof';
+
+        if ($this->withinPath($target, $proofState)) {
+            throw new InvalidArgumentException('Mutation proof state files cannot be mutation targets.');
+        }
+
+        $engineSource = realpath(dirname(__DIR__));
+
+        if ($engineSource !== false && $this->withinPath($target, $engineSource)) {
+            throw new InvalidArgumentException('The kaly-tests runner cannot mutate itself.');
+        }
+
+        if (str_ends_with($target, '.test.php')) {
+            throw new InvalidArgumentException('A test definition cannot be its own mutation target.');
+        }
+
+        foreach ($runnerArgs as $argument) {
+            if ($argument === '' || str_starts_with($argument, '-')) {
+                continue;
+            }
+
+            $selected = preg_replace('/:\\d+$/', '', $argument) ?? $argument;
+            $selectedPath = realpath($this->absolute($selected));
+
+            if ($selectedPath !== false && $selectedPath === $target) {
+                throw new InvalidArgumentException('The selected test file cannot be its own mutation target.');
+            }
+        }
+    }
+
+    private function assertSafeReportPath(string $path, string $target): void
+    {
+        $absolute = $this->absolute($path);
+        $existing = realpath($absolute);
+        $normalized = $existing === false ? $absolute : $existing;
+
+        if ($normalized === realpath($target)) {
+            throw new InvalidArgumentException('The mutation JSON report cannot overwrite the mutation target.');
+        }
+
+        $root = realpath($this->root);
+
+        if ($root !== false && $this->withinPath($normalized, $root . '/.kaly-tests/proof')) {
+            throw new InvalidArgumentException('The mutation JSON report cannot overwrite proof recovery state.');
+        }
+    }
+
+    private function withinPath(string $path, string $directory): bool
+    {
+        return $path === $directory || str_starts_with($path, rtrim($directory, '/') . '/');
     }
 
     private function proofSuccessful(ProofReport $report, bool $requireDetected): bool
@@ -354,6 +450,8 @@ Usage: kaly-tests --mutate=FILE:LINE|--mutate=FILE:START-END [test selection opt
                         Generate independent lexical mutations for a line range
   --json=FILE           Write a machine-readable mutation proof report
   --require-detected    Fail the command when any generated mutation survives
+  --mutation-timeout=SEC
+                        Bound every isolated execution (default: 30 seconds)
   --help                Show this help
 
 Ordinary test selection options such as --id, --filter, --tests, --resources,

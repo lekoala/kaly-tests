@@ -7,6 +7,10 @@ namespace Kaly\Tests\Proof;
 /** @internal Experimental implementation, not part of the public engine surface. */
 final class ProofEvidence
 {
+    /**
+     * @param array<string, string> $caseStatuses
+     * @param array<string, ?string> $failureKinds
+     */
     public function __construct(
         public readonly int $exitCode,
         public readonly int $testCount,
@@ -15,6 +19,8 @@ final class ProofEvidence
         public readonly ?string $witnessId,
         public readonly ?string $witnessMessage,
         public readonly ?string $detail,
+        public readonly array $caseStatuses = [],
+        public readonly array $failureKinds = [],
     ) {}
 
     /** @return array<string, mixed> */
@@ -25,6 +31,7 @@ final class ProofEvidence
             'testCount' => $this->testCount,
             'passed' => $this->passed,
             'structuralError' => $this->structuralError,
+            'caseStatuses' => $this->caseStatuses,
             'witness' => $this->witnessId === null ? null : [
                 'id' => $this->witnessId,
                 'message' => $this->witnessMessage,

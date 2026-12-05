@@ -70,6 +70,7 @@ final class Runner
                     $result->validationDatasetHash,
                     $environmentBefore[$result->id] ?? null,
                     $probe->mutableValidationValue(),
+                    $result->failureKind,
                 );
                 $attested[$result->id] = $copy;
 

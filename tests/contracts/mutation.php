@@ -201,5 +201,149 @@ checkContains('changed concurrently', $conflict['stderr'], 'Concurrent modificat
 checkSame($concurrent, file_get_contents($conflictRoot . '/src/Price.php'), 'Concurrently modified source is never overwritten silently.');
 checkSame($conflictSource, file_get_contents($conflictBackup), 'The byte-exact backup remains available after a conflict.');
 
+
+[$technicalRoot] = mutationProject('kaly-mutation-technical-', false);
+putFile($technicalRoot, 'src/Price.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    function classify(int $amount): bool
+    {
+        if ($amount >= 100) {
+            throw new RuntimeException('technical failure');
+        }
+
+        return true;
+    }
+    PHP);
+putFile($technicalRoot, 'tests/price.test.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    use function Kaly\Tests\expect;
+    use function Kaly\Tests\test;
+
+    require_once dirname(__DIR__) . '/src/Price.php';
+
+    return [
+        test('guard', function (): void {
+            expect(classify(99))->toBeTrue();
+        }),
+    ];
+    PHP);
+$technical = mutationCli($technicalRoot, [
+    '--mutate=src/Price.php:7',
+    'tests/price.test.php',
+]);
+
+checkSame(1, $technical['exit'], 'A technical mutation failure invalidates the proof instead of counting as detection.');
+checkContains('INVALID · Line 7: >= → <', $technical['stdout'], 'The technical mutant is reported invalid.');
+check(!str_contains($technical['stdout'], 'DETECTED · Line 7: >= → <'), 'A runtime error is not positive proof evidence.');
+
+[$skipDriftRoot] = mutationProject('kaly-mutation-skip-drift-', false);
+putFile($skipDriftRoot, 'src/Price.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    function supported(): bool
+    {
+        return 1 >= 1;
+    }
+    PHP);
+putFile($skipDriftRoot, 'tests/price.test.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    use function Kaly\Tests\expect;
+    use function Kaly\Tests\skip;
+    use function Kaly\Tests\test;
+
+    require_once dirname(__DIR__) . '/src/Price.php';
+
+    return [
+        test('conditional', function (): void {
+            if (!supported()) {
+                skip('unsupported');
+            }
+
+            expect(true)->toBeTrue();
+        }),
+        test('stable control', function (): void {
+            expect(true)->toBeTrue();
+        }),
+    ];
+    PHP);
+$skipDrift = mutationCli($skipDriftRoot, [
+    '--mutate=src/Price.php:7',
+    'tests/price.test.php',
+]);
+
+checkSame(1, $skipDrift['exit'], 'An unexpected skip under mutation invalidates GREEN/RED comparison.');
+checkContains('non-behavioral status skipped', $skipDrift['stdout'], 'The skipped mutant is not treated as detection.');
+
+[$timeoutRoot] = mutationProject('kaly-mutation-timeout-', false);
+putFile($timeoutRoot, 'src/Price.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    function burn(): bool
+    {
+        $i = 0;
+        while ($i < 10) {
+            $i++;
+        }
+
+        return true;
+    }
+    PHP);
+putFile($timeoutRoot, 'tests/price.test.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    use function Kaly\Tests\expect;
+    use function Kaly\Tests\test;
+
+    require_once dirname(__DIR__) . '/src/Price.php';
+
+    return [
+        test('loop', function (): void {
+            expect(burn())->toBeTrue();
+        }),
+    ];
+    PHP);
+$timeout = mutationCli($timeoutRoot, [
+    '--mutate=src/Price.php:9',
+    'tests/price.test.php',
+    '--mutation-timeout=1',
+]);
+
+checkSame(1, $timeout['exit'], 'A hanging mutant is bounded and invalid.');
+checkContains('INVALID · Line 9: ++ → --', $timeout['stdout'], 'The timeout mutant is invalid rather than detected.');
+checkContains('The test run exceeded the mutation process timeout', $timeout['stdout'], 'The bounded execution failure remains non-behavioral evidence.');
+
+
+[$targetSafetyRoot] = mutationProject('kaly-mutation-target-safety-', false);
+$selfTarget = mutationCli($targetSafetyRoot, [
+    '--mutate=tests/price.test.php:12',
+    'tests/price.test.php',
+]);
+$outsideTarget = mutationCli($targetSafetyRoot, [
+    '--mutate=/etc/passwd:1',
+    'tests/price.test.php',
+]);
+$untargeted = mutationCli($targetSafetyRoot, [
+    '--mutate=src/Price.php:7',
+]);
+
+checkSame(2, $selfTarget['exit'], 'A test cannot mutate itself.');
+checkSame(2, $outsideTarget['exit'], 'A target outside the workspace is rejected.');
+checkSame(2, $untargeted['exit'], 'Mutation proof requires explicit test targeting.');
+
 printf("Mutation contract harness passed (%d checks).\n", ContractHarnessState::$checks);
 exit(0);

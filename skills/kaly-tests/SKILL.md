@@ -60,8 +60,9 @@ Analyze `UNDETECTED` results before strengthening the test: they can be real
 gaps, equivalent mutations or intentionally unspecified behavior. Use
 `--require-detected` only when this regression is explicitly expected to kill
 every generated mutation. Do not treat the ratio as a project-wide mutation
-score, and do not use mutation mode while another process edits or serves the
-same workspace. Read the installed `mutation-proof.md` when available.
+score. Mutation proof requires explicit targeting, executes sequentially with a
+bounded subprocess timeout and must not run while another process edits or
+serves the same workspace. Read the installed `mutation-proof.md` when available.
 
 ## Select and verify
 

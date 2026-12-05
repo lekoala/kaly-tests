@@ -98,4 +98,25 @@ return [
             unlink($path);
         }
     }),
+
+    test('ignores boolean member names and interpolated string segments', function (): void {
+        $path = mutationGeneratorFile(<<<'PHP'
+            <?php
+
+            declare(strict_types=1);
+
+            function text(object $flags, string $left, string $right): string
+            {
+                $flags->true;
+                $flags::false;
+                return "{$left}>={$right}";
+            }
+            PHP);
+
+        try {
+            expect((new ChallengeGenerator())->generate($path, 7, 9))->toBeEmpty();
+        } finally {
+            unlink($path);
+        }
+    }),
 ];

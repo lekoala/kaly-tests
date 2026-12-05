@@ -35,5 +35,6 @@ final class TestResult
         public readonly ?string $validationDatasetHash = null,
         public readonly ?string $validationEnvironmentBefore = null,
         public readonly ?string $validationEnvironmentAfter = null,
+        public readonly ?string $failureKind = null,
     ) {}
 }
