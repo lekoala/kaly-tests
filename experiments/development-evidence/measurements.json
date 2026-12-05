@@ -1,0 +1,944 @@
+{
+  "project": "/home/ubuntu/repos/kaly-demo-app",
+  "copy": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app",
+  "summary": [
+    {
+      "scenario": "fresh-baseline",
+      "exit": 0,
+      "valid": true,
+      "affected": 13,
+      "reused": 0,
+      "executed": 13,
+      "evidenceVerificationMs": 24.409944999999997,
+      "executionMs": 2475.669401,
+      "runnerTestMs": 2309.025968,
+      "acquisitionMs": 808.5756749999999,
+      "wallMs": 2684.046763999504,
+      "records": 13
+    },
+    {
+      "scenario": "no-change-reuse",
+      "exit": 0,
+      "valid": true,
+      "affected": 0,
+      "reused": 13,
+      "executed": 0,
+      "evidenceVerificationMs": 23.357070999999998,
+      "executionMs": 0.000992,
+      "runnerTestMs": 0,
+      "acquisitionMs": 0,
+      "wallMs": 199.46597699890845,
+      "records": 13
+    },
+    {
+      "scenario": "unrelated-change-reuse",
+      "exit": 0,
+      "valid": true,
+      "affected": 0,
+      "reused": 13,
+      "executed": 0,
+      "evidenceVerificationMs": 55.079643,
+      "executionMs": 0.001767,
+      "runnerTestMs": 0,
+      "acquisitionMs": 0,
+      "wallMs": 248.2745689994772,
+      "records": 13
+    },
+    {
+      "scenario": "relevant-change-partial",
+      "exit": 0,
+      "valid": true,
+      "affected": 7,
+      "reused": 6,
+      "executed": 7,
+      "evidenceVerificationMs": 24.243202,
+      "executionMs": 1909.621137,
+      "runnerTestMs": 1731.632601,
+      "acquisitionMs": 830.6281980000001,
+      "wallMs": 2123.892933999741,
+      "records": 13
+    },
+    {
+      "scenario": "forced-fresh",
+      "exit": 0,
+      "valid": true,
+      "affected": 13,
+      "reused": 0,
+      "executed": 13,
+      "evidenceVerificationMs": 60.228953,
+      "executionMs": 4840.021645,
+      "runnerTestMs": 4541.495115,
+      "acquisitionMs": 1413.3518130000002,
+      "wallMs": 5189.550279999821,
+      "records": 13
+    },
+    {
+      "scenario": "epoch-invalidation",
+      "exit": 0,
+      "valid": true,
+      "affected": 13,
+      "reused": 0,
+      "executed": 13,
+      "evidenceVerificationMs": 28.197542999999996,
+      "executionMs": 5741.573353,
+      "runnerTestMs": 5514.242017,
+      "acquisitionMs": 1730.5563419999996,
+      "wallMs": 6016.034992000641,
+      "records": 13
+    },
+    {
+      "scenario": "subsequent-failure",
+      "exit": 1,
+      "valid": false,
+      "affected": 7,
+      "reused": 6,
+      "executed": 7,
+      "evidenceVerificationMs": 25.025667999999996,
+      "executionMs": 1994.804814,
+      "runnerTestMs": 1781.222443,
+      "acquisitionMs": 852.7671870000001,
+      "wallMs": 2207.007431999955,
+      "records": 0
+    },
+    {
+      "scenario": "failure-requires-fresh",
+      "exit": 0,
+      "valid": true,
+      "affected": 7,
+      "reused": 6,
+      "executed": 7,
+      "evidenceVerificationMs": 22.831761,
+      "executionMs": 1998.326552,
+      "runnerTestMs": 1817.933486,
+      "acquisitionMs": 885.442378,
+      "wallMs": 2190.218816002016,
+      "records": 13
+    },
+    {
+      "scenario": "interrupted-execution",
+      "exit": 1,
+      "valid": false,
+      "affected": 13,
+      "reused": 0,
+      "executed": 0,
+      "evidenceVerificationMs": 45.356155,
+      "executionMs": 1011.168344,
+      "runnerTestMs": 0,
+      "acquisitionMs": 0,
+      "wallMs": 1333.5124359982728,
+      "records": 0
+    },
+    {
+      "scenario": "final-recovery-fresh",
+      "exit": 0,
+      "valid": true,
+      "affected": 13,
+      "reused": 0,
+      "executed": 13,
+      "evidenceVerificationMs": 25.401456,
+      "executionMs": 4175.42988,
+      "runnerTestMs": 3981.144766,
+      "acquisitionMs": 1334.0216250000003,
+      "wallMs": 4389.41019000049,
+      "records": 13
+    }
+  ],
+  "failureInvalidatedAffectedScopes": [
+    "tests/Api/Contact.test.php",
+    "tests/Api/Contract.test.php",
+    "tests/Api/Pages.test.php",
+    "tests/Docs/Contact.test.php",
+    "tests/Docs/ContactForm.test.php",
+    "tests/Docs/Routing.test.php",
+    "tests/Pages/Routing.test.php"
+  ],
+  "interruptedExitCode": 124,
+  "interruptedRemainingRecords": 0,
+  "scenarios": {
+    "fresh-baseline": {
+      "project": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app",
+      "store": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app/.kaly-tests/development-evidence.json",
+      "policy": {
+        "php": "8.4",
+        "serviceContracts": {
+          "postgresql": "18"
+        },
+        "epoch": "development-epoch-1",
+        "policyVersion": 1
+      },
+      "environment": {
+        "platform": "Linux",
+        "php": "8.4",
+        "phpVersion": "8.4.15",
+        "serviceContracts": {
+          "postgresql": "18"
+        }
+      },
+      "force": false,
+      "storeCompatible": false,
+      "changedFiles": [],
+      "fullRunRequired": true,
+      "inventoryFiles": 13,
+      "affectedFiles": [
+        "tests/Api/Contact.test.php",
+        "tests/Api/Contract.test.php",
+        "tests/Api/Pages.test.php",
+        "tests/Application/Concurrency.test.php",
+        "tests/Application/DatabaseIsolation.test.php",
+        "tests/Application/Env.test.php",
+        "tests/Application/Schema.test.php",
+        "tests/Application/TableCompilation.test.php",
+        "tests/Docs/Contact.test.php",
+        "tests/Docs/ContactForm.test.php",
+        "tests/Docs/Routing.test.php",
+        "tests/Notifications/Channels.test.php",
+        "tests/Pages/Routing.test.php"
+      ],
+      "reusedFiles": [],
+      "executedFiles": [
+        "tests/Api/Contact.test.php",
+        "tests/Api/Contract.test.php",
+        "tests/Api/Pages.test.php",
+        "tests/Application/Concurrency.test.php",
+        "tests/Application/DatabaseIsolation.test.php",
+        "tests/Application/Env.test.php",
+        "tests/Application/Schema.test.php",
+        "tests/Application/TableCompilation.test.php",
+        "tests/Docs/Contact.test.php",
+        "tests/Docs/ContactForm.test.php",
+        "tests/Docs/Routing.test.php",
+        "tests/Notifications/Channels.test.php",
+        "tests/Pages/Routing.test.php"
+      ],
+      "executionExitCode": 0,
+      "executionComplete": true,
+      "validationSucceeded": true,
+      "timings": {
+        "snapshotMs": 24.216139,
+        "diffMs": 0.192178,
+        "selectionMs": 0.001628,
+        "evidenceVerificationMs": 24.409944999999997,
+        "executionMs": 2475.669401,
+        "runnerTestMs": 2309.025968,
+        "acquisitionMs": 808.5756749999999,
+        "testMs": 1362.841426,
+        "cleanupMs": 0.7631260000000003
+      },
+      "runnerTotals": {
+        "passed": 74,
+        "failed": 0,
+        "error": 0,
+        "skipped": 0,
+        "risky": 0,
+        "assertions": 341,
+        "timeMs": 2309.025968,
+        "expected": 74,
+        "missing": 0
+      },
+      "records": 13,
+      "wallMs": 2684.046763999504,
+      "invocationExitCode": 0,
+      "stderr": ""
+    },
+    "no-change-reuse": {
+      "project": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app",
+      "store": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app/.kaly-tests/development-evidence.json",
+      "policy": {
+        "php": "8.4",
+        "serviceContracts": {
+          "postgresql": "18"
+        },
+        "epoch": "development-epoch-1",
+        "policyVersion": 1
+      },
+      "environment": {
+        "platform": "Linux",
+        "php": "8.4",
+        "phpVersion": "8.4.15",
+        "serviceContracts": {
+          "postgresql": "18"
+        }
+      },
+      "force": false,
+      "storeCompatible": true,
+      "changedFiles": [],
+      "fullRunRequired": false,
+      "inventoryFiles": 13,
+      "affectedFiles": [],
+      "reusedFiles": [
+        "tests/Api/Contact.test.php",
+        "tests/Api/Contract.test.php",
+        "tests/Api/Pages.test.php",
+        "tests/Application/Concurrency.test.php",
+        "tests/Application/DatabaseIsolation.test.php",
+        "tests/Application/Env.test.php",
+        "tests/Application/Schema.test.php",
+        "tests/Application/TableCompilation.test.php",
+        "tests/Docs/Contact.test.php",
+        "tests/Docs/ContactForm.test.php",
+        "tests/Docs/Routing.test.php",
+        "tests/Notifications/Channels.test.php",
+        "tests/Pages/Routing.test.php"
+      ],
+      "executedFiles": [],
+      "executionExitCode": 0,
+      "executionComplete": true,
+      "validationSucceeded": true,
+      "timings": {
+        "snapshotMs": 23.331476,
+        "diffMs": 0.024756,
+        "selectionMs": 0.000839,
+        "evidenceVerificationMs": 23.357070999999998,
+        "executionMs": 0.000992,
+        "runnerTestMs": 0,
+        "acquisitionMs": 0,
+        "testMs": 0,
+        "cleanupMs": 0
+      },
+      "runnerTotals": null,
+      "records": 13,
+      "wallMs": 199.46597699890845,
+      "invocationExitCode": 0,
+      "stderr": ""
+    },
+    "unrelated-change-reuse": {
+      "project": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app",
+      "store": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app/.kaly-tests/development-evidence.json",
+      "policy": {
+        "php": "8.4",
+        "serviceContracts": {
+          "postgresql": "18"
+        },
+        "epoch": "development-epoch-1",
+        "policyVersion": 1
+      },
+      "environment": {
+        "platform": "Linux",
+        "php": "8.4",
+        "phpVersion": "8.4.15",
+        "serviceContracts": {
+          "postgresql": "18"
+        }
+      },
+      "force": false,
+      "storeCompatible": true,
+      "changedFiles": [
+        "M README.md"
+      ],
+      "fullRunRequired": false,
+      "inventoryFiles": 13,
+      "affectedFiles": [],
+      "reusedFiles": [
+        "tests/Api/Contact.test.php",
+        "tests/Api/Contract.test.php",
+        "tests/Api/Pages.test.php",
+        "tests/Application/Concurrency.test.php",
+        "tests/Application/DatabaseIsolation.test.php",
+        "tests/Application/Env.test.php",
+        "tests/Application/Schema.test.php",
+        "tests/Application/TableCompilation.test.php",
+        "tests/Docs/Contact.test.php",
+        "tests/Docs/ContactForm.test.php",
+        "tests/Docs/Routing.test.php",
+        "tests/Notifications/Channels.test.php",
+        "tests/Pages/Routing.test.php"
+      ],
+      "executedFiles": [],
+      "executionExitCode": 0,
+      "executionComplete": true,
+      "validationSucceeded": true,
+      "timings": {
+        "snapshotMs": 53.636675,
+        "diffMs": 0.178917,
+        "selectionMs": 1.264051,
+        "evidenceVerificationMs": 55.079643,
+        "executionMs": 0.001767,
+        "runnerTestMs": 0,
+        "acquisitionMs": 0,
+        "testMs": 0,
+        "cleanupMs": 0
+      },
+      "runnerTotals": null,
+      "records": 13,
+      "wallMs": 248.2745689994772,
+      "invocationExitCode": 0,
+      "stderr": ""
+    },
+    "relevant-change-partial": {
+      "project": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app",
+      "store": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app/.kaly-tests/development-evidence.json",
+      "policy": {
+        "php": "8.4",
+        "serviceContracts": {
+          "postgresql": "18"
+        },
+        "epoch": "development-epoch-1",
+        "policyVersion": 1
+      },
+      "environment": {
+        "platform": "Linux",
+        "php": "8.4",
+        "phpVersion": "8.4.15",
+        "serviceContracts": {
+          "postgresql": "18"
+        }
+      },
+      "force": false,
+      "storeCompatible": true,
+      "changedFiles": [
+        "M modules/Pages/src/PageResolver.php"
+      ],
+      "fullRunRequired": false,
+      "inventoryFiles": 13,
+      "affectedFiles": [
+        "tests/Api/Contact.test.php",
+        "tests/Api/Contract.test.php",
+        "tests/Api/Pages.test.php",
+        "tests/Docs/Contact.test.php",
+        "tests/Docs/ContactForm.test.php",
+        "tests/Docs/Routing.test.php",
+        "tests/Pages/Routing.test.php"
+      ],
+      "reusedFiles": [
+        "tests/Application/Concurrency.test.php",
+        "tests/Application/DatabaseIsolation.test.php",
+        "tests/Application/Env.test.php",
+        "tests/Application/Schema.test.php",
+        "tests/Application/TableCompilation.test.php",
+        "tests/Notifications/Channels.test.php"
+      ],
+      "executedFiles": [
+        "tests/Api/Contact.test.php",
+        "tests/Api/Contract.test.php",
+        "tests/Api/Pages.test.php",
+        "tests/Docs/Contact.test.php",
+        "tests/Docs/ContactForm.test.php",
+        "tests/Docs/Routing.test.php",
+        "tests/Pages/Routing.test.php"
+      ],
+      "executionExitCode": 0,
+      "executionComplete": true,
+      "validationSucceeded": true,
+      "timings": {
+        "snapshotMs": 22.75082,
+        "diffMs": 0.194352,
+        "selectionMs": 1.29803,
+        "evidenceVerificationMs": 24.243202,
+        "executionMs": 1909.621137,
+        "runnerTestMs": 1731.632601,
+        "acquisitionMs": 830.6281980000001,
+        "testMs": 762.2436419999999,
+        "cleanupMs": 0.720015
+      },
+      "runnerTotals": {
+        "passed": 56,
+        "failed": 0,
+        "error": 0,
+        "skipped": 0,
+        "risky": 0,
+        "assertions": 270,
+        "timeMs": 1731.632601,
+        "expected": 56,
+        "missing": 0
+      },
+      "records": 13,
+      "wallMs": 2123.892933999741,
+      "invocationExitCode": 0,
+      "stderr": ""
+    },
+    "forced-fresh": {
+      "project": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app",
+      "store": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app/.kaly-tests/development-evidence.json",
+      "policy": {
+        "php": "8.4",
+        "serviceContracts": {
+          "postgresql": "18"
+        },
+        "epoch": "development-epoch-1",
+        "policyVersion": 1
+      },
+      "environment": {
+        "platform": "Linux",
+        "php": "8.4",
+        "phpVersion": "8.4.15",
+        "serviceContracts": {
+          "postgresql": "18"
+        }
+      },
+      "force": true,
+      "storeCompatible": true,
+      "changedFiles": [],
+      "fullRunRequired": true,
+      "inventoryFiles": 13,
+      "affectedFiles": [
+        "tests/Api/Contact.test.php",
+        "tests/Api/Contract.test.php",
+        "tests/Api/Pages.test.php",
+        "tests/Application/Concurrency.test.php",
+        "tests/Application/DatabaseIsolation.test.php",
+        "tests/Application/Env.test.php",
+        "tests/Application/Schema.test.php",
+        "tests/Application/TableCompilation.test.php",
+        "tests/Docs/Contact.test.php",
+        "tests/Docs/ContactForm.test.php",
+        "tests/Docs/Routing.test.php",
+        "tests/Notifications/Channels.test.php",
+        "tests/Pages/Routing.test.php"
+      ],
+      "reusedFiles": [],
+      "executedFiles": [
+        "tests/Api/Contact.test.php",
+        "tests/Api/Contract.test.php",
+        "tests/Api/Pages.test.php",
+        "tests/Application/Concurrency.test.php",
+        "tests/Application/DatabaseIsolation.test.php",
+        "tests/Application/Env.test.php",
+        "tests/Application/Schema.test.php",
+        "tests/Application/TableCompilation.test.php",
+        "tests/Docs/Contact.test.php",
+        "tests/Docs/ContactForm.test.php",
+        "tests/Docs/Routing.test.php",
+        "tests/Notifications/Channels.test.php",
+        "tests/Pages/Routing.test.php"
+      ],
+      "executionExitCode": 0,
+      "executionComplete": true,
+      "validationSucceeded": true,
+      "timings": {
+        "snapshotMs": 60.201439,
+        "diffMs": 0.025808,
+        "selectionMs": 0.001706,
+        "evidenceVerificationMs": 60.228953,
+        "executionMs": 4840.021645,
+        "runnerTestMs": 4541.495115,
+        "acquisitionMs": 1413.3518130000002,
+        "testMs": 2945.907935,
+        "cleanupMs": 0.9616059999999997
+      },
+      "runnerTotals": {
+        "passed": 74,
+        "failed": 0,
+        "error": 0,
+        "skipped": 0,
+        "risky": 0,
+        "assertions": 341,
+        "timeMs": 4541.495115,
+        "expected": 74,
+        "missing": 0
+      },
+      "records": 13,
+      "wallMs": 5189.550279999821,
+      "invocationExitCode": 0,
+      "stderr": ""
+    },
+    "epoch-invalidation": {
+      "project": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app",
+      "store": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app/.kaly-tests/development-evidence.json",
+      "policy": {
+        "php": "8.4",
+        "serviceContracts": {
+          "postgresql": "18"
+        },
+        "epoch": "development-epoch-2",
+        "policyVersion": 1
+      },
+      "environment": {
+        "platform": "Linux",
+        "php": "8.4",
+        "phpVersion": "8.4.15",
+        "serviceContracts": {
+          "postgresql": "18"
+        }
+      },
+      "force": false,
+      "storeCompatible": false,
+      "changedFiles": [],
+      "fullRunRequired": true,
+      "inventoryFiles": 13,
+      "affectedFiles": [
+        "tests/Api/Contact.test.php",
+        "tests/Api/Contract.test.php",
+        "tests/Api/Pages.test.php",
+        "tests/Application/Concurrency.test.php",
+        "tests/Application/DatabaseIsolation.test.php",
+        "tests/Application/Env.test.php",
+        "tests/Application/Schema.test.php",
+        "tests/Application/TableCompilation.test.php",
+        "tests/Docs/Contact.test.php",
+        "tests/Docs/ContactForm.test.php",
+        "tests/Docs/Routing.test.php",
+        "tests/Notifications/Channels.test.php",
+        "tests/Pages/Routing.test.php"
+      ],
+      "reusedFiles": [],
+      "executedFiles": [
+        "tests/Api/Contact.test.php",
+        "tests/Api/Contract.test.php",
+        "tests/Api/Pages.test.php",
+        "tests/Application/Concurrency.test.php",
+        "tests/Application/DatabaseIsolation.test.php",
+        "tests/Application/Env.test.php",
+        "tests/Application/Schema.test.php",
+        "tests/Application/TableCompilation.test.php",
+        "tests/Docs/Contact.test.php",
+        "tests/Docs/ContactForm.test.php",
+        "tests/Docs/Routing.test.php",
+        "tests/Notifications/Channels.test.php",
+        "tests/Pages/Routing.test.php"
+      ],
+      "executionExitCode": 0,
+      "executionComplete": true,
+      "validationSucceeded": true,
+      "timings": {
+        "snapshotMs": 28.168511,
+        "diffMs": 0.027036,
+        "selectionMs": 0.001996,
+        "evidenceVerificationMs": 28.197542999999996,
+        "executionMs": 5741.573353,
+        "runnerTestMs": 5514.242017,
+        "acquisitionMs": 1730.5563419999996,
+        "testMs": 3635.1138390000006,
+        "cleanupMs": 1.266183
+      },
+      "runnerTotals": {
+        "passed": 74,
+        "failed": 0,
+        "error": 0,
+        "skipped": 0,
+        "risky": 0,
+        "assertions": 341,
+        "timeMs": 5514.242017,
+        "expected": 74,
+        "missing": 0
+      },
+      "records": 13,
+      "wallMs": 6016.034992000641,
+      "invocationExitCode": 0,
+      "stderr": ""
+    },
+    "subsequent-failure": {
+      "project": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app",
+      "store": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app/.kaly-tests/development-evidence.json",
+      "policy": {
+        "php": "8.4",
+        "serviceContracts": {
+          "postgresql": "18"
+        },
+        "epoch": "development-epoch-2",
+        "policyVersion": 1
+      },
+      "environment": {
+        "platform": "Linux",
+        "php": "8.4",
+        "phpVersion": "8.4.15",
+        "serviceContracts": {
+          "postgresql": "18"
+        }
+      },
+      "force": false,
+      "storeCompatible": true,
+      "changedFiles": [
+        "M modules/Pages/src/PageResolver.php"
+      ],
+      "fullRunRequired": false,
+      "inventoryFiles": 13,
+      "affectedFiles": [
+        "tests/Api/Contact.test.php",
+        "tests/Api/Contract.test.php",
+        "tests/Api/Pages.test.php",
+        "tests/Docs/Contact.test.php",
+        "tests/Docs/ContactForm.test.php",
+        "tests/Docs/Routing.test.php",
+        "tests/Pages/Routing.test.php"
+      ],
+      "reusedFiles": [
+        "tests/Application/Concurrency.test.php",
+        "tests/Application/DatabaseIsolation.test.php",
+        "tests/Application/Env.test.php",
+        "tests/Application/Schema.test.php",
+        "tests/Application/TableCompilation.test.php",
+        "tests/Notifications/Channels.test.php"
+      ],
+      "executedFiles": [
+        "tests/Api/Contact.test.php",
+        "tests/Api/Contract.test.php",
+        "tests/Api/Pages.test.php",
+        "tests/Docs/Contact.test.php",
+        "tests/Docs/ContactForm.test.php",
+        "tests/Docs/Routing.test.php",
+        "tests/Pages/Routing.test.php"
+      ],
+      "executionExitCode": 1,
+      "executionComplete": true,
+      "validationSucceeded": false,
+      "timings": {
+        "snapshotMs": 23.355479,
+        "diffMs": 0.216222,
+        "selectionMs": 1.453967,
+        "evidenceVerificationMs": 25.025667999999996,
+        "executionMs": 1994.804814,
+        "runnerTestMs": 1781.222443,
+        "acquisitionMs": 852.7671870000001,
+        "testMs": 787.7496729999999,
+        "cleanupMs": 0.8633870000000002
+      },
+      "runnerTotals": {
+        "passed": 52,
+        "failed": 4,
+        "error": 0,
+        "skipped": 0,
+        "risky": 0,
+        "assertions": 238,
+        "timeMs": 1781.222443,
+        "expected": 56,
+        "missing": 0
+      },
+      "records": 0,
+      "wallMs": 2207.007431999955,
+      "invocationExitCode": 1,
+      "stderr": ""
+    },
+    "failure-requires-fresh": {
+      "project": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app",
+      "store": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app/.kaly-tests/development-evidence.json",
+      "policy": {
+        "php": "8.4",
+        "serviceContracts": {
+          "postgresql": "18"
+        },
+        "epoch": "development-epoch-2",
+        "policyVersion": 1
+      },
+      "environment": {
+        "platform": "Linux",
+        "php": "8.4",
+        "phpVersion": "8.4.15",
+        "serviceContracts": {
+          "postgresql": "18"
+        }
+      },
+      "force": false,
+      "storeCompatible": true,
+      "changedFiles": [],
+      "fullRunRequired": false,
+      "inventoryFiles": 13,
+      "affectedFiles": [
+        "tests/Api/Contact.test.php",
+        "tests/Api/Contract.test.php",
+        "tests/Api/Pages.test.php",
+        "tests/Docs/Contact.test.php",
+        "tests/Docs/ContactForm.test.php",
+        "tests/Docs/Routing.test.php",
+        "tests/Pages/Routing.test.php"
+      ],
+      "reusedFiles": [
+        "tests/Application/Concurrency.test.php",
+        "tests/Application/DatabaseIsolation.test.php",
+        "tests/Application/Env.test.php",
+        "tests/Application/Schema.test.php",
+        "tests/Application/TableCompilation.test.php",
+        "tests/Notifications/Channels.test.php"
+      ],
+      "executedFiles": [
+        "tests/Api/Contact.test.php",
+        "tests/Api/Contract.test.php",
+        "tests/Api/Pages.test.php",
+        "tests/Docs/Contact.test.php",
+        "tests/Docs/ContactForm.test.php",
+        "tests/Docs/Routing.test.php",
+        "tests/Pages/Routing.test.php"
+      ],
+      "executionExitCode": 0,
+      "executionComplete": true,
+      "validationSucceeded": true,
+      "timings": {
+        "snapshotMs": 22.804624,
+        "diffMs": 0.02606,
+        "selectionMs": 0.001077,
+        "evidenceVerificationMs": 22.831761,
+        "executionMs": 1998.326552,
+        "runnerTestMs": 1817.933486,
+        "acquisitionMs": 885.442378,
+        "testMs": 773.9482469999998,
+        "cleanupMs": 0.746992
+      },
+      "runnerTotals": {
+        "passed": 56,
+        "failed": 0,
+        "error": 0,
+        "skipped": 0,
+        "risky": 0,
+        "assertions": 270,
+        "timeMs": 1817.933486,
+        "expected": 56,
+        "missing": 0
+      },
+      "records": 13,
+      "wallMs": 2190.218816002016,
+      "invocationExitCode": 0,
+      "stderr": ""
+    },
+    "interrupted-execution": {
+      "project": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app",
+      "store": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app/.kaly-tests/development-evidence.json",
+      "policy": {
+        "php": "8.4",
+        "serviceContracts": {
+          "postgresql": "18"
+        },
+        "epoch": "development-epoch-2",
+        "policyVersion": 1
+      },
+      "environment": {
+        "platform": "Linux",
+        "php": "8.4",
+        "phpVersion": "8.4.15",
+        "serviceContracts": {
+          "postgresql": "18"
+        }
+      },
+      "force": true,
+      "storeCompatible": true,
+      "changedFiles": [],
+      "fullRunRequired": true,
+      "inventoryFiles": 13,
+      "affectedFiles": [
+        "tests/Api/Contact.test.php",
+        "tests/Api/Contract.test.php",
+        "tests/Api/Pages.test.php",
+        "tests/Application/Concurrency.test.php",
+        "tests/Application/DatabaseIsolation.test.php",
+        "tests/Application/Env.test.php",
+        "tests/Application/Schema.test.php",
+        "tests/Application/TableCompilation.test.php",
+        "tests/Docs/Contact.test.php",
+        "tests/Docs/ContactForm.test.php",
+        "tests/Docs/Routing.test.php",
+        "tests/Notifications/Channels.test.php",
+        "tests/Pages/Routing.test.php"
+      ],
+      "reusedFiles": [],
+      "executedFiles": [],
+      "executionExitCode": 124,
+      "executionComplete": false,
+      "validationSucceeded": false,
+      "timings": {
+        "snapshotMs": 45.327131,
+        "diffMs": 0.026563,
+        "selectionMs": 0.002461,
+        "evidenceVerificationMs": 45.356155,
+        "executionMs": 1011.168344,
+        "runnerTestMs": 0,
+        "acquisitionMs": 0,
+        "testMs": 0,
+        "cleanupMs": 0
+      },
+      "runnerTotals": null,
+      "records": 0,
+      "wallMs": 1333.5124359982728,
+      "invocationExitCode": 1,
+      "stderr": ""
+    },
+    "final-recovery-fresh": {
+      "project": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app",
+      "store": "/home/ubuntu/repos/kaly-tests/.temp/development-evidence-replay/app/.kaly-tests/development-evidence.json",
+      "policy": {
+        "php": "8.4",
+        "serviceContracts": {
+          "postgresql": "18"
+        },
+        "epoch": "development-epoch-2",
+        "policyVersion": 1
+      },
+      "environment": {
+        "platform": "Linux",
+        "php": "8.4",
+        "phpVersion": "8.4.15",
+        "serviceContracts": {
+          "postgresql": "18"
+        }
+      },
+      "force": false,
+      "storeCompatible": true,
+      "changedFiles": [],
+      "fullRunRequired": false,
+      "inventoryFiles": 13,
+      "affectedFiles": [
+        "tests/Api/Contact.test.php",
+        "tests/Api/Contract.test.php",
+        "tests/Api/Pages.test.php",
+        "tests/Application/Concurrency.test.php",
+        "tests/Application/DatabaseIsolation.test.php",
+        "tests/Application/Env.test.php",
+        "tests/Application/Schema.test.php",
+        "tests/Application/TableCompilation.test.php",
+        "tests/Docs/Contact.test.php",
+        "tests/Docs/ContactForm.test.php",
+        "tests/Docs/Routing.test.php",
+        "tests/Notifications/Channels.test.php",
+        "tests/Pages/Routing.test.php"
+      ],
+      "reusedFiles": [],
+      "executedFiles": [
+        "tests/Api/Contact.test.php",
+        "tests/Api/Contract.test.php",
+        "tests/Api/Pages.test.php",
+        "tests/Application/Concurrency.test.php",
+        "tests/Application/DatabaseIsolation.test.php",
+        "tests/Application/Env.test.php",
+        "tests/Application/Schema.test.php",
+        "tests/Application/TableCompilation.test.php",
+        "tests/Docs/Contact.test.php",
+        "tests/Docs/ContactForm.test.php",
+        "tests/Docs/Routing.test.php",
+        "tests/Notifications/Channels.test.php",
+        "tests/Pages/Routing.test.php"
+      ],
+      "executionExitCode": 0,
+      "executionComplete": true,
+      "validationSucceeded": true,
+      "timings": {
+        "snapshotMs": 25.373704,
+        "diffMs": 0.026692,
+        "selectionMs": 0.00106,
+        "evidenceVerificationMs": 25.401456,
+        "executionMs": 4175.42988,
+        "runnerTestMs": 3981.144766,
+        "acquisitionMs": 1334.0216250000003,
+        "testMs": 2475.1922219999997,
+        "cleanupMs": 1.0205520000000003
+      },
+      "runnerTotals": {
+        "passed": 74,
+        "failed": 0,
+        "error": 0,
+        "skipped": 0,
+        "risky": 0,
+        "assertions": 341,
+        "timeMs": 3981.144766,
+        "expected": 74,
+        "missing": 0
+      },
+      "records": 13,
+      "wallMs": 4389.41019000049,
+      "invocationExitCode": 0,
+      "stderr": ""
+    }
+  },
+  "nativeSelectionComparison": {
+    "noWorkspaceChanges": {
+      "wallSeconds": 0.26,
+      "selectedFiles": 0,
+      "executedCases": 0
+    },
+    "relevantPagesModuleChange": {
+      "wallSeconds": 2.42,
+      "selectedFiles": 7,
+      "executedCases": 56,
+      "runnerTimeMs": 2247.5,
+      "acquisitionMs": 1095.4,
+      "testMs": 996.4
+    },
+    "note": "Measured once in the original kaly-demo-app checkout with vendor/bin/kaly-tests --changed; included for workflow comparison, not as a statistically robust benchmark."
+  }
+}
