@@ -282,9 +282,8 @@ checkSame(2, $result['exit'], 'Strict completeness requires catalog inspection.'
 foreach ([
     '--allow-risky',
     '--failed-history=history.json',
-    '--evidence-producer=local',
-    '--trust-producer=ci',
-    '--environment-fingerprint=contract',
+    '--incremental',
+    '--progress',
     '--worker-timeout=600',
 ] as $incompatibleOption) {
     $result = runCatalogCli($root, ['--catalog-check', $incompatibleOption]);

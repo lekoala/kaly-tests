@@ -32,12 +32,6 @@ final class TestDefinition
 
     private ?string $skipReason = null;
 
-    /** @var list<string>|null */
-    private ?array $reusableClasses = null;
-
-    /** @var list<string> */
-    private array $dependencyFiles = [];
-
     private readonly ?string $declarationFile;
 
     private readonly ?int $declarationLine;
@@ -121,60 +115,6 @@ final class TestDefinition
         return $this;
     }
 
-    /**
-     * Permit reuse of a successful validation when its relevant inputs and
-     * execution conditions remain equivalent.
-     *
-     * This is an explicit author contract: the engine does not prove purity
-     * and does not discover transitive dependencies. The class list is the
-     * current experimental validation boundary, not a promise that this will
-     * always be the only way to declare application dependencies.
-     */
-    public function reusable(string ...$classes): self
-    {
-        $declared = [];
-
-        foreach ($this->reusableClasses ?? [] as $class) {
-            $declared[$class] = true;
-        }
-
-        foreach ($classes as $class) {
-            $class = trim($class);
-
-            if ($class === '') {
-                throw new InvalidArgumentException('A reusable dependency requires a non-empty class name.');
-            }
-
-            $declared[$class] = true;
-        }
-
-        $this->reusableClasses = array_keys($declared);
-
-        return $this;
-    }
-
-    /**
-     * Declare exact project-relative file inputs for validation evidence.
-     *
-     * File dependencies do not imply reuse eligibility by themselves: reusable()
-     * remains the explicit opt-in. Paths are resolved and validated by the
-     * evidence fingerprinter so definitions stay independent of the checkout.
-     */
-    public function dependsOnFiles(string ...$files): self
-    {
-        foreach ($files as $file) {
-            if (trim($file) === '') {
-                throw new InvalidArgumentException('A file dependency requires a non-empty path.');
-            }
-
-            if (!in_array($file, $this->dependencyFiles, true)) {
-                $this->dependencyFiles[] = $file;
-            }
-        }
-
-        return $this;
-    }
-
     /** @internal */
     public function name(): string
     {
@@ -220,21 +160,4 @@ final class TestDefinition
         return $this->skipReason;
     }
 
-    /**
-     * @internal
-     * @return list<string>|null
-     */
-    public function reusableClasses(): ?array
-    {
-        return $this->reusableClasses;
-    }
-
-    /**
-     * @internal
-     * @return list<string>
-     */
-    public function dependencyFiles(): array
-    {
-        return $this->dependencyFiles;
-    }
 }

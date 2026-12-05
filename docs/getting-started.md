@@ -119,7 +119,7 @@ vendor/bin/kaly-tests                  # full suite
 vendor/bin/kaly-tests --plan           # plan without executing
 vendor/bin/kaly-tests --changed        # working-tree selection
 vendor/bin/kaly-tests --changed=main   # also include committed branch changes
-vendor/bin/kaly-tests --reuse-from=main   # verify portable validation evidence
+vendor/bin/kaly-tests --incremental      # experimentally reuse local file-level validation
 vendor/bin/kaly-tests --catalog-check     # inspect lightweight specification implementations
 vendor/bin/kaly-tests --help
 ```
@@ -175,8 +175,9 @@ recipes in the application, for example:
 Static analysis retains its normal full project scope. `verify` is a local
 feedback loop; the full fresh validation recipe remains the integration and
 release safety net. It must cover every required composition, not merely one
-default invocation. Evidence reuse policies belong in explicit project recipes.
-See [Using Kaly Tests as a coding agent](agent-guide.md).
+default invocation. Incremental validation, when desired, is an explicit opt-in
+development recipe rather than an implicit default. See
+[Using Kaly Tests as a coding agent](agent-guide.md).
 
 The complete option and report reference is in
 [Public API and compatibility](public-api.md).

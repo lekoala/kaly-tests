@@ -19,7 +19,6 @@ use Kaly\Tests\Execution\Parallel\WorkerRunner;
 use Kaly\Tests\Execution\RunResult;
 use Kaly\Tests\Execution\Runner;
 use Kaly\Tests\Execution\TestResult;
-use Kaly\Tests\Validation\EnvironmentFingerprint;
 use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Planning\PlanningResult;
 use Kaly\Tests\Planning\TestPlan;
@@ -41,12 +40,6 @@ use Kaly\Tests\Selection\RunOutcome;
 use Kaly\Tests\Selection\Selection;
 use Kaly\Tests\Selection\SelectionConfig;
 use Kaly\Tests\Selection\SelectionReporter;
-use Kaly\Tests\Validation\EvidenceManifestBuilder;
-use Kaly\Tests\Validation\GitEvidenceNotes;
-use Kaly\Tests\Validation\ValidationFingerprinter;
-use Kaly\Tests\Validation\Verification;
-use Kaly\Tests\Validation\VerificationApplication;
-use Kaly\Tests\Validation\VerificationStats;
 use Throwable;
 
 use function array_diff;
@@ -89,6 +82,7 @@ use function strlen;
 use function strtolower;
 use function substr;
 use function trim;
+use function usort;
 
 use const JSON_PRETTY_PRINT;
 use const JSON_THROW_ON_ERROR;
@@ -119,12 +113,7 @@ use const STDOUT;
  *   workerTimeout: int,
  *   workerDir: ?string,
  *   allowRisky: bool,
- *   reuseFrom: ?string,
- *   writeEvidence: ?string,
- *   evidenceProducer: string,
- *   evidenceProducerExplicit: bool,
- *   trustProducer: ?string,
- *   environmentFingerprint: ?string,
+ *   incremental: bool,
  *   events: ?string,
  *   progress: bool,
  *   target: ?string,
@@ -212,7 +201,6 @@ final class Application
                 foreach ([
                     '--json' => $options['json'],
                     '--junit' => $options['junit'],
-                    '--write-evidence' => $options['writeEvidence'],
                     '--events' => $options['events'],
                 ] as $option => $outputPath) {
                     if ($outputPath !== null && $this->samePath($this->absolute($outputPath), $catalogAbsolutePath)) {
@@ -308,7 +296,6 @@ final class Application
         $this->assertOutputsDoNotOverwriteHistory(
             $options['json'],
             $options['plan'] ? null : $options['junit'],
-            $options['writeEvidence'],
             $options['events'],
             $historyPath,
         );
@@ -398,7 +385,6 @@ final class Application
                     'planningErrors' => 0,
                     'workers' => $options['workers'],
                 ]);
-                $this->writeEmptyEvidence($options['writeEvidence'], $options['evidenceProducer']);
                 $this->reportEmpty(
                     $emptyReason,
                     $options['json'],
@@ -635,9 +621,6 @@ final class Application
         if ($plans === [] && $effectiveErrors === []) {
             $emptyReason = $planning->plans === [] ? 'no_tests_found' : 'excluded_by_filters';
 
-            if ($emptyReason !== 'no_tests_found') {
-                $this->writeEmptyEvidence($options['writeEvidence'], $options['evidenceProducer']);
-            }
 
             $this->reportEmpty(
                 $emptyReason,
@@ -705,88 +688,81 @@ final class Application
             return $this->exitWithEventReportingStatus($planExitCode, $eventStream);
         }
 
-        $expectedIds = [];
-
-        foreach ($plans as $plan) {
-            foreach ($plan->cases as $case) {
-                $expectedIds[] = $case->id;
-            }
-        }
-
         $executionPlans = $plans;
-        $verificationStats = null;
-        $verification = null;
-        $verificationApplication = null;
-        $evidenceBuilder = null;
-        $evidenceCommit = null;
-        /** @var array<string, array<string, array{assertions: int, provenance: array{commit: string, producer: string}}>> $evidenceCases */
-        $evidenceCases = [];
+        $expectedIds = [];
+        $incremental = null;
+        $incrementalState = null;
+        $incrementalDecision = null;
+        $incrementalReusedResults = [];
 
-        if ($options['reuseFrom'] !== null || $options['writeEvidence'] !== null) {
-            $notes = new GitEvidenceNotes();
-
-            if ($options['writeEvidence'] !== null) {
-                $evidenceCommit = $notes->resolveCommit($this->root, 'HEAD');
-                $evidenceBuilder = new EvidenceManifestBuilder();
+        if ($options['incremental']) {
+            if ($options['changed'] || $options['plan'] || $options['filter'] !== null || $targeted) {
+                throw new InvalidArgumentException('--incremental cannot be combined with --changed, --plan, --filter or targeted execution.');
             }
 
-            if ($options['reuseFrom'] !== null) {
-                $evidence = $notes->load($this->root, $options['reuseFrom']);
-
-                if ($evidence->warning !== null) {
-                    fwrite(STDERR, 'kaly-tests: ' . $evidence->warning . ".
-");
-                }
-
-                if ($options['trustProducer'] === null) {
-                    $evidenceCases = $evidence->cases;
-                } else {
-                    $totalRecords = 0;
-                    $trustedRecords = 0;
-
-                    foreach ($evidence->cases as $caseId => $records) {
-                        foreach ($records as $key => $record) {
-                            $totalRecords++;
-
-                            if ($record['provenance']['producer'] !== $options['trustProducer']) {
-                                continue;
-                            }
-
-                            $evidenceCases[$caseId][$key] = $record;
-                            $trustedRecords++;
-                        }
-                    }
-
-                    if ($trustedRecords < $totalRecords) {
-                        fwrite(STDERR, sprintf(
-                            "kaly-tests: %d validation evidence record(s) from untrusted original producers are not trusted; executing those cases.
-",
-                            $totalRecords - $trustedRecords,
-                        ));
-                    }
+            foreach ($plans as $plan) {
+                foreach ($plan->cases as $case) {
+                    $expectedIds[] = $case->id;
                 }
             }
 
-            $verificationStats = new VerificationStats($history?->marker() !== null);
-            $fingerprinter = new ValidationFingerprinter(
-                $this->root,
-                $bootstrapPath,
-                $resourcesPath,
-                $options['workers'] > 1 ? 'parallel' : 'sequential',
-                $options['environmentFingerprint'],
-            );
-            $verification = new Verification(
-                $fingerprinter,
-                $verificationStats,
-                $evidenceCases,
-                $evidenceBuilder,
-            );
+            $compatibilityFile = $this->absolute('tests/incremental.php');
+            $compatibility = is_file($compatibilityFile) ? require $compatibilityFile : [];
+            if (!is_array($compatibility)) {
+                throw new InvalidArgumentException('tests/incremental.php must return an array compatibility contract.');
+            }
 
-            if ($options['workers'] === 1) {
-                $verificationApplication = $verification->apply($plans, $history?->testIds() ?? []);
-                $executionPlans = $verificationApplication->plans;
-            } else {
-                $verification = null;
+            $compositionWithout = $options['without'];
+            $compositionRequires = $options['requires'];
+            sort($compositionWithout);
+            sort($compositionRequires);
+            $compatibility['composition'] = hash('sha256', json_encode([
+                'resources' => $resourcesPath === null ? null : $this->relativeToRoot($resourcesPath),
+                'tests' => $inventoryDirectories,
+                'without' => $compositionWithout,
+                'requires' => $compositionRequires,
+            ], JSON_THROW_ON_ERROR));
+
+            $statePath = $this->absolute('.kaly-tests/incremental.json');
+            $snapshotExclusions = [];
+            foreach ([$statePath, $options['json'] === null ? null : $this->absolute($options['json']), $options['junit'] === null ? null : $this->absolute($options['junit']), $options['events'] === null ? null : $this->absolute($options['events'])] as $artifactPath) {
+                if (is_string($artifactPath)) {
+                    $normalizedArtifact = $this->normalizePath($artifactPath);
+                    $normalizedRoot = rtrim($this->normalizePath($this->root), '/');
+                    if (str_starts_with($normalizedArtifact, $normalizedRoot . '/')) {
+                        $snapshotExclusions[] = substr($normalizedArtifact, strlen($normalizedRoot) + 1);
+                    }
+                }
+            }
+            $incremental = new \Kaly\Tests\Incremental\IncrementalValidation($this->root, $statePath, $snapshotExclusions);
+            $incrementalState = $incremental->begin($compatibility);
+            $scopeFiles = array_values(array_unique(array_map(static fn (TestPlan $plan): string => $plan->file, $plans)));
+            $selector = new ChangedSelector($selectionConfig, $inventoryDirectories);
+            $incrementalDecision = $incremental->decide($incrementalState, $selector, $scopeFiles);
+            $affected = array_fill_keys($incrementalDecision['affected'], true);
+
+            if ($incrementalDecision['affected'] !== $scopeFiles) {
+                $executionPlans = array_values(array_filter(
+                    $plans,
+                    static fn (TestPlan $plan): bool => isset($affected[$plan->file]),
+                ));
+                $expectedIds = [];
+                foreach ($executionPlans as $plan) {
+                    foreach ($plan->cases as $case) {
+                        $expectedIds[] = $case->id;
+                    }
+                }
+            }
+
+            $incrementalReusedResults = $incremental->reusedResults(
+                $incrementalDecision['records'],
+                $incrementalDecision['reusable'],
+            );
+        } else {
+            foreach ($plans as $plan) {
+                foreach ($plan->cases as $case) {
+                    $expectedIds[] = $case->id;
+                }
             }
         }
 
@@ -822,152 +798,10 @@ final class Application
             ]);
         };
 
-        $parallelPlanPreparer = null;
-        $parallelEvidenceUnsafe = false;
-
-        if (($options['reuseFrom'] !== null || $options['writeEvidence'] !== null) && $options['workers'] > 1) {
-            $baselineFingerprinter = new ValidationFingerprinter(
-                $this->root,
-                $bootstrapPath,
-                $resourcesPath,
-                'parallel',
-                $options['environmentFingerprint'],
-            );
-            /** @var array<int, array{inputHash: string, fingerprint: \Kaly\Tests\Validation\DefinitionFingerprint}> $parallelInputBaseline */
-            $parallelInputBaseline = [];
-
-            foreach ($plans as $baselinePlan) {
-                if ($baselinePlan->skipReason !== null || $baselinePlan->definition->reusableClasses() === null) {
-                    continue;
-                }
-
-                $baselineDefinition = $baselineFingerprinter->forDefinition($baselinePlan);
-
-                if ($baselineDefinition['fingerprint'] !== null && $baselineDefinition['fingerprint']->validationInputHash !== null) {
-                    $parallelInputBaseline[spl_object_id($baselinePlan->definition)] = [
-                        'inputHash' => $baselineDefinition['fingerprint']->validationInputHash,
-                        'fingerprint' => $baselineDefinition['fingerprint'],
-                    ];
-                }
-            }
-
-            /** @param list<TestPlan> $parallelPlans
-             * @param array<int, string> $workerEnvironments
-             * @return list<TestPlan>
-             */
-            $parallelPlanPreparer = function (array $parallelPlans, array $workerEnvironments) use (
-                $options,
-                $bootstrapPath,
-                $resourcesPath,
-                $evidenceCases,
-                $evidenceBuilder,
-                $verificationStats,
-                $history,
-                $recordCaseResult,
-                $baselineFingerprinter,
-                $parallelInputBaseline,
-                &$verification,
-                &$verificationApplication,
-                &$parallelEvidenceUnsafe,
-            ): array {
-                if ($verificationStats === null) {
-                    return $parallelPlans;
-                }
-
-                $inputMutatedBeforeVerification = false;
-
-                foreach ($parallelPlans as $parallelPlan) {
-                    $baseline = $parallelInputBaseline[spl_object_id($parallelPlan->definition)] ?? null;
-
-                    if ($baseline === null) {
-                        continue;
-                    }
-
-                    $currentDefinition = $baselineFingerprinter->forDefinition($parallelPlan);
-                    $currentFingerprint = $currentDefinition['fingerprint'];
-
-                    if ($currentFingerprint === null
-                        || $currentFingerprint->validationInputHash !== $baseline['inputHash']
-                        || !$baselineFingerprinter->inputsUnchanged($baseline['fingerprint'])
-                    ) {
-                        $inputMutatedBeforeVerification = true;
-                        break;
-                    }
-                }
-
-                if ($inputMutatedBeforeVerification) {
-                    $parallelEvidenceUnsafe = true;
-                    $verificationStats->disabledReason = 'input-mutated-before-verification';
-                    fwrite(STDERR, "kaly-tests: validation evidence reuse and production are disabled because validation inputs changed during parallel worker startup.\n");
-                    $verification = new Verification(
-                        $baselineFingerprinter,
-                        $verificationStats,
-                        [],
-                        $evidenceBuilder,
-                    );
-                    $verificationApplication = new VerificationApplication($parallelPlans, [], []);
-
-                    return $parallelPlans;
-                }
-
-                $environmentValues = array_values($workerEnvironments);
-                $uniqueEnvironments = array_values(array_unique($environmentValues));
-                $workerEnvironmentHash = $uniqueEnvironments[0] ?? null;
-                $homogeneousEnvironment = count($uniqueEnvironments) === 1 && is_string($workerEnvironmentHash) && $workerEnvironmentHash !== '';
-
-                if (!$homogeneousEnvironment) {
-                    $parallelEvidenceUnsafe = true;
-                    $verificationStats->disabledReason = 'worker-environment-heterogeneous-or-unverifiable';
-                    fwrite(STDERR, "kaly-tests: validation evidence reuse and production are disabled because worker execution environments are not homogeneous or could not be verified.
-");
-                    $fingerprinter = new ValidationFingerprinter(
-                        $this->root,
-                        $bootstrapPath,
-                        $resourcesPath,
-                        'parallel',
-                        $options['environmentFingerprint'],
-                    );
-                    $verification = new Verification(
-                        $fingerprinter,
-                        $verificationStats,
-                        [],
-                        $evidenceBuilder,
-                    );
-                    $verificationApplication = new VerificationApplication($parallelPlans, [], []);
-
-                    return $parallelPlans;
-                }
-
-                $fingerprinter = new ValidationFingerprinter(
-                    $this->root,
-                    $bootstrapPath,
-                    $resourcesPath,
-                    'parallel',
-                    $options['environmentFingerprint'],
-                    $workerEnvironmentHash,
-                );
-                $verification = new Verification(
-                    $fingerprinter,
-                    $verificationStats,
-                    $evidenceCases,
-                    $evidenceBuilder,
-                );
-                $verificationApplication = $verification->apply($parallelPlans, $history?->testIds() ?? []);
-
-                if ($recordCaseResult !== null) {
-                    foreach ($verificationApplication->reusedResults as $reusedResult) {
-                        $recordCaseResult($reusedResult);
-                    }
-                }
-
-                return $verificationApplication->plans;
-            };
-        }
-
         $progress?->start();
 
-        if ($verificationApplication !== null && $recordCaseResult !== null) {
-            foreach ($verificationApplication->reusedResults as $reusedResult) {
+        if ($recordCaseResult !== null) {
+            foreach ($incrementalReusedResults as $reusedResult) {
                 $recordCaseResult($reusedResult);
             }
         }
@@ -986,8 +820,6 @@ final class Application
             });
         }
 
-        $sequentialRuntimeErrors = [];
-
         try {
             if ($options['workers'] > 1) {
                 $binaryPath = $this->resolveBinaryPath($argv[0] ?? null);
@@ -1002,41 +834,19 @@ final class Application
                     $recordCaseStart,
                     $recordCaseResult,
                     $recordWorkerError,
-                    $options['environmentFingerprint'],
-                    $parallelPlanPreparer,
-                    $options['reuseFrom'] !== null || $options['writeEvidence'] !== null,
                 );
                 $raw = $pool->run($executionPlans, $effectiveErrors);
             } else {
                 $pid = getmypid();
                 $workerContext = new WorkerContext($runContext, 1, $pid === false ? 0 : $pid);
-                $sequentialProbe = ($options['reuseFrom'] !== null || $options['writeEvidence'] !== null)
-                    ? new EnvironmentFingerprint($options['environmentFingerprint'])
-                    : null;
-                $sequentialMutableEnvironment = $sequentialProbe?->mutableValidationValue();
-                $raw = (new Runner($resources, $workerContext, $sequentialProbe))->run(
+                $raw = (new Runner($resources, $workerContext))->run(
                     $executionPlans,
                     $recordCaseResult,
                     $recordCaseStart === null ? null : static fn (string $id) => $recordCaseStart($id, 1),
                 );
 
-                if ($sequentialProbe !== null) {
-                    foreach ($raw->results as $sequentialResult) {
-                        if (!is_string($sequentialResult->validationEnvironmentBefore)
-                            || !is_string($sequentialResult->validationEnvironmentAfter)
-                            || $sequentialResult->validationEnvironmentBefore !== $sequentialResult->validationEnvironmentAfter
-                            || $sequentialResult->validationEnvironmentBefore !== $sequentialMutableEnvironment
-                        ) {
-                            $sequentialRuntimeErrors[] = [
-                                'id' => $sequentialResult->id,
-                                'message' => 'Mutable PHP environment drifted during sequential validation evidence execution.',
-                            ];
-                        }
-                    }
-                }
-
                 if ($recordWorkerError !== null) {
-                    foreach (array_merge($raw->runtimeErrors, $sequentialRuntimeErrors) as $runtimeError) {
+                    foreach ($raw->runtimeErrors as $runtimeError) {
                         $recordWorkerError($runtimeError['id'], $runtimeError['message'], 1);
                     }
                 }
@@ -1047,36 +857,19 @@ final class Application
 
         $executionMs = (hrtime(true) - $executionStartedAt) / 1_000_000;
         $executedResults = $raw->results;
-        $runtimeErrors = array_merge($raw->runtimeErrors, $sequentialRuntimeErrors);
+        $runtimeErrors = $raw->runtimeErrors;
 
-        if ($options['workers'] > 1 && $pool->environmentDrifted()) {
-            $parallelEvidenceUnsafe = true;
-
-            if ($verificationStats !== null && $verificationStats->disabledReason === null) {
-                $verificationStats->disabledReason = 'worker-environment-drift';
-            }
-        }
-
-        if ($verification !== null && $verificationApplication !== null) {
-            if ($evidenceBuilder !== null && $evidenceCommit !== null) {
-                foreach ($verification->collectExecutedEvidence(
-                    $executedResults,
-                    $verificationApplication->executedFingerprints,
-                    $evidenceCommit,
-                    $options['evidenceProducer'],
-                    $options['workers'] > 1,
-                ) as $attestationError) {
-                    $runtimeErrors[] = ['id' => '<validation>', 'message' => $attestationError];
-                    if ($recordWorkerError !== null) {
-                        $recordWorkerError('<validation>', $attestationError, null);
-                    }
+        if ($incrementalReusedResults !== []) {
+            $executedResults = array_merge($incrementalReusedResults, $executedResults);
+            $caseOrder = [];
+            foreach ($plans as $plan) {
+                foreach ($plan->cases as $case) {
+                    $caseOrder[$case->id] = count($caseOrder);
                 }
             }
-
-            $executedResults = $verification->mergeResults(
-                $verificationApplication->reusedResults,
+            usort(
                 $executedResults,
-                $expectedIds,
+                static fn (TestResult $left, TestResult $right): int => ($caseOrder[$left->id] ?? PHP_INT_MAX) <=> ($caseOrder[$right->id] ?? PHP_INT_MAX),
             );
         }
 
@@ -1094,39 +887,30 @@ final class Application
 
         $progress?->finish(count($result->missingIds()));
 
-        $evidencePath = $options['writeEvidence'];
-
-        if ($evidenceBuilder !== null && $evidenceCommit !== null && $evidencePath !== null) {
-            if ($verificationStats !== null) {
-                $verificationStats->manifestPublished = false;
+        if ($incremental !== null && $incrementalState !== null && $incrementalDecision !== null) {
+            $environment = $incrementalState['environment'];
+            $environment['runId'] = $this->runId;
+            $environmentSatisfied = $incrementalState['environmentSatisfied'];
+            $published = false;
+            if ($environmentSatisfied && $result->isSuccessful($options['allowRisky'])) {
+                $published = $incremental->publish($incrementalState, $incrementalDecision, $raw->results, $expectedIds, $environment);
             }
 
-            if ($parallelEvidenceUnsafe) {
-                $unsafeReason = $verificationStats?->disabledReason;
-                $unsafeExplanation = match ($unsafeReason) {
-                    'input-mutated-before-verification' => 'validation inputs changed during parallel worker startup',
-                    'worker-environment-drift' => 'mutable worker environment drift was detected',
-                    default => 'worker execution environments were not homogeneous or could not be verified',
-                };
-                fwrite(STDERR, 'kaly-tests: validation evidence was not written because ' . $unsafeExplanation . ".
-");
-            } elseif (!$result->isSuccessful($options['allowRisky'])) {
-                fwrite(STDERR, "kaly-tests: validation evidence was not written because the run was not successful.
-");
-            } elseif ((new GitEvidenceNotes())->resolveCommit($this->root, 'HEAD') !== $evidenceCommit) {
-                fwrite(STDERR, "kaly-tests: validation evidence was not written because HEAD changed during the run.
-");
-            } elseif (!$evidenceBuilder->writeTo(
-                $this->absolute($evidencePath),
-                $evidenceCommit,
-                $options['evidenceProducer'],
-            )) {
-                throw new InvalidArgumentException(
-                    'Cannot write validation evidence: ' . $this->absolute($evidencePath),
+            if (!$published && $environmentSatisfied && $result->isSuccessful($options['allowRisky'])) {
+                $runtimeErrors[] = ['id' => '<incremental>', 'message' => 'Incremental validation state was not updated because validation inputs changed during execution.'];
+                $result = new RunResult(
+                    $result->results,
+                    $result->planningErrors,
+                    $result->durationMs,
+                    $result->workerResources,
+                    $runtimeErrors,
+                    $result->expectedIds,
+                    $result->runContext,
+                    $result->workers,
+                    $result->resourceStats,
                 );
-            } elseif ($verificationStats !== null) {
-                $verificationStats->manifestPublished = true;
             }
+            $incremental->finish();
         }
 
         if ($history !== null) {
@@ -1195,14 +979,10 @@ final class Application
         fwrite(STDOUT, $reporter->report($result, $options['allowRisky'], $catalogCaseMetadata));
         fwrite(STDOUT, $reporter->phasesLine($phases) . "\n");
 
-        if ($verificationStats !== null) {
-            fwrite(STDOUT, $verificationStats->line() . "\n");
-        }
-
         if ($options['json'] !== null) {
             $this->writeJson(
                 $options['json'],
-                (new JsonReporter())->document($result, $phases, $selection, $scope, null, $verificationStats?->document(), $this->root, $catalogCaseMetadata),
+                (new JsonReporter())->document($result, $phases, $selection, $scope, null, $this->root, $catalogCaseMetadata),
             );
         }
 
@@ -1268,12 +1048,7 @@ final class Application
      *   workerTimeout: int,
      *   workerDir: ?string,
      *   allowRisky: bool,
-     *   reuseFrom: ?string,
-     *   writeEvidence: ?string,
-     *   evidenceProducer: string,
-     *   evidenceProducerExplicit: bool,
-     *   trustProducer: ?string,
-     *   environmentFingerprint: ?string,
+     *   incremental: bool,
      *   events: ?string,
      *   progress: bool,
      *   target: ?string,
@@ -1312,12 +1087,7 @@ final class Application
             'workerTimeout' => WorkerPool::DEFAULT_WORKER_TIMEOUT,
             'workerDir' => null,
             'allowRisky' => false,
-            'reuseFrom' => null,
-            'writeEvidence' => null,
-            'evidenceProducer' => 'local',
-            'evidenceProducerExplicit' => false,
-            'trustProducer' => null,
-            'environmentFingerprint' => null,
+            'incremental' => false,
             'events' => null,
             'progress' => false,
             'target' => null,
@@ -1360,46 +1130,11 @@ final class Application
                 continue;
             }
 
-            if (str_starts_with($argument, '--reuse-from=')) {
-                $options['reuseFrom'] = trim(substr($argument, 13));
+            if ($argument === '--incremental') {
+                $options['incremental'] = true;
                 continue;
             }
 
-            if (str_starts_with($argument, '--write-evidence=')) {
-                $options['writeEvidence'] = $this->pathValue($argument, 17, '--write-evidence');
-                continue;
-            }
-
-            if (str_starts_with($argument, '--evidence-producer=')) {
-                $options['evidenceProducer'] = trim(substr($argument, 20));
-                $options['evidenceProducerExplicit'] = true;
-
-                if ($options['evidenceProducer'] === '') {
-                    throw new InvalidArgumentException('--evidence-producer requires a non-empty producer name.');
-                }
-
-                continue;
-            }
-
-            if (str_starts_with($argument, '--trust-producer=')) {
-                $options['trustProducer'] = trim(substr($argument, 17));
-
-                if ($options['trustProducer'] === '') {
-                    throw new InvalidArgumentException('--trust-producer requires a non-empty producer name.');
-                }
-
-                continue;
-            }
-
-            if (str_starts_with($argument, '--environment-fingerprint=')) {
-                $options['environmentFingerprint'] = trim(substr($argument, 26));
-
-                if ($options['environmentFingerprint'] === '') {
-                    throw new InvalidArgumentException('--environment-fingerprint requires a non-empty value.');
-                }
-
-                continue;
-            }
 
             if ($argument === '--help' || $argument === '-h') {
                 $options['help'] = true;
@@ -1610,13 +1345,9 @@ final class Application
                 '--junit' => $options['junit'] !== null,
                 '--events' => $options['events'] !== null,
                 '--progress' => $options['progress'],
-                '--write-evidence' => $options['writeEvidence'] !== null,
-                '--reuse-from' => $options['reuseFrom'] !== null,
+                '--incremental' => $options['incremental'],
                 '--allow-risky' => $options['allowRisky'],
                 '--failed-history' => $options['failedHistory'] !== null,
-                '--evidence-producer' => $options['evidenceProducerExplicit'],
-                '--trust-producer' => $options['trustProducer'] !== null,
-                '--environment-fingerprint' => $options['environmentFingerprint'] !== null,
                 '--worker-timeout' => $options['workerTimeoutExplicit'],
             ] as $option => $used) {
                 if ($used) {
@@ -1632,14 +1363,9 @@ final class Application
             }
         }
 
-        if ($options['plan'] && $options['writeEvidence'] !== null) {
-            throw new InvalidArgumentException('--write-evidence requires real execution and cannot be combined with --plan.');
-        }
-
         $reportOutputs = [
             '--json' => $options['json'],
             '--junit' => $options['junit'],
-            '--write-evidence' => $options['writeEvidence'],
             '--events' => $options['events'],
         ];
         $seenOutputs = [];
@@ -2286,21 +2012,6 @@ final class Application
         return $this->absolute('.kaly-tests/compositions/' . $this->compositionSlug($resourcesPath) . '.json');
     }
 
-    private function writeEmptyEvidence(?string $path, string $producer): void
-    {
-        if ($path === null) {
-            return;
-        }
-
-        $commit = (new GitEvidenceNotes())->resolveCommit($this->root, 'HEAD');
-
-        if (!(new EvidenceManifestBuilder())->writeTo($this->absolute($path), $commit, $producer)) {
-            throw new InvalidArgumentException(
-                'Cannot write validation evidence: ' . $this->absolute($path),
-            );
-        }
-    }
-
     /**
      * Reject a report path that resolves to the failure history.
      *
@@ -2312,14 +2023,12 @@ final class Application
     private function assertOutputsDoNotOverwriteHistory(
         ?string $json,
         ?string $junit,
-        ?string $evidenceManifest,
         ?string $events,
         string $historyPath,
     ): void {
         $outputs = [
             '--json' => $json,
             '--junit' => $junit,
-            '--write-evidence' => $evidenceManifest,
             '--events' => $events,
         ];
 
@@ -2808,20 +2517,14 @@ Usage: kaly-tests [options] [FILE[:LINE]]
   --changed[=REF]       Run tests affected by workspace changes (or changes since REF)
   --failed-history=FILE Failure history (default: .kaly-tests/failed.json)
   --no-failed-history   Do not read or write the failure history
-  --reuse-from=REF      Reuse validated successes attested for REF in Git notes
-  --write-evidence=FILE Execute reusable cases and write validation evidence artifact
-  --evidence-producer=NAME
-                        Producer name written to evidence (default: local)
-  --trust-producer=NAME Accept evidence only from this original producer
-  --environment-fingerprint=VALUE
-                        Additional explicit execution-environment identity
+  --incremental         Experimentally reuse complete file-level validation state
   --filter=REGEX        Run cases whose id matches
   --without=TAG[,TAG]   Skip tests using any of these resource tags
   --requires=TAG[,TAG]  Run only tests using all of these tags
   --catalog=FILE        Load a Markdown test catalog (default: tests/catalog.md when present)
   --no-catalog          Disable test catalog loading
   --catalog-check       Inspect catalog implementation completeness without executing tests
-                        (rejects selection, targeting, execution and evidence options)
+                        (rejects selection, targeting and execution options)
   --require-complete    Fail --catalog-check when documented scenarios are missing
   --plan                Print the plan without executing or acquiring resources
   --mutate=FILE:LINE    Experimentally mutate supported operators on LINE while

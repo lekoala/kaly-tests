@@ -22,7 +22,7 @@ function skip(string $reason): never;
 
 | Contract | Namespace | Signature |
 | --- | --- | --- |
-| `TestDefinition` | `Kaly\Tests\Definition` | `with(array ...$rows): self`, `withNamed(string $name, array $arguments = []): self`, `withDataset(iterable $cases): self`, `skip(string $reason): self`, `reusable(string ...$classes): self`, `dependsOnFiles(string ...$files): self` |
+| `TestDefinition` | `Kaly\Tests\Definition` | `with(array ...$rows): self`, `withNamed(string $name, array $arguments = []): self`, `withDataset(iterable $cases): self`, `skip(string $reason): self` |
 | `ResponseExpectation` | `Kaly\Tests\Assertion` | `toHaveStatus(int $expected)`, `toHaveHeader(string $name, string $expected)`, `notToHaveHeader(string $name)`, `toHaveLocation(string $expected)`, `toHaveBody(string $expected)`, `toHaveBodyContaining(string $expected)`, `toHaveJson(mixed $expected)`, `toHaveJsonSubset(mixed $expected)` |
 | `Expectation` | `Kaly\Tests\Assertion` | `toBe`, `notToBe`, `toEqual`, `notToEqual`, `toBeTrue`, `toBeFalse`, `toBeNull`, `notToBeNull`, `toBeInstanceOf(string $class)`, `toBeEmpty()`, `notToBeEmpty()`, `toHaveCount(int $expected)`, `toContain(mixed $needle)`, `notToContain(mixed $needle)`, `toHaveKey(int\|string $key)`, `notToHaveKey(int\|string $key)`, `toMatch(string $pattern)`, `toStartWith(string $prefix)`, `toEndWith(string $suffix)`, `toBeGreaterThan`, `toBeGreaterThanOrEqual`, `toBeLessThan`, `toBeLessThanOrEqual` (`int\|float`), `toBeString`, `toBeInt`, `toBeFloat`, `toBeArray`, `toBeBool`, `toBeFile`, `toBeDirectory`, `toThrow(string $expectedClass, ?string $messageContains = null)` |
 | `ResourceDefinitions` | `Kaly\Tests\Resource` | `create(): self`, `factory(string $id, Closure $factory, ?Closure $release = null, Scope $scope = Scope::Test): self`, `tag(string $id, string ...$tags): self` |
@@ -82,11 +82,7 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--changed[=REF]` | off | Select from working-tree changes, optionally since a Git reference |
 | `--failed-history=FILE` | per resolved resources file: `.kaly-tests/failed.json` for `tests/resources.php`, `.kaly-tests/compositions/<normalized-path>-<hash>.json` otherwise | Failure history store |
 | `--no-failed-history` | off | Do not read or write failure history |
-| `--reuse-from=REF` | off | Reuse validation evidence attested for REF in Git notes (experimental) |
-| `--write-evidence=FILE` | off | Execute reusable cases and write a validation evidence artifact |
-| `--evidence-producer=NAME` | `local` | Producer name written to evidence |
-| `--trust-producer=NAME` | none | Accept evidence only from this original execution producer |
-| `--environment-fingerprint=VALUE` | none | Mix an explicit reproducible execution-environment identity into evidence fingerprints |
+| `--incremental` | off | Experimentally reuse complete file-level validation state from a local store |
 | `--filter=REGEX` | none | Keep cases whose id matches; a bare value is a literal substring |
 | `--without=TAG[,TAG]` | none | Skip plans using any listed resource tag; repeatable, values accumulate |
 | `--requires=TAG[,TAG]` | none | Keep only plans using all listed tags; repeatable, values accumulate |
@@ -158,7 +154,7 @@ not acquire the proof lock, use mutation mode only with exclusive local access
 to the workspace.
 
 Failure history is forced off for nested executions. `--changed`, `--plan`,
-`--junit`, `--events`, evidence reuse/production and the hidden worker mode are
+`--junit`, `--events`, incremental validation and the hidden worker mode are
 rejected in mutation mode. In this mode `--json=FILE` writes a `schemaVersion: 1`,
 `kind: "mutation-proof"` document rather than an ordinary run document. Exit `0`
 means valid proof mechanics (plus no survivors in strict mode), exit `1` means
@@ -177,22 +173,25 @@ The CLI writes the final report, the plan and an empty-selection outcome to
 stdout. Selection diagnostics, warnings, history pruning and configuration
 errors go to stderr. No diagnostic is printed to stdout before the tests run.
 
-`--write-evidence` requires real execution and cannot be combined with `--plan`. With `--workers` greater than 1, evidence reuse and production use the validation environment measured inside the persistent workers after bootstrap loading. The current conservative contract requires one homogeneous worker environment; differing or unverifiable worker environments disable reuse and evidence output while still executing the selected validation. Mutable PHP configuration is checked around worker case execution, validation inputs are compared before startup and before verification, and worker-reconstructed dataset fingerprints must match before fresh evidence is recorded. Parallel dataset reuse additionally requires the author contract that dataset construction is deterministic and independent of process identity, execution order, concurrent scenarios and mutable worker state.
-`--json`, `--junit`, `--write-evidence` and `--events` must use distinct files.
-A successful empty selection writes an empty evidence manifest so publishers
-never mistake a stale artifact for the current result; a failed inventory writes
-nothing.
+`--incremental` requires real execution of the resolved inventory and cannot be combined with
+`--changed`, `--plan`, `--filter` or targeted execution. It records successful
+complete test-file validation in local JSON state, uses the ordinary selection
+configuration to identify affected files on later runs, invalidates attempted
+scopes before execution, serializes state updates and rechecks workspace inputs
+before publishing new records. Reused cases are explicit provenance, never fresh
+execution records. The detailed experimental contract is in
+[Incremental validation](incremental-validation.md).
+`--json`, `--junit` and `--events` must use distinct files.
 
 `tests/catalog.md` is loaded automatically when present, unless `--no-catalog`
 is used. `--catalog=FILE` overrides that conventional path and must be readable.
 Catalog parsing is supervisor-only. `--catalog-check` requires an available
 catalog and the unrestricted inventory; selection, targeting, filtering,
-execution, failure-history, evidence and worker options are rejected, including
-`--allow-risky`, `--failed-history`, `--evidence-producer`, `--trust-producer`,
-`--environment-fingerprint` and `--worker-timeout` when explicitly supplied.
+execution, failure-history, incremental-validation and worker options are rejected, including
+`--allow-risky`, `--failed-history`, `--incremental` and `--worker-timeout` when explicitly supplied.
 It discovers and plans the inventory without acquiring resources, executing
 callbacks, starting workers or
-using failure history/evidence. `--require-complete` changes only the treatment
+using failure history or incremental state. `--require-complete` changes only the treatment
 of missing implementations. See [Test catalogs](catalog.md).
 
 `--bootstrap` is optional. Its path is resolved relative to the current working
@@ -210,7 +209,7 @@ exits with `2`. A changed bootstrap inside the workspace invalidates
 `runId` (the current invocation), `composition`,
 `workerCount`, `totals`, `phases`, `planningErrors`, `runtimeErrors`, `missing`,
 `emptyReason`, `scope`, `workerResources`, `workers`, `resourceStats`,
-`selection` (or `null` without `--changed`), `verification` (or `null` when evidence verification is disabled) and `tests`.
+`selection` (or `null` without `--changed`) and `tests`.
 `totals.expected` counts the planned cases and `missing` lists the planned ids
 that produced no terminal result; the text report prints a `MISSING` line for
 each one and the run exits with `1`.
@@ -221,14 +220,12 @@ resource (`scope`, `acquisitions`, `acquisitionMs`, `cleanupMs`). Each test
 exposes `id`, `status`, `message`, `location`, `failureKind` (`test-assertion`,
 `resource-assertion` or `null`), `assertions`, `durationMs`,
 `acquisitionMs`, `testMs`, `cleanupMs`, `resources`, `workerId`, `evidenceStatus`
-(`validation-reuse` or `executed`), `evidenceAssertions`, `evidenceCommit` and
+(`validation-reuse` or `executed`), `evidenceAssertions`, `evidenceAvoidedMs`, `evidenceSource` and
 `evidenceProducer`, `definitionLocation` and `callbackLocation`. When a test
 catalog is active, each result also exposes `catalog` as `{id, title}` or `null`;
 the field is omitted when no catalog is active. Dataset cases inherit their
 parent definition metadata. Catalog metadata is presentation metadata only and
 never changes execution identity.
-
-When evidence verification is enabled, the `verification` object exposes machine-readable counters (`missingEvidence` for unavailable evidence, `ineligible` for incompatible cases, `reused`, `written`, `forced` and `unstable`), `reuseDisabled`, an optional `disabledReason` for conservative parallel fallback, `manifestPublished` and `manifestStatus` (`written`, `not-written` or `not-requested`). A preserved artifact from an earlier invocation therefore cannot be mistaken for a manifest written by the current invocation.
 
 `--junit=FILE` writes JUnit XML generated from the consolidated supervisor
 result; a validation-reused passed case carries `<system-out>validation reuse</system-out>`. `<testsuites>` is named after the composition and `<testsuite>` elements
@@ -429,37 +426,29 @@ missing implementations in strict mode or invalid discovery/planning, and `2`
 for an invalid catalog, invalid references, duplicate implementations or
 invalid option combinations.
 
-A `--json`, `--junit`, `--write-evidence` or `--events` path that resolves to the failure history is rejected
+A `--json`, `--junit` or `--events` path that resolves to the failure history is rejected
 before anything is read or written, and the CLI exits with `2`. A plan would
 otherwise replace the store with a planning document, and the next `--changed`
 run would silently lose the failures it should reselect. The comparison is
 canonical: dot and parent segments are collapsed, relative aliases are
 detected, and existing files or symlinked parent directories are resolved when
 possible. The active catalog is protected by the same canonical comparison:
-report/evidence/event outputs and the resolved failure-history path may not
+report/event outputs and the resolved failure-history path may not
 overwrite it.
 
-## Experimental portable validation evidence
+## Experimental incremental validation
 
-`TestDefinition::reusable(string ...$classes)` declares that successful validation
-evidence may be reused while its explicit fingerprint and execution conditions
-remain equivalent. `TestDefinition::dependsOnFiles(string ...$files)` may add
-exact project-relative file inputs such as templates, translations, fixtures
-or configuration. File dependencies never imply reuse eligibility by
-themselves; `reusable()` remains the opt-in and its strings remain class names
-only. Missing, unreadable, absolute or root-escaping file dependencies are
-ineligible rather than falsely reusable. Parent (`..`) segments are rejected
-instead of being lexically collapsed through possibly symlinked directories.
-Symlinks are conservatively ineligible in every project path component, even
-when their target stays inside the project. Post-execution verification also
-rechecks the logical-to-physical resolution of each declared file. The contract is
-the author's: the engine does not
-prove purity and does not discover transitive dependencies or undeclared file
-reads. In parallel evidence runs reusable dataset construction must
-additionally be deterministic across supervisor and worker processes. Evidence
-production and verification are disabled by default; use `--write-evidence` and
-`--reuse-from` explicitly. See [Portable validation evidence](validation-evidence.md)
-for fingerprints, provenance, trust, failure-history interaction and reporting.
+`--incremental` is a local development-workflow optimization. It uses test files
+as validation scopes, the ordinary selection configuration as the impact
+boundary and `.kaly-tests/incremental.json` as the default local store. The
+optional `tests/incremental.php` project contract can declare a PHP version,
+validation epoch and required service versions. Observed environment values are
+recorded as provenance.
+
+There are no per-case reuse annotations, class dependency declarations, Git
+Notes transport, remote cache or worker evidence attestations. Full fresh
+validation remains the independent integration safety net. See
+[Incremental validation](incremental-validation.md).
 
 ## Compatibility
 
@@ -485,8 +474,8 @@ for fingerprints, provenance, trust, failure-history interaction and reporting.
   and `WorkerContext::$id` to namespace external state so concurrent runs do not
   collide.
 - Coverage, native mocking, PHPUnit compatibility, distributed workers and a
-  plugin system remain explicit non-goals. Portable validation evidence in
-  [Validation evidence](validation-evidence.md) is experimental, not
+  plugin system remain explicit non-goals. Incremental validation in
+  [Incremental validation](incremental-validation.md) is experimental, not
   production-proven or a release commitment.
 - Internals are not public contracts: discovery, planner, container, runner,
   worker pool/protocol, selectors, Git changes, failure history, reporters,

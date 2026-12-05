@@ -184,11 +184,8 @@ final class MutationCommand
             '--json',
             '--junit',
             '--events',
-            '--write-evidence',
-            '--evidence-producer',
-            '--trust-producer',
-            '--reuse-from',
             '--failed-history',
+            '--incremental',
         ];
 
         foreach ($disabledPrefixes as $prefix) {

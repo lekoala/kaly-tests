@@ -28,13 +28,9 @@ final class TestResult
         public readonly int $evidenceAssertions = 0,
         public readonly float $evidenceAvoidedMs = 0.0,
         public readonly ?string $evidenceSource = null,
-        public readonly ?string $evidenceCommit = null,
         public readonly ?string $evidenceProducer = null,
         public readonly ?array $definitionLocation = null,
         public readonly ?array $callbackLocation = null,
-        public readonly ?string $validationDatasetHash = null,
-        public readonly ?string $validationEnvironmentBefore = null,
-        public readonly ?string $validationEnvironmentAfter = null,
         public readonly ?string $failureKind = null,
     ) {}
 }

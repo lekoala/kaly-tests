@@ -46,7 +46,7 @@ $agentGuide = documentationFile($root . '/docs/agent-guide.md');
 $design = documentationFile($root . '/docs/design.md');
 $gettingStarted = documentationFile($root . '/docs/getting-started.md');
 $publicApi = documentationFile($root . '/docs/public-api.md');
-$validationEvidence = documentationFile($root . '/docs/validation-evidence.md');
+$validationEvidence = documentationFile($root . '/docs/incremental-validation.md');
 $selection = documentationFile($root . '/docs/selection.md');
 $releaseProcess = documentationFile($root . '/docs/release-process.md');
 $composerJson = documentationFile($root . '/composer.json');
@@ -90,7 +90,7 @@ foreach ([
     '## Compose typed resources',
     '## Validate and observe',
     '## Explore without a permanent test',
-    '## Portable validation evidence (experimental)',
+    '## Experimental incremental validation',
     '## Progressive adoption',
     '## Documentation',
     '## Requirements',
@@ -107,13 +107,12 @@ documentationCheck(str_contains($gettingStarted, 'composer require --dev lekoala
 
 documentationCheck(str_contains($gettingStarted, '## Project verification recipes'), 'Getting started has a project verification section.');
 documentationCheck(str_contains($gettingStarted, '"verify:full"'), 'Getting started documents a full verification recipe.');
-documentationCheck(str_contains($publicApi, 'dependsOnFiles(string ...$files): self'), 'Public API lists the file dependency signature.');
-documentationCheck(str_contains($validationEvidence, '# Portable validation evidence (experimental)'), 'Validation evidence is explicitly experimental.');
-documentationCheck(str_contains($validationEvidence, '## Current limitations'), 'Validation evidence keeps a current limitations section.');
-documentationCheck(str_contains($designText, 'experimental'), 'Design marks portable evidence maturity.');
+documentationCheck(str_contains($validationEvidence, '# Experimental incremental validation'), 'Incremental validation is explicitly experimental.');
+documentationCheck(str_contains($validationEvidence, '## Limits'), 'Incremental validation keeps a limits section.');
+documentationCheck(str_contains($designText, 'experimental'), 'Design marks incremental validation maturity.');
 documentationCheck(str_contains($design, '## Non-goals'), 'Design keeps an explicit non-goals section.');
 documentationCheck(str_contains($selection, '--changed=REF'), 'Selection documentation distinguishes referenced changed selection.');
-documentationCheck(str_contains($readmeText, 'experimental'), 'README marks validation evidence maturity.');
+documentationCheck(str_contains($readmeText, 'experimental'), 'README marks incremental validation maturity.');
 
 documentationCheck(str_contains($composerJson, '"lekoala/kaly-di": "^0.6"'), 'Composer requires the supported Kaly DI 0.6 line.');
 documentationCheck(!str_contains($composerJson, '^0.4'), 'Composer no longer declares Kaly DI 0.4 compatibility.');
@@ -140,7 +139,7 @@ foreach ([
     'docs/design.md' => $design,
     'docs/getting-started.md' => $gettingStarted,
     'docs/public-api.md' => $publicApi,
-    'docs/validation-evidence.md' => $validationEvidence,
+    'docs/incremental-validation.md' => $validationEvidence,
 ] as $documentName => $contents) {
     foreach ([
         'not part of 0.2',

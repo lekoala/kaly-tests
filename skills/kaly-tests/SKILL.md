@@ -82,13 +82,13 @@ Read the installed `selection.md` for fallback and failure-history behavior.
 
 When tooling needs structured output, use `--plan --json=FILE` for a plan and
 `--events=FILE` for live execution events where supported. Use distinct files
-for plans, run reports, events and evidence.
+for plans, run reports and events.
 
 Run the project's required integration checks across all required compositions.
 Safety nets such as the full fresh suite and the project's static analysis keep
 their normal scope even during work that uses changed-file selection locally.
 
-## Optional catalogs and validation evidence
+## Optional catalogs and incremental validation
 
 - If the project uses a supported test catalog, follow its scenario identifier
   conventions and name the implementing definition with the exact catalog ID.
@@ -96,12 +96,12 @@ their normal scope even during work that uses changed-file selection locally.
   `--catalog-check` with the full configured inventory to inspect implementation
   presence. That inspection plans definitions; use a test run to verify
   behavior. Read the installed `catalog.md` for details.
-- If the project enables experimental portable validation evidence, read the
-  installed `validation-evidence.md` before declaring inputs or accepting
-  reuse. Where supported, declare class inputs with `reusable()` and relevant
-  file inputs with `dependsOnFiles()`. Prefer fresh execution when input
-  equivalence is uncertain. Follow the project's trusted CI policy for
-  publication.
+- If the project enables experimental incremental validation, read the installed
+  `incremental-validation.md` before relying on reuse. Use `--incremental`
+  explicitly, keep periodic fresh full validation, and treat reused results as
+  local development provenance rather than release evidence. Prefer fresh
+  execution when the selection boundary, compatibility contract or workspace
+  stability is uncertain.
 
 Report which commands ran, which behavior and compositions they covered, and
 the results. Call out failures, skipped or risky cases, and required checks you

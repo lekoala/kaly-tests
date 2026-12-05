@@ -238,29 +238,22 @@ Use this to reproduce or inspect behavior. When a probe reveals a defect worth
 protecting, add the smallest durable regression test in the runner that owns
 your permanent suite.
 
-## Portable validation evidence (experimental)
+## Experimental incremental validation
 
-A test author may explicitly mark deterministic validations as reusable and
-declare non-PHP inputs:
-
-```php
-test('renders the invitation', function (): void {
-    // ...
-})
-    ->reusable(App\Invitations\InvitationRenderer::class)
-    ->dependsOnFiles('templates/invitation.php');
-```
-
-Evidence production and reuse are explicit:
+`--incremental` is an opt-in development workflow that remembers complete
+successful test-file validation in a local store and revalidates files affected
+by workspace changes:
 
 ```sh
-vendor/bin/kaly-tests --write-evidence=evidence.json --evidence-producer=ci
-vendor/bin/kaly-tests --reuse-from=origin/main --trust-producer=ci
+vendor/bin/kaly-tests --incremental
+vendor/bin/kaly-tests --incremental --workers=4
 ```
 
-The runner does not prove purity or discover hidden dependencies. The author
-remains responsible for the declared boundary, and portable evidence is not a
-replacement for fresh full validation before integration or release.
+It reuses the ordinary selection mappings, planner, resource composition and
+execution engine. The default invocation still executes freshly; periodic full
+fresh validation remains the integration safety net. Reused results are reported
+explicitly and never become fresh execution records. See
+[Experimental incremental validation](docs/incremental-validation.md).
 
 ## Progressive adoption
 
@@ -278,7 +271,7 @@ once.
 - [Workspace selection](docs/selection.md) — changed-file selection, planning and targeting
 - [Exploration](docs/exploration.md) — temporary verification with `Runtime`
 - [Test catalogs](docs/catalog.md) — optional lightweight specifications and implementation completeness
-- [Validation evidence](docs/validation-evidence.md) — experimental reusable validation records
+- [Incremental validation](docs/incremental-validation.md) — experimental local validation reuse
 - [Targeted mutation proof](docs/mutation-proof.md) — experimental operator challenges for focused tests
 - [PSR-7 assertions](docs/http-assertions.md) — optional response expectations
 - [Public API](docs/public-api.md) — exact compatibility surface
