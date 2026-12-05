@@ -45,6 +45,40 @@ use function usort;
  */
 final class GitChanges
 {
+    /**
+     * Lists the Git-owned workspace inventory below the project root.
+     *
+     * Paths are emitted relative to that root because Git interprets `-C` as
+     * its working directory. Cached paths are retained even when the working
+     * tree file was deleted; callers use that presence to detect deletions.
+     *
+     * @return list<string>
+     */
+    public function files(string $root): array
+    {
+        $output = $this->git(
+            ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
+            $root,
+        );
+        $files = [];
+        $seen = [];
+
+        foreach (explode("\0", $output) as $path) {
+            $path = str_replace('\\', '/', $path);
+
+            if ($path === '' || isset($seen[$path])) {
+                continue;
+            }
+
+            $seen[$path] = true;
+            $files[] = $path;
+        }
+
+        usort($files, static fn (string $left, string $right): int => $left <=> $right);
+
+        return $files;
+    }
+
     /** @return list<Change> */
     public function read(string $root, ?string $ref = null): array
     {

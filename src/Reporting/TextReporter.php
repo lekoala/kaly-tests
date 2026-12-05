@@ -36,7 +36,7 @@ final class TextReporter
 
         foreach ($result->results as $case) {
             $label = $case->evidenceReused
-                ? ($case->evidenceSource === 'git-notes' ? 'REUSED' : 'CACHED')
+                ? ('CACHED')
                 : strtoupper($case->status->value);
             $catalog = $catalogMetadata[$case->id] ?? null;
             $lines[] = sprintf('%-7s %s%s', $label, $case->id, $catalog === null ? '' : ' — ' . $catalog['title']);

@@ -26,7 +26,6 @@ final class JsonReporter
         ?Selection $selection = null,
         ?array $scope = null,
         ?string $emptyReason = null,
-        ?array $verification = null,
         ?string $root = null,
         ?array $catalogMetadata = null,
     ): array {
@@ -52,7 +51,6 @@ final class JsonReporter
             'workerResources' => $result->workerResources,
             'workers' => $result->workers,
             'resourceStats' => $result->resourceStats,
-            'verification' => $verification,
             'selection' => SelectionDocument::from($selection),
             'tests' => array_map(fn ($case): array => [
                 'id' => $case->id,
@@ -75,7 +73,6 @@ final class JsonReporter
                 'evidenceAssertions' => $case->evidenceReused ? $case->evidenceAssertions : null,
                 'evidenceAvoidedMs' => $case->evidenceReused ? $case->evidenceAvoidedMs : null,
                 'evidenceSource' => $case->evidenceReused ? $case->evidenceSource : null,
-                'evidenceCommit' => $case->evidenceReused ? $case->evidenceCommit : null,
                 'evidenceProducer' => $case->evidenceReused ? $case->evidenceProducer : null,
                 ...($catalogMetadata === null ? [] : ['catalog' => $catalogMetadata[$case->id] ?? null]),
             ], $result->results),

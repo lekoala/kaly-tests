@@ -167,6 +167,7 @@ function run_process(array|string $command, string $cwd, ?array $environment = n
             [0 => ['pipe', 'r'], 1 => ['file', $stdoutFile, 'w'], 2 => ['file', $stderrFile, 'w']],
             $pipes,
             $cwd,
+            $environment,
         );
     } finally {
         restore_error_handler();

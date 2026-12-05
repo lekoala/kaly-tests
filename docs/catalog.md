@@ -186,7 +186,7 @@ MISSING U02 — Enhanced interaction
 
 `--catalog-check` is a planning-only operation. It discovers and plans the
 complete inventory but does not execute callbacks, acquire resources, start
-workers, read or write failure history, read or write validation evidence or
+workers, read or write failure history, use incremental validation state or
 produce JUnit results.
 
 One executable scenario maps to one definition. A definition with several
@@ -197,10 +197,9 @@ A global completeness conclusion requires the normally configured unrestricted
 inventory. `--catalog-check` therefore rejects selection and execution
 restrictions such as `--changed`, `--filter`, `--without`, `--requires`,
 `--id`, positional targets, `--plan`, `--workers`, `--junit`, `--events`,
-`--progress`, `--write-evidence` and `--reuse-from`. Options that only affect
-execution, failure history, workers or evidence are likewise rejected:
-`--allow-risky`, `--failed-history`, `--evidence-producer`, `--trust-producer`,
-`--environment-fingerprint` and `--worker-timeout`. An explicit `--tests`
+`--progress` and `--incremental`. Options that only affect execution,
+failure history or workers are likewise rejected: `--allow-risky`,
+`--failed-history` and `--worker-timeout`. An explicit `--tests`
 override is rejected in this version even when it names the same directory.
 
 A catalog may exist before any PHP test. If the inventory is valid but empty,
@@ -308,19 +307,7 @@ report.
 
 ## Catalog changes, selection and portable evidence
 
-Reading a catalog does not automatically make a test reusable and does not add
-the document to evidence fingerprints. Declare an explicit file dependency
-when the validation depends on the specification text:
-
-```php
-test('Q04', function (): void {
-    // Verify the documented behavior.
-})
-    ->reusable(SomeClass::class)
-    ->dependsOnFiles('tests/catalog.md');
-```
-
-For conservative changed-file selection, invalidate or map the configured
+For conservative changed-file or incremental validation impact selection, invalidate or map the configured
 catalog path explicitly:
 
 ```php

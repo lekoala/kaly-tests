@@ -272,18 +272,16 @@ declare(strict_types=1);
 return [
     \Kaly\Tests\test('reusable value', function (): void {
         \Kaly\Tests\expect(\CacheFixture\Subject::value())->toBe(42);
-    })->reusable(\CacheFixture\Subject::class),
+    }),
 ];
 PHP_FIXTURE);
-runGit($evidenceRoot, ['init', '-q']);
-runGit($evidenceRoot, ['add', 'bootstrap.php', 'src/Subject.php', 'tests/evidence.test.php']);
-runGit($evidenceRoot, ['commit', '-qm', 'initial']);
-$write = runCli($evidenceRoot, ['--bootstrap=bootstrap.php', '--write-evidence=evidence.json', '--evidence-producer=events-ci', '--no-failed-history']);
-checkSame(0, $write['exit'], 'Evidence production succeeds.');
-runGit($evidenceRoot, ['notes', '--ref=kaly-tests', 'add', '-f', '-F', 'evidence.json', 'HEAD']);
-$reuse = runCli($evidenceRoot, ['--bootstrap=bootstrap.php', '--reuse-from=HEAD', '--events=reuse.ndjson', '--progress', '--no-failed-history']);
-checkSame(0, $reuse['exit'], 'Evidence reuse succeeds.');
-$reuseEvents = readEvents($evidenceRoot . '/reuse.ndjson');
+$evidenceGit = runProcess(['git', 'init', '-q'], $evidenceRoot);
+checkSame(0, $evidenceGit['exit'], 'The incremental event fixture is a Git workspace.');
+$write = runCli($evidenceRoot, ['--bootstrap=bootstrap.php', '--incremental', '--no-failed-history']);
+checkSame(0, $write['exit'], 'Incremental validation production succeeds.');
+$reuse = runCli($evidenceRoot, ['--bootstrap=bootstrap.php', '--incremental', '--events=.kaly-tests/reuse.ndjson', '--progress', '--no-failed-history']);
+checkSame(0, $reuse['exit'], 'Incremental validation reuse succeeds.');
+$reuseEvents = readEvents($evidenceRoot . '/.kaly-tests/reuse.ndjson');
 checkSame(0, count(eventsOfType($reuseEvents, 'case:start')), 'A reused case does not pretend to have started execution.');
 $reuseResults = eventsOfType($reuseEvents, 'case:result');
 checkSame(1, count($reuseResults), 'A reused case still has one terminal event.');

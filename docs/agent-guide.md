@@ -42,14 +42,14 @@ quality objective.
 | --- | --- | --- |
 | Temporary investigation | Session or probe script | Understand or reproduce behavior; no compatibility promise |
 | Durable regression test | Versioned test suite | Protect a meaningful behavior against recurrence |
-| Reusable validation record | Explicit evidence artifact/notes | Avoid re-executing an eligible validation when its fingerprint remains valid |
+| Reusable validation record | Local `.kaly-tests` incremental state | Avoid re-executing an unaffected file-level validation in the same workspace |
 | Full fresh validation | Integration/release gate | Execute the complete inventory without relying on selection or evidence |
 
 A temporary probe is evidence about one input and environment. A durable
 regression is a maintained behavioral contract. A reused validation record is
 not fresh execution and remains experimental. A full fresh validation stays the
 default integration and release safety net even when local iteration uses
-selection or evidence.
+selection or incremental validation.
 
 ## Specification-first collaboration
 
@@ -160,10 +160,14 @@ Tests selects changed scenarios. `verify` is a local feedback loop, not a
 release gate. `verify:full` (or the project's equivalent CI matrix) remains the
 integration safety net. It must cover every required composition, not merely
 one default invocation: for example SQLite and PostgreSQL compositions need
-explicit recipes when both are required. Evidence reuse must be an explicit
-recipe such as `kaly-tests --reuse-from=origin/main`; do not make it implicit
-in every local run, and do not treat experimental evidence as production-proven merely because
-it exists.
+explicit recipes when both are required. Incremental validation must be an explicit recipe such as
+`kaly-tests --incremental`; do not make it implicit in every local run, and do
+not treat experimental reuse as production-proven merely because it exists. Its
+Git-owned snapshot boundary assumes behavioral test configuration is distributed
+with the project. Do not make expectations depend on ignored personal files such
+as `.env.local` or incidental shell variables; supply only infrastructure
+connection details explicitly through resource composition when they do not
+change the behavior being validated.
 
 ## Simultaneous agent execution
 
@@ -200,17 +204,17 @@ Apply these rules:
   bucket, mailbox or rate-limited API unless that service has explicit isolation.
   External-service concurrency is an application boundary, not something the
   engine can prove.
-- Give each run separate `--json`, `--junit`, `--events`, progress capture and
-  evidence artifact paths. These output files are not coordination mechanisms.
+- Give each run separate `--json`, `--junit`, `--events` and progress capture
+  paths. These output files are not coordination mechanisms.
 - Concurrent failure-history writers are serialized by the store lock and atomic
   replacement; unrelated entries from independent supervisors are preserved, and
   the incomplete marker generation prevents a stale run from clearing a newer
   marker. This protects atomic updates, not conflicting outcomes for the same
   test identity across different source snapshots. Use independent worktrees
   when agents edit source concurrently.
-- Evidence production and publication need their own policy. Concurrent matrix
-  jobs should write separate artifacts; one trusted aggregation job should
-  publish notes once.
+- Incremental validation state is local to one workspace. Do not copy it between
+  agents or use it as a distributed cache; concurrent invocations are serialized
+  only to protect that local store.
 
 If an application cannot namespace a resource, document that validation for the
 resource is serialized by the application or CI. Do not hide that constraint in

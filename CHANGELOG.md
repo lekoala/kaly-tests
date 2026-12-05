@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 - 2026-12-05
 
 ### Added
 
@@ -13,6 +13,27 @@
   bounded by `--mutation-timeout` and `--json=FILE` writes a machine-readable
   mutation-proof report. JSON test entries now expose `failureKind` to distinguish
   assertion failures in test bodies from resource-acquisition assertions.
+
+### Changed
+
+- Replaced the experimental case-level portable validation evidence workflow
+  with opt-in file-level incremental validation: `--incremental` reuses only
+  complete successful test-file validation from a local store, uses Git's
+  tracked/non-ignored workspace inventory as its snapshot boundary, uses the ordinary
+  selection configuration as its impact boundary, invalidates attempted scopes
+  before execution, serializes local state updates and rechecks workspace inputs
+  before publishing new records. The default unrestricted invocation remains
+  fresh execution. Incremental validation requires a usable Git worktree and
+  treats behavioral configuration as project-owned rather than dependent on
+  ignored personal environment files.
+
+### Removed
+
+- Removed the obsolete experimental per-case evidence annotations
+  (`reusable()` and `dependsOnFiles()`), Git Notes evidence transport,
+  producer-trust options, environment fingerprint options and evidence-specific
+  worker attestation. There is now one experimental validation-continuity
+  mechanism, not two parallel evidence systems.
 
 ## 0.9.0 - 2026-12-04
 

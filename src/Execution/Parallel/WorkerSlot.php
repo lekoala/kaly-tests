@@ -53,10 +53,6 @@ final class WorkerSlot
 
     public ?int $exitCode = null;
 
-    public ?string $environment = null;
-
-    public ?string $mutableEnvironment = null;
-
     /** @var array{startedAtNs: int, lastActivityNs: int, finishedAtNs: ?int} */
     public array $timing;
 

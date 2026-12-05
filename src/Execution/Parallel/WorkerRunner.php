@@ -15,8 +15,6 @@ use Kaly\Tests\Planning\TestPlan;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Resource\RunContext;
 use Kaly\Tests\Resource\WorkerContext;
-use Kaly\Tests\Validation\EnvironmentFingerprint;
-use Kaly\Tests\Validation\ValidationFingerprinter;
 use Throwable;
 
 use function array_key_exists;
@@ -97,28 +95,10 @@ final class WorkerRunner
                 $pid === false ? 0 : $pid,
             );
             $session = new WorkerSession($resources, $workerContext);
-            $datasetFingerprinter = $job['measureValidationEnvironment']
-                ? new ValidationFingerprinter($job['root'], $bootstrap, $job['resources'], 'parallel')
-                : null;
         } catch (Throwable $exception) {
             fwrite(STDERR, 'kaly-tests worker startup failed: ' . $exception::class . ': ' . $exception->getMessage() . "\n");
 
             return 2;
-        }
-
-        $environmentProbe = null;
-        $validationEnvironment = null;
-        $mutableEnvironment = null;
-        $environmentError = null;
-
-        if ($job['measureValidationEnvironment']) {
-            try {
-                $environmentProbe = new EnvironmentFingerprint($job['environmentFingerprint']);
-                $validationEnvironment = $environmentProbe->validationValue();
-                $mutableEnvironment = $environmentProbe->mutableValidationValue();
-            } catch (Throwable $exception) {
-                $environmentError = 'Worker environment measurement failed: ' . $exception::class . ': ' . $exception->getMessage();
-            }
         }
 
         NdjsonChannel::append($eventsPath, [
@@ -126,9 +106,6 @@ final class WorkerRunner
             'type' => 'hello',
             'workerId' => $job['workerId'],
             'pid' => $workerContext->pid,
-            'environment' => $validationEnvironment,
-            'mutableEnvironment' => $mutableEnvironment,
-            'environmentError' => $environmentError,
         ]);
 
         $inboxOffset = 0;
@@ -182,7 +159,7 @@ final class WorkerRunner
                     }
 
                     if ($type === 'unit') {
-                        $this->executeUnit($command, $job['root'], $resources, $session, $eventsPath, $environmentProbe, $datasetFingerprinter);
+                        $this->executeUnit($command, $job['root'], $resources, $session, $eventsPath);
                     }
                 }
             }
@@ -227,8 +204,6 @@ final class WorkerRunner
         ResourceDefinitions $resources,
         WorkerSession $session,
         string $eventsPath,
-        ?EnvironmentFingerprint $environmentProbe,
-        ?ValidationFingerprinter $datasetFingerprinter,
     ): void {
         $unitId = is_int($command['unitId'] ?? null) ? $command['unitId'] : 0;
         $files = $this->stringList($command['files'] ?? null);
@@ -275,14 +250,9 @@ final class WorkerRunner
                 }
             }
 
-            $environmentBefore = [];
             $session->runPlans(
                 $unitPlans,
-                static function (string $caseId) use ($eventsPath, $unitId, $environmentProbe, &$environmentBefore): void {
-                    if ($environmentProbe !== null) {
-                        $environmentBefore[$caseId] = $environmentProbe->mutableValidationValue();
-                    }
-
+                static function (string $caseId) use ($eventsPath, $unitId): void {
                     NdjsonChannel::append($eventsPath, [
                         'v' => self::PROTOCOL_VERSION,
                         'type' => 'case:start',
@@ -290,7 +260,7 @@ final class WorkerRunner
                         'id' => $caseId,
                     ]);
                 },
-                static function (TestResult $result) use ($eventsPath, $unitId, $environmentProbe, $datasetFingerprinter, $casePlans, &$environmentBefore, &$executedCases): void {
+                static function (TestResult $result) use ($eventsPath, $unitId, &$executedCases): void {
                     $executedCases++;
                     NdjsonChannel::append($eventsPath, [
                         'v' => self::PROTOCOL_VERSION,
@@ -307,11 +277,6 @@ final class WorkerRunner
                         'testMs' => $result->testMs,
                         'cleanupMs' => $result->cleanupMs,
                         'resources' => $result->resources,
-                        'datasetHash' => isset($casePlans[$result->id]) && $datasetFingerprinter !== null
-                            ? $datasetFingerprinter->datasetFingerprint($casePlans[$result->id])['hash']
-                            : null,
-                        'environmentBefore' => $environmentBefore[$result->id] ?? null,
-                        'environmentAfter' => $environmentProbe?->mutableValidationValue(),
                         'definitionLocation' => $result->definitionLocation,
                         'callbackLocation' => $result->callbackLocation,
                     ]);
@@ -507,8 +472,6 @@ final class WorkerRunner
      *   bootstrap: ?string,
      *   resources: ?string,
      *   supervisorLock: ?string,
-     *   environmentFingerprint: ?string,
-     *   measureValidationEnvironment: bool
      * }
      */
     private function readJob(string $path): array
@@ -538,8 +501,6 @@ final class WorkerRunner
         $bootstrap = $decoded['bootstrap'] ?? null;
         $resources = $decoded['resources'] ?? null;
         $supervisorLock = $decoded['supervisorLock'] ?? null;
-        $environmentFingerprint = $decoded['environmentFingerprint'] ?? null;
-        $measureValidationEnvironment = $decoded['measureValidationEnvironment'] ?? false;
 
         if ($version !== self::PROTOCOL_VERSION
             || !is_string($runId)
@@ -550,8 +511,6 @@ final class WorkerRunner
             || ($bootstrap !== null && !is_string($bootstrap))
             || ($resources !== null && !is_string($resources))
             || ($supervisorLock !== null && !is_string($supervisorLock))
-            || ($environmentFingerprint !== null && !is_string($environmentFingerprint))
-            || !is_bool($measureValidationEnvironment)
         ) {
             throw new InvalidArgumentException('Malformed worker job manifest: ' . $path);
         }
@@ -565,8 +524,6 @@ final class WorkerRunner
             'bootstrap' => $bootstrap,
             'resources' => $resources,
             'supervisorLock' => $supervisorLock,
-            'environmentFingerprint' => $environmentFingerprint,
-            'measureValidationEnvironment' => $measureValidationEnvironment,
         ];
     }
 

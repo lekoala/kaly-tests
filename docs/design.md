@@ -76,9 +76,9 @@ framework-specific core. Targeted lexical mutation proof is an experimental
 surgical validation feature rather than a mutation-testing framework. New
 behavior should follow demonstrated friction in applications.
 
-Parallel execution, structured events and portable validation evidence are
-implemented features, but portable evidence remains experimental rather than
-production-proven.
+Parallel execution and structured events are implemented features. Incremental
+validation is implemented as an experimental opt-in development workflow rather
+than production-proven evidence.
 
 ## Evidence and limits
 
