@@ -33,14 +33,14 @@ BrowserKit already owns the hard parts that must not be duplicated: cookie jar b
 - lazy document parsing through an empty BrowserKit crawler;
 - strict unambiguous document/link/form lookup;
 - stale document/form invalidation after navigation;
-- operational errors for unknown fields, disabled/readonly edits, ambiguous submitters and unsupported transport;
+- operational errors for unknown fields, disabled/readonly edits, implicit or ambiguous submitters and unsupported transport;
 - correction of GET form query replacement where DomCrawler otherwise merges action parameters.
 
 The implementation is runner-independent. It is a resource composition contract and can be used from `Runtime` or another PHP test runner.
 
 ## Evaluation evidence
 
-The independent harness executes 84 checks with `zend.assertions=1` and does not use Kaly Tests to judge itself. It covers:
+The independent harness executes 94 checks with `zend.assertions=1` and does not use Kaly Tests to judge itself. It covers:
 
 - optional dependency footprint;
 - PSR-7 response compatibility;
@@ -54,7 +54,10 @@ The independent harness executes 84 checks with `zend.assertions=1` and does not
 - GET/POST transport separation;
 - rejection of unknown, disabled, readonly, repeated or invalid controls;
 - rejection of upload, multipart, unsupported method and mixed raw/structured bodies;
-- stale documents and forms after navigation;
+- stale documents, responses and forms after failed or completed navigation;
+- automatic selection of one enabled submitter, explicit choice among several and disabled-fieldset enforcement;
+- wire encoding of supported successful controls, including empty-index multiple-select pairs;
+- same-origin enforcement by default with explicit additional-origin configuration;
 - direct integration as an ordinary Kaly Tests resource.
 
 The harness requires no Kaly framework, Symfony FrameworkBundle or real network service. Its fixture is a standalone PSR-15 handler.
@@ -102,7 +105,7 @@ It rejects rather than approximates:
 - editing disabled or readonly controls;
 - ambiguous forms or submitters.
 
-This is deliberately not a simulation of every HTML/browser edge case.
+This is deliberately not a simulation of every HTML/browser edge case. The supported wire representation preserves empty-index multiple-select pairs rather than rebuilding them as PHP numeric indexes; exotic name collisions remain rejected or outside the supported surface.
 
 ## Answer 1: is a WebClient necessary?
 

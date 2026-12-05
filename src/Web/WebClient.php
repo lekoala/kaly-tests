@@ -26,18 +26,21 @@ final class WebClient
     private readonly Psr15Browser $browser;
     private readonly WebClientState $state;
     private ?WebDocument $document = null;
+    private bool $responseCurrent = false;
 
     /**
      * @param array<string, mixed> $server CGI-style server parameters such as HTTP_HOST
+     * @param list<string> $allowedOrigins additional origins intentionally routed to the same in-process handler
      */
     public function __construct(
         RequestHandlerInterface $handler,
         ServerRequestFactoryInterface $serverRequestFactory,
         StreamFactoryInterface $streamFactory,
         array $server = [],
+        array $allowedOrigins = [],
     ) {
         $this->state = new WebClientState();
-        $this->browser = new Psr15Browser($handler, $serverRequestFactory, $streamFactory, $server);
+        $this->browser = new Psr15Browser($handler, $serverRequestFactory, $streamFactory, $server, $allowedOrigins);
         $this->browser->followRedirects(false);
     }
 
@@ -63,6 +66,8 @@ final class WebClient
         ?string $content = null,
         array $server = [],
     ): self {
+        $this->invalidate();
+
         try {
             $this->browser->request($method, $uri, $parameters, [], $server, $content);
         } catch (WebException $exception) {
@@ -71,20 +76,22 @@ final class WebClient
             throw new WebException('Unable to perform the web request: ' . $exception->getMessage(), 0, $exception);
         }
 
-        $this->invalidate();
+        $this->responseCurrent = true;
 
         return $this;
     }
 
     public function followRedirect(): self
     {
+        $this->invalidate();
+
         try {
             $this->browser->followRedirect();
         } catch (LogicException $exception) {
             throw new WebException('Unable to follow a redirect: ' . $exception->getMessage(), 0, $exception);
         }
 
-        $this->invalidate();
+        $this->responseCurrent = true;
 
         return $this;
     }
@@ -92,6 +99,7 @@ final class WebClient
     public function followLink(string $selector): self
     {
         $link = $this->document()->link($selector);
+        $this->invalidate();
 
         try {
             $this->browser->click($link);
@@ -99,13 +107,15 @@ final class WebClient
             throw new WebException('Unable to follow link ' . $selector . ': ' . $exception->getMessage(), 0, $exception);
         }
 
-        $this->invalidate();
+        $this->responseCurrent = true;
 
         return $this;
     }
 
     public function response(): ResponseInterface
     {
+        $this->assertResponseCurrent();
+
         try {
             $response = $this->browser->getResponse();
         } catch (BadMethodCallException $exception) {
@@ -121,6 +131,8 @@ final class WebClient
 
     public function currentUrl(): string
     {
+        $this->assertResponseCurrent();
+
         try {
             return $this->browser->getInternalRequest()->getUri();
         } catch (BadMethodCallException $exception) {
@@ -160,17 +172,26 @@ final class WebClient
     /**
      * @internal
      */
-    public function submitBrowserForm(Form $form, ?string $uri = null): void
+    public function submitBrowserForm(Form $form, ?string $uri = null, ?string $encodedBody = null): void
     {
+        $this->invalidate();
+
         try {
-            $this->browser->request($form->getMethod(), $uri ?? $form->getUri(), $form->getPhpValues(), []);
+            $this->browser->request(
+            $form->getMethod(),
+            $uri ?? $form->getUri(),
+            [],
+            [],
+            $form->getMethod() === 'POST' ? ['CONTENT_TYPE' => 'application/x-www-form-urlencoded'] : [],
+            $form->getMethod() === 'POST' ? $encodedBody : null,
+        );
         } catch (WebException $exception) {
             throw $exception;
         } catch (Throwable $exception) {
             throw new WebException('Unable to submit form: ' . $exception->getMessage(), 0, $exception);
         }
 
-        $this->invalidate();
+        $this->responseCurrent = true;
     }
 
     /**
@@ -184,6 +205,14 @@ final class WebClient
     private function invalidate(): void
     {
         $this->document = null;
+        $this->responseCurrent = false;
         $this->state->invalidate();
+    }
+
+    private function assertResponseCurrent(): void
+    {
+        if (!$this->responseCurrent) {
+            throw new WebException('No current web response is available; the last navigation did not complete successfully.');
+        }
     }
 }

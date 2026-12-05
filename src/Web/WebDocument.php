@@ -117,6 +117,11 @@ final class WebDocument
     {
         $nodes = $this->unique($matches, $description);
 
+        $node = $nodes->getNode(0);
+        if (!$node instanceof DOMElement || $node->nodeName !== 'form') {
+            throw new WebException(sprintf('%s does not identify a form element in %s.', $description, $this->url));
+        }
+
         try {
             $form = $nodes->form();
         } catch (InvalidArgumentException|LogicException $exception) {

@@ -20,11 +20,13 @@ use function implode;
 use function in_array;
 use function is_scalar;
 use function parse_str;
+use function parse_url;
 use function rawurlencode;
 use function sprintf;
 use function str_replace;
 use function str_starts_with;
 use function strtoupper;
+use function strtolower;
 use function substr;
 
 /**
@@ -40,12 +42,22 @@ use function substr;
  */
 final class Psr15Browser extends AbstractBrowser
 {
+    private ?string $origin = null;
+
+    /** @var list<string> */
+    private readonly array $allowedOrigins;
+
+    /**
+     * @param list<string> $allowedOrigins
+     */
     public function __construct(
         private readonly RequestHandlerInterface $handler,
         private readonly ServerRequestFactoryInterface $serverRequestFactory,
         private readonly StreamFactoryInterface $streamFactory,
         array $server = [],
+        array $allowedOrigins = [],
     ) {
+        $this->allowedOrigins = array_map($this->normalizeOrigin(...), $allowedOrigins);
         parent::__construct($server);
     }
 
@@ -63,6 +75,8 @@ final class Psr15Browser extends AbstractBrowser
         if ($request->getContent() !== null && $request->getParameters() !== []) {
             throw new WebException('A raw request body and structured request parameters cannot be represented faithfully together; choose one.');
         }
+
+        $this->assertAllowedOrigin($request->getUri());
 
         $method = strtoupper($request->getMethod());
         $server = $request->getServer();
@@ -126,9 +140,41 @@ final class Psr15Browser extends AbstractBrowser
 
         if ($parameters !== [] && !in_array($method, ['GET', 'HEAD', 'OPTIONS', 'TRACE'], true)) {
             $serverRequest = $serverRequest->withParsedBody($parameters);
+        } elseif ($content !== null && str_starts_with(strtolower($serverRequest->getHeaderLine('Content-Type')), 'application/x-www-form-urlencoded')) {
+            parse_str($content, $parsedBody);
+            $serverRequest = $serverRequest->withParsedBody($parsedBody);
         }
 
         return $serverRequest;
+    }
+
+    private function assertAllowedOrigin(string $uri): void
+    {
+        $origin = $this->normalizeOrigin($uri);
+        if ($this->origin === null) {
+            $this->origin = $origin;
+
+            return;
+        }
+
+        if ($origin !== $this->origin && !in_array($origin, $this->allowedOrigins, true)) {
+            throw new WebException(sprintf('Cross-origin navigation from %s to %s is refused; configure the additional origin explicitly.', $this->origin, $origin));
+        }
+    }
+
+    private function normalizeOrigin(string $uri): string
+    {
+        $scheme = strtolower((string) parse_url($uri, PHP_URL_SCHEME));
+        $host = strtolower((string) parse_url($uri, PHP_URL_HOST));
+        if ($scheme === '' || $host === '') {
+            throw new WebException(sprintf('Unable to determine the origin of %s.', $uri));
+        }
+
+        $port = parse_url($uri, PHP_URL_PORT);
+        $default = ($scheme === 'https' && $port === 443) || ($scheme === 'http' && $port === 80);
+        $suffix = $port === null || $default ? '' : ':' . $port;
+
+        return $scheme . '://' . $host . $suffix;
     }
 
     protected function filterResponse(object $response): BrowserKitResponse

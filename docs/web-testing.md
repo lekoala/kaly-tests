@@ -136,12 +136,13 @@ Useful reads:
 
 ```php
 expect($form->value('email'))->toBe('ada@example.test');
+expect($form->attribute('email', 'aria-invalid'))->toBe('true');
 expect($form->hasField('password'))->toBeFalse();
 expect($form->isDisabled('email'))->toBeFalse();
 expect($form->values())->toHaveKey('csrf');
 ```
 
-Submission derives behavior from the document:
+Submission derives behavior from the document. One enabled submitter is selected automatically; several enabled submitters require the explicit second argument, and a form with no enabled submitter is rejected rather than masquerading as a user-accessible operation:
 
 ```php
 $form->submit(['email' => 'new@example.test']);
@@ -173,8 +174,11 @@ $form->submit(['form' => ['email' => 'ada@example.test']]);
 - single and multiple selects, including invalid-choice rejection;
 - nested leaf names such as `form[email]`;
 - controls associated through the HTML `form` attribute;
+- submitters disabled directly or through a disabled `fieldset`;
 - multiple submit buttons through an exact explicit submitter;
 - submitter-specific `formaction` and `formmethod`.
+
+POST form bodies preserve the ordered successful-control shape closely enough for supported controls, including empty-index multiple-select pairs such as `tags%5B%5D=a`; PHP-parsed parameters remain available through PSR-7. Names and values are form-url-encoded rather than rebuilt through `http_build_query()` from already parsed PHP arrays.
 
 GET form submission follows browser behavior: successful controls **replace** the query string of the action. DomCrawler merges the original action query instead; Kaly corrects that operation because preserving unrelated parameters would make the test claim browser behavior that a browser does not perform.
 
@@ -191,6 +195,7 @@ These operations throw `WebException` instead of being approximated:
 - setting an unknown field;
 - setting a compound control without nested values;
 - ambiguous submitters;
+- implicit submission when no enabled submitter exists;
 - raw structured parameters combined with an explicit raw request body.
 
 Malformed transport contracts remain available through the lower-level `request()` API when exact bytes or headers are the subject.
@@ -204,7 +209,7 @@ expectResponse($web->response())->toHaveStatus(303);
 $web->followRedirect();
 ```
 
-BrowserKit implements the usual conversion to GET for 301/302/303 and preserves method plus request parameters for 307/308. Cookies are owned by BrowserKit's cookie jar and follow domain, path, secure and expiration semantics. Cross-origin URLs are still handled in-process: no socket or external network request is created, and cookies do not cross origins.
+BrowserKit implements the usual conversion to GET for 301/302/303 and preserves method plus request parameters for 307/308. Cookies are owned by BrowserKit's cookie jar and follow domain, path, secure and expiration semantics. Cross-origin navigation is refused by default even though every request remains in-process. Applications intentionally using several hosts can pass exact additional origins as the optional fifth `WebClient` constructor argument. Cookies still do not cross origins.
 
 ## Assertions and diagnostics
 

@@ -18,6 +18,7 @@ use TypeError;
 
 use function array_map;
 use function count;
+use function implode;
 use function in_array;
 use function is_array;
 use function is_bool;
@@ -26,6 +27,7 @@ use function is_string;
 use function sprintf;
 use function strtolower;
 use function trim;
+use function urlencode;
 
 /**
  * One HTML form extracted from the rendered response.
@@ -80,7 +82,23 @@ final class WebForm
     {
         $this->assertCurrent();
 
-        return $this->field($name)->isDisabled();
+        return $this->field($name)->isDisabled() || $this->hasDisabledFieldset($name);
+    }
+
+    public function attribute(string $name, string $attribute): ?string
+    {
+        $this->assertCurrent();
+        $controls = $this->controlsNamed($name);
+        if ($controls === []) {
+            throw new WebException(sprintf('Field %s does not identify an HTML control in form %s.', $name, $this->identifier));
+        }
+        if (count($controls) !== 1) {
+            throw new WebException(sprintf('Field %s identifies %d controls in form %s; attributes require exactly one control.', $name, count($controls), $this->identifier));
+        }
+
+        $control = $controls[0];
+
+        return $control->hasAttribute($attribute) ? $control->getAttribute($attribute) : null;
     }
 
     /**
@@ -100,8 +118,9 @@ final class WebForm
 
         $normalized = $this->normalizeValues($values);
 
-        $submittedForm = $submitter === null ? $this->form : $this->formForSubmitter($submitter);
-        $this->assertSupportedTransport($submittedForm->getMethod(), $this->submitterEnctype($submitter));
+        $submitterNode = $submitter === null ? $this->defaultSubmitterNode() : $this->submitterNode($submitter);
+        $submittedForm = $this->formForSubmitterNode($submitterNode);
+        $this->assertSupportedTransport($submittedForm->getMethod(), $this->submitterEnctype($submitterNode));
 
         try {
             $submittedForm->setValues($normalized);
@@ -109,7 +128,7 @@ final class WebForm
             throw new WebException(sprintf('Unable to apply values to form %s: %s', $this->identifier, $exception->getMessage()), 0, $exception);
         }
 
-        $this->client->submitBrowserForm($submittedForm, $this->submissionUri($submittedForm));
+        $this->client->submitBrowserForm($submittedForm, $this->submissionUri($submittedForm), $this->encodedValues($submittedForm));
 
         return $this->client;
     }
@@ -152,7 +171,7 @@ final class WebForm
             return;
         }
 
-        if ($target->isDisabled()) {
+        if ($target->isDisabled() || $this->hasDisabledFieldset($name)) {
             throw new WebException(sprintf('Field %s in form %s is disabled and cannot be submitted.', $name, $this->identifier));
         }
         if ($this->isReadonly($name)) {
@@ -286,20 +305,80 @@ final class WebForm
             throw new WebException(sprintf('Unable to resolve the GET action of form %s.', $this->identifier));
         }
 
-        $query = http_build_query($form->getPhpValues(), '', '&');
+        $query = $this->encodedValues($form);
 
         return $query === '' ? $base : $base . '?' . $query;
     }
 
-    private function formForSubmitter(string $submitter): Form
+    private function encodedValues(Form $form): string
     {
-        $node = $this->submitterNode($submitter);
+        $pairs = [];
+        foreach ($form->getValues() as $name => $value) {
+            $name = (string) $name;
+            if (is_array($value)) {
+                foreach ($value as $item) {
+                    if (!is_scalar($item) || is_bool($item)) {
+                        throw new WebException(sprintf('Field %s in form %s cannot be encoded as a scalar form value.', $name, $this->identifier));
+                    }
+                    $pairs[] = urlencode($name . '[]') . '=' . urlencode((string) $item);
+                }
+                continue;
+            }
 
+            if (!is_scalar($value) || is_bool($value)) {
+                throw new WebException(sprintf('Field %s in form %s cannot be encoded as a scalar form value.', $name, $this->identifier));
+            }
+            $pairs[] = urlencode($name) . '=' . urlencode((string) $value);
+        }
+
+        return implode('&', $pairs);
+    }
+
+    private function formForSubmitterNode(DOMElement $node): Form
+    {
         try {
             return new Form($node, $this->pageUrl, null, $this->baseHref);
         } catch (LogicException|InvalidArgumentException $exception) {
-            throw new WebException(sprintf('Submitter %s in form %s cannot be used: %s', $submitter, $this->identifier, $exception->getMessage()), 0, $exception);
+            throw new WebException(sprintf('Submitter %s in form %s cannot be used: %s', $node->getAttribute('name') ?: $node->getAttribute('id'), $this->identifier, $exception->getMessage()), 0, $exception);
         }
+    }
+
+    private function defaultSubmitterNode(): DOMElement
+    {
+        $matches = [];
+        foreach ($this->submitterCandidates() as $node) {
+            if (!$this->isEffectivelyDisabled($node)) {
+                $matches[] = $node;
+            }
+        }
+
+        if ($matches === []) {
+            throw new WebException(sprintf('Form %s has no enabled submitter; implicit submission is not supported because it cannot be distinguished from a user-inaccessible operation.', $this->identifier));
+        }
+        if (count($matches) !== 1) {
+            throw new WebException(sprintf('Form %s has %d enabled submitters; choose one explicitly.', $this->identifier, count($matches)));
+        }
+
+        return $matches[0];
+    }
+
+    /** @return list<DOMElement> */
+    private function submitterCandidates(): array
+    {
+        $xpath = new DOMXPath($this->document());
+        $nodes = $xpath->query('//input | //button');
+        if ($nodes === false) {
+            return [];
+        }
+
+        $matches = [];
+        foreach ($nodes as $node) {
+            if ($node instanceof DOMElement && $this->isAssociatedControl($node) && $this->isSubmitterType($node)) {
+                $matches[] = $node;
+            }
+        }
+
+        return $matches;
     }
 
     private function submitterNode(string $submitter): DOMElement
@@ -327,7 +406,7 @@ final class WebForm
         }
 
         $node = $matches[0];
-        if ($node->hasAttribute('disabled')) {
+        if ($this->isEffectivelyDisabled($node)) {
             throw new WebException(sprintf('Submitter %s in form %s is disabled.', $submitter, $this->identifier));
         }
 
@@ -349,15 +428,61 @@ final class WebForm
         return in_array(strtolower($node->getAttribute('type')), ['submit', 'image'], true);
     }
 
-    private function submitterEnctype(?string $submitter): ?string
+    private function submitterEnctype(DOMElement $node): ?string
     {
-        if ($submitter === null) {
-            return null;
+        return $node->getAttribute('formenctype') ?: null;
+    }
+
+    private function isEffectivelyDisabled(DOMElement $node): bool
+    {
+        if ($node->hasAttribute('disabled')) {
+            return true;
         }
 
-        $node = $this->submitterNode($submitter);
+        $ancestor = $node->parentNode;
+        while ($ancestor instanceof DOMElement) {
+            if ($ancestor->nodeName === 'fieldset' && $ancestor->hasAttribute('disabled') && !$this->isInFirstLegend($node, $ancestor)) {
+                return true;
+            }
+            $ancestor = $ancestor->parentNode;
+        }
 
-        return $node->getAttribute('formenctype') ?: null;
+        return false;
+    }
+
+    private function isInFirstLegend(DOMElement $node, DOMElement $fieldset): bool
+    {
+        $legend = null;
+        foreach ($fieldset->childNodes as $child) {
+            if ($child instanceof DOMElement && $child->nodeName === 'legend') {
+                $legend = $child;
+                break;
+            }
+        }
+        if (!$legend instanceof DOMElement) {
+            return false;
+        }
+
+        $current = $node;
+        while ($current->parentNode instanceof DOMElement) {
+            if ($current->parentNode->isSameNode($legend)) {
+                return true;
+            }
+            $current = $current->parentNode;
+        }
+
+        return false;
+    }
+
+    private function hasDisabledFieldset(string $name): bool
+    {
+        foreach ($this->controlsNamed($name) as $node) {
+            if ($this->isEffectivelyDisabled($node)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function isReadonly(string $name): bool

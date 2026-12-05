@@ -38,7 +38,7 @@ final class WebFixtureHandler implements RequestHandlerInterface
             '/' => new Response(200, ['content-type' => 'text/html'], self::homeHtml()),
             '/save-profile' => $this->saveProfile($request),
             '/profile' => $this->profile($request),
-            '/based' => new Response(200, ['content-type' => 'text/html'], '<html><head><base href="/app/"></head><body><form name="based" action="save" method="post"><input name="inside" value="yes"></form><a id="based-link" href="next">next</a></body></html>'),
+            '/based' => new Response(200, ['content-type' => 'text/html'], '<html><head><base href="/app/"></head><body><form name="based" action="save" method="post"><input name="inside" value="yes"><input type="submit" value="Go"></form><a id="based-link" href="next">next</a></body></html>'),
             '/app/save' => new Response(200, ['content-type' => 'text/html'], '<html><main>based save</main></html>'),
             '/app/next' => new Response(200, ['content-type' => 'text/html'], '<html><main>based next</main></html>'),
             '/search' => new Response(200, ['content-type' => 'text/html'], '<html><body><pre id="echo">' . htmlspecialchars(json_encode($request->getQueryParams()) ?: '') . '</pre></body></html>'),
@@ -108,16 +108,21 @@ final class WebFixtureHandler implements RequestHandlerInterface
     <input type="submit" name="save" value="Save">
 </form>
 <input form="profile-form" name="external" value="outside">
-<form name="search" action="/search?existing=1" method="get"><input name="q" value="initial"></form>
+<form name="search" action="/search?existing=1" method="get"><input name="q" value="initial"><input type="submit" value="Search"></form>
 <form name="duplicate" action="/"></form><form id="duplicate" action="/"></form>
-<form name="upload" action="/upload" method="post" enctype="multipart/form-data"><input type="file" name="asset"></form>
-<form name="put" action="/put" method="put"><input name="title"></form>
-<form name="repeated" action="/" method="post"><input type="checkbox" name="colors[]" value="red"></form>
-<form name="duplicate-text" action="/" method="post"><input name="title" value="one"><input name="title" value="two"></form>
+<form name="upload" action="/upload" method="post" enctype="multipart/form-data"><input type="file" name="asset"><input type="submit" value="Upload"></form>
+<form name="put" action="/put" method="put"><input name="title"><input type="submit" value="Save"></form>
+<form name="repeated" action="/" method="post"><input type="checkbox" name="colors[]" value="red"><input type="submit" value="Save"></form>
+<form name="duplicate-text" action="/" method="post"><input name="title" value="one"><input name="title" value="two"><input type="submit" value="Save"></form>
 <form name="actions" action="/default" method="post">
     <input name="title" value="Draft">
     <button type="submit" name="saveAction" value="save">Save</button>
     <button type="submit" name="deleteAction" value="delete" formaction="/delete" formmethod="post">Delete</button>
+</form>
+<form name="fieldset-actions" action="/default" method="post">
+    <input name="title" value="Draft">
+    <fieldset disabled><button type="submit" name="blockedAction" value="blocked">Blocked</button></fieldset>
+    <button type="submit" name="allowedAction" value="allowed">Allowed</button>
 </form>
 </body>
 </html>
@@ -137,12 +142,12 @@ function webFailure(callable $callback): WebException
     exit(1);
 }
 
-function createWebFixture(): array
+function createWebFixture(array $allowedOrigins = []): array
 {
     $handler = new WebFixtureHandler();
     $factory = new Psr17Factory();
 
-    return [$handler, new WebClient($handler, $factory, $factory)];
+    return [$handler, new WebClient($handler, $factory, $factory, [], $allowedOrigins)];
 }
 
 [$handler, $web] = createWebFixture();
@@ -197,6 +202,10 @@ $failure = webFailure(static fn () => $web->form('repeated')->submit());
 check(str_contains($failure->getMessage(), 'repeated [] controls'), 'Repeated array controls other than multiple selects are rejected explicitly.');
 $failure = webFailure(static fn () => $web->form('duplicate-text')->submit());
 check(str_contains($failure->getMessage(), 'appears several times'), 'Duplicate non-radio controls are rejected rather than silently overwritten.');
+$failure = webFailure(static fn () => $web->form('duplicate')->submit());
+check(str_contains($failure->getMessage(), 'Ambiguous') || str_contains($failure->getMessage(), 'exactly one'), 'Ambiguous forms fail before submitter resolution.');
+checkSame(null, $form->attribute('email', 'aria-invalid'), 'Missing field attributes remain distinct from empty values through the form accessor.');
+checkSame('email', $form->attribute('email', 'name'), 'Form field attributes can be inspected without rebuilding a CSS selector.');
 
 $staleDocument = $web->document();
 $staleForm = $web->form('profile');
@@ -208,7 +217,7 @@ $form->submit([
     'plan' => 'pro',
     'color' => 'blue',
     'tags' => ['b'],
-], 'save');
+]);
 checkSame(303, $web->response()->getStatusCode(), 'Redirects remain explicit by default.');
 checkSame('/profile?saved=1', $web->response()->getHeaderLine('location'), 'The original redirect response remains inspectable.');
 $submitted = $handler->records[1];
@@ -229,9 +238,12 @@ check(!isset($parsed['beta']), 'An initially unchecked checkbox remains omitted.
 checkSame('pro', $parsed['plan'] ?? null, 'Radio group submission uses the selected value.');
 checkSame('blue', $parsed['color'] ?? null, 'Select submission uses the selected value.');
 checkSame(['b'], $parsed['tags'] ?? null, 'Multiple select submission uses selected values.');
-checkSame('Save', $parsed['save'] ?? null, 'An explicit submitter contributes its name and value.');
+checkSame('Save', $parsed['save'] ?? null, 'A single eligible submitter is selected automatically and contributes its value.');
 checkSame('application/x-www-form-urlencoded', $submitted['contentType'], 'POST forms use urlencoded transport.');
 check(str_contains($submitted['body'], 'csrf=token-123'), 'The wire body contains the hidden default value.');
+check(str_contains($submitted['body'], 'tags%5B%5D=b'), 'The wire body preserves multiple-select empty-index semantics.');
+check(!str_contains($submitted['body'], 'tags%5B0%5D='), 'The wire body is not lossily rebuilt with numeric multiple-select indexes.');
+
 
 $failure = webFailure(static fn () => $staleDocument->count('main'));
 check(str_contains($failure->getMessage(), 'stale'), 'A document snapshot cannot be reused after navigation.');
@@ -268,9 +280,16 @@ $redirected = $redirectHandler->records[1];
 checkSame('POST', $redirected['method'], 'BrowserKit preserves the method for a 307 redirect.');
 checkSame(['x' => '1'], $redirected['parsed'], 'BrowserKit preserves urlencoded parameters for a 307 redirect.');
 
-$web->visit('http://external.test/echo');
-$external = $handler->records[count($handler->records) - 1];
-checkSame('external.test', $external['host'], 'Cross-origin URLs remain inside the in-process handler and never open a network connection.');
+$failure = webFailure(static fn () => $web->visit('http://external.test/echo'));
+check(str_contains($failure->getMessage(), 'Cross-origin'), 'Cross-origin navigation is refused by default.');
+$failure = webFailure(static fn () => $web->response());
+check(str_contains($failure->getMessage(), 'did not complete'), 'A failed navigation does not leave a valid-looking stale response.');
+
+[$externalHandler, $externalWeb] = createWebFixture(['http://external.test']);
+$externalWeb->visit('/');
+$externalWeb->visit('http://external.test/echo');
+$external = $externalHandler->records[count($externalHandler->records) - 1];
+checkSame('external.test', $external['host'], 'Explicitly allowed origins remain inside the in-process handler and never open a network connection.');
 check(!isset($external['cookies']['session']), 'BrowserKit cookie ownership prevents localhost cookies crossing origins.');
 
 [$rawHandler, $rawWeb] = createWebFixture();
@@ -281,11 +300,19 @@ checkSame('', $raw['contentType'], 'Raw lower-level requests do not silently gai
 
 [$actionHandler, $actionWeb] = createWebFixture();
 $actionWeb->visit('/');
+$failure = webFailure(static fn () => $actionWeb->form('actions')->submit(['title' => 'Updated']));
+check(str_contains($failure->getMessage(), 'choose one explicitly'), 'Several eligible submitters require an explicit choice.');
 $actionWeb->form('actions')->submit(['title' => 'Updated'], 'deleteAction');
 $last = $actionHandler->records[1];
 checkSame('/delete', $last['path'], 'A submitter-specific formaction is honored.');
 checkSame('delete', ($last['parsed']['deleteAction'] ?? null), 'A named submitter contributes its value.');
 checkSame('Updated', ($last['parsed']['title'] ?? null), 'Submitter-specific submission keeps ordinary controls.');
+[$fieldsetHandler, $fieldsetWeb] = createWebFixture();
+$fieldsetWeb->visit('/');
+$failure = webFailure(static fn () => $fieldsetWeb->form('fieldset-actions')->submit([], 'blockedAction'));
+check(str_contains($failure->getMessage(), 'disabled'), 'A submitter inside a disabled fieldset cannot be used.');
+$fieldsetWeb->form('fieldset-actions')->submit(['title' => 'Fieldset']);
+checkSame('allowed', $fieldsetHandler->records[1]['parsed']['allowedAction'] ?? null, 'A single eligible submitter outside a disabled fieldset is selected automatically.');
 
 [$baseHandler, $baseWeb] = createWebFixture();
 $baseWeb->visit('/based')->form('based')->submit();
@@ -318,7 +345,7 @@ final class RunnerWebHandler implements RequestHandlerInterface
         $this->requests++;
 
         if ($request->getUri()->getPath() === '/') {
-            return new Response(200, ['content-type' => 'text/html'], '<form name="login" method="post" action="/login"><input type="hidden" name="csrf" value="yes"><input name="email"></form>');
+            return new Response(200, ['content-type' => 'text/html'], '<form name="login" method="post" action="/login"><input type="hidden" name="csrf" value="yes"><input name="email"><input type="submit" value="Login"></form>');
         }
 
         return new Response(303, ['location' => '/done'], '');
