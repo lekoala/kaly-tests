@@ -20,6 +20,7 @@ use function mkdir;
 use function preg_match;
 use function preg_replace;
 use function realpath;
+use function str_replace;
 use function str_starts_with;
 use function strrpos;
 use function strtoupper;
@@ -402,6 +403,9 @@ final class MutationCommand
 
     private function withinPath(string $path, string $directory): bool
     {
+        $path = str_replace('\\', '/', $path);
+        $directory = str_replace('\\', '/', $directory);
+
         return $path === $directory || str_starts_with($path, rtrim($directory, '/') . '/');
     }
 
