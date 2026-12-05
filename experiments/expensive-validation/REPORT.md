@@ -5,105 +5,88 @@ Status: experimental research only; no production behavior changed
 
 ## Executive conclusion
 
-The spike supports a negative answer for the current case-level portable evidence design as the center of Kaly Tests.
+The measurements do **not** justify unconditional removal of durable validation evidence yet. They do justify rejecting the current case-level portable evidence design as the center of the runner: it is too fine-grained for realistic application validation, excludes most resource-dependent workloads and treats environmental compatibility as a stricter attestation problem than everyday development requires.
 
-The largest measured saving came from reusing a prepared PostgreSQL artifact, not from reusing a verdict. In the PostgreSQL workload, median fresh preparation was 994.8 ms while cloning the protected reference database cost 48.0 ms. Preparation reuse saved 946.7 ms before any evidence mechanism. Fresh validation on the clone cost 92.0 ms; skipping that validation through compatible evidence could add only about 91.9 ms of hypothetical saving. Evidence therefore addressed the smaller part of this workload while introducing the harder correctness problem.
+The revised direction worth testing is a **development-only evidence model**:
 
-The deterministic corpus showed that content-addressed evidence can be cheap relative to a sufficiently expensive validation: median validation was 813.0 ms and median evidence verification was 34.7 ms. However, when only one independent corpus element changed, validating that element cost 5.4 ms. Ordinary impact-based execution captures most of that saving without claiming a reusable verdict. Evidence is mainly useful for no-change or inequivalent-change situations that selection cannot classify, not as a substitute for impact selection.
+- targeted execution and conservative impact selection first;
+- coarse input boundaries instead of exhaustive per-case class declarations;
+- explicit project-defined compatibility policy and validation epoch;
+- controlled application-owned resource contracts rather than automatic resource exclusion;
+- small local persistent validation records with original execution provenance;
+- complete fresh reference validation as the independent safety net.
 
-Recommendation: **extract/remove the current portable evidence feature from the production runner and keep validation records outside the runner as an experiment**. If evidence is redesigned later, start from coarse content-addressed validation boundaries and explicitly controlled resource artifacts, not from per-case class declarations. Invest first in prepared-resource reuse, resource recipes, selection and parallel execution.
+This evidence must remain an optimization for everyday development. It is not release certification and must never be presented as equivalent to a complete fresh reference run.
 
-This is closest to architecture option **D**, with the useful part of option **B** kept outside the runner. It is not a recommendation to build option C inside the current public API.
+The economics are workload-dependent. In the deterministic corpus, verification cost about 49.0 ms against 765.2 ms of prepared validation, so compatible no-change evidence could be useful. In the PostgreSQL workload, preparation reuse captured the dominant cost: fresh preparation was 779.8 ms while cloning a protected reference cost 36.3 ms. Compatible verdict evidence could add only about 90.2 ms beyond cloning in that particular workload. That does **not** prove verdict reuse is generally unhelpful; it proves that preparation-heavy database scenarios must keep preparation reuse and verdict reuse separate.
+
+Recommendation: **redesign around the simplified project-level model and evaluate it on a real expensive application workload**. Retain the current mechanism only as experimental input to that redesign, not as a production-proven contract. If the simplified model still provides no practical saving on real application validation, remove or extract it.
 
 ## Method and reproducibility
 
-The experimental harness is contained in this directory and is independent of the production runner:
+The experimental harness is independent of the production runner:
 
 ```sh
+php experiments/expensive-validation/run.php compatibility
 php experiments/expensive-validation/run.php corpus --repeat=3
 php experiments/expensive-validation/run.php postgres --repeat=3
 php experiments/expensive-validation/run.php all --repeat=3
 ```
 
-Raw reference measurements are in [`measurements.json`](measurements.json). Numbers below are medians in milliseconds unless stated otherwise. The machine was this session's Linux VM with PHP 8.4.15. PostgreSQL measurements used a disposable `postgres:16-alpine` Docker container, image `postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d`, through PDO over the container network.
+Raw reference measurements are in [`measurements.json`](measurements.json). Numbers below are medians in milliseconds unless stated otherwise. The machine was this session's Linux VM with PHP 8.4.15. PostgreSQL measurements used a disposable `postgres:16-alpine` Docker container, image `postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d`, published on a loopback host port and reached through `pdo_pgsql`.
 
 No sleeps or artificial delay loops were used. Every shadow scenario still executed fresh validation; accepted experimental evidence never skipped the validation being audited.
 
-## 1. Current implementation inspection
+## 1. Why the current implementation is the wrong center
 
-### What the current evidence model does
+The production implementation currently fingerprints the test file, explicit classes passed to `reusable()`, exact `dependsOnFiles()` entries, bootstrap/resource files, Composer metadata, engine source, runtime/environment details, scalar/array datasets, execution mode and optional environment identity. It writes compact per-case records with assertion counts and producer provenance.
 
-The production implementation currently fingerprints:
+Useful ideas worth preserving conceptually:
 
-- the test file;
-- explicit classes passed to `reusable()`, resolved through Composer without autoloading;
-- exact files passed to `dependsOnFiles()`;
-- bootstrap/resources files and Composer metadata when present;
-- engine source and PHP/platform/extension/ini conditions;
-- scalar/array dataset identity;
-- execution mode;
-- an optional explicit environment identity.
+- separate provenance from the trust decision;
+- missing, corrupt, incompatible or uncertain inputs are misses;
+- previous failures and incomplete runs are never reusable successes;
+- a commit is provenance, not necessarily an input;
+- characterization and measurement are not verdicts.
 
-It then writes compact per-case records with assertion counts and original producer/commit provenance. Verification is conservative: missing, corrupt, untrusted, incompatible or unstable evidence causes fresh execution. Previous failures execute again, and incomplete-run protection remains independent of evidence.
+The mismatch is structural:
 
-### Useful ideas worth preserving conceptually
+- `reusable()` and exact file/class declarations place fragile bookkeeping on every test author;
+- injected resources are automatically ineligible, excluding expensive integration compositions where repeated work matters most;
+- parallel homogeneous-environment attestation, Git Notes transport and matrix publication are large operational mechanisms for a development optimization;
+- exact-file-only boundaries do not fit migrations, template trees, translation directories, generated fixture inputs and application configuration;
+- strict environmental equivalence is stronger than the compatibility guarantee many projects need for everyday development.
 
-- Separate provenance from the manifest publisher.
-- Treat producer trust as record-level metadata rather than trusting a copied manifest blindly.
-- Do not include the Git commit in the input fingerprint; equivalent inputs should survive unrelated commits.
-- Treat missing or uncertain inputs as misses, never as reusable success.
-- Keep previous failures and incomplete runs outside evidence success semantics.
-- Record characterization/provenance separately from fresh execution duration.
-
-### Complexity that does not fit expensive workloads
-
-- `reusable()` plus exact class/file declarations put the dependency-boundary maintenance burden on every test author.
-- Injected resources are ineligible. That is correct for the current proof boundary, but excludes the integration scenarios where avoiding repeated work is most valuable.
-- Parallel correctness requires homogeneous worker environment measurement, startup input rechecks, dataset reconstruction comparison and mutable-ini drift checks. These are sensible controls, but they are a large amount of runner complexity for a feature whose main target is cheap deterministic validation.
-- Git Notes transport, matrix aggregation and publication policy are operational infrastructure rather than execution-engine behavior.
-- Execution-mode-specific evidence prevents accidental sequential/parallel equivalence claims, but further reduces reuse opportunities.
-- Exact-file-only dependencies do not match application inputs such as template directories, translation directories, migrations, fixture generators and configuration trees.
-
-### Resource planning boundary
-
-The planner does compute a useful resource graph before acquisition by reflecting factory parameters. This is sufficient for acquisition order, scope validation and cycle detection. It is not sufficient as a validation-input recipe: migrations, fixture contents, generator parameters, external versions, fixed clocks, seeds and configuration remain opaque inside factory closures.
-
-Consequently, the current graph cannot honestly answer whether two database compositions are equivalent before acquisition. A recipe stamp also cannot prove that a mutable database still contains its prepared state. The PostgreSQL negative control below reproduced that failure directly.
+The planner's resource graph is useful for acquisition order and scope validation, but it is not a validation-input recipe. Migrations, fixture generation, seeds, service versions, fixed clocks and application configuration remain opaque inside factory closures. A recipe stamp also cannot prove that mutable external state is unchanged; the negative control below demonstrates that directly.
 
 ## 2. Workload A — deterministic corpus
 
 ### Shape and boundary
 
-The corpus workload generated 1,200 deterministic files (about 4.3 MB), each containing 180 structured rows: 216,000 rows in total. Validation parsed every row, normalized numeric values through real arithmetic mixing rounds, verified shape invariants and calculated stable per-element output digests plus an aggregate characterization digest. This is generated rather than an existing application corpus; that is a limitation. It is still real CPU and file IO work, with stable element identities and meaningful output characterization.
+The corpus workload generated 1,200 deterministic files (about 4.3 MB), each containing 180 structured rows: 216,000 rows in total. Validation parsed every row, normalized numeric values through real arithmetic mixing rounds, verified shape invariants and calculated stable per-element output digests plus an aggregate characterization digest. This is generated rather than an existing application corpus; that remains a limitation. It is still real CPU and file IO work, with stable element identities and meaningful output characterization.
 
-The evidence boundary was:
-
-- recursive corpus file identity and contents;
-- validator identity/version;
-- row count and mixing-round parameters;
-- PHP runtime version.
-
-No per-class dependency list was required. The aggregate corpus digest is a coarse boundary: one changed element invalidates whole-corpus evidence. Per-element digests were also recorded to compare partial execution and audit behavior.
+The evidence boundary was recursive corpus content, validator identity/version, row count, mixing rounds and PHP runtime. No per-class dependency list was required.
 
 ### Measurements
 
 | Measurement | Median ms | Min | Max |
 | --- | ---: | ---: | ---: |
-| Entirely fresh preparation + validation | 1,013.9 | 836.3 | 1,060.2 |
-| Validation with prepared corpus reused | 813.0 | 683.3 | 853.4 |
-| Evidence production overhead | 37.8 | 34.5 | 54.7 |
-| Evidence lookup/verification | 34.7 | 33.9 | 38.5 |
+| Entirely fresh preparation + validation | 1,015.3 | 830.9 | 1,107.6 |
+| Validation with prepared corpus reused | 765.2 | 646.5 | 778.6 |
+| Evidence production overhead | 40.9 | 34.7 | 52.2 |
+| Evidence lookup/verification | 49.0 | 34.1 | 56.6 |
 
 Derived economics:
 
-- Hypothetical full evidence reuse saving versus prepared validation: **778.2 ms**.
-- Hypothetical full evidence reuse saving versus entirely fresh execution: **979.2 ms**.
-- Evidence production cost: **4.6%** of prepared validation.
-- Verification cost: **4.3%** of prepared validation.
-- One changed independent element validated in **5.4 ms**, saving **807.6 ms** versus validating the whole corpus.
-- A 5% partial audit (60 elements) cost **37.4 ms** and matched prior characterization in the unchanged baseline.
+- Hypothetical no-change evidence saving versus prepared validation: **716.2 ms**.
+- Hypothetical no-change evidence saving versus entirely fresh execution: **966.3 ms**.
+- Evidence production cost: **5.3%** of prepared validation.
+- Verification cost: **6.4%** of prepared validation.
+- One changed independent element was discovered in **38.4 ms** and validated in **5.6 ms**, for **44.0 ms end-to-end**.
+- End-to-end partial execution therefore saved **721.2 ms** versus validating the whole corpus.
+- A 5% partial audit (60 elements) cost **38.3 ms** and matched prior characterization in the unchanged baseline.
 
-The one-element measurement is not a general evidence hit rate. It shows the ceiling already available to precise impact execution when corpus elements are independent. Coarse whole-corpus evidence is simpler but invalidates everything for any input change; per-element evidence is precise but multiplies bookkeeping and approaches a test-case cache again.
+The partial measurement now separates discovery from validation. It shows why evidence should not compete with impact selection for independent changed units: selection already captures most of the saving. Evidence is mainly interesting when the complete boundary is unchanged or when a change is known to be outside the boundary.
 
 ### Shadow verification
 
@@ -115,128 +98,148 @@ The one-element measurement is not a general evidence hit rate. It shows the cei
 | Validator recipe/rounds changed | miss | passed verdict, different characterization | correct conservative miss |
 | Runtime identity changed | miss | passed, same characterization | correct conservative miss |
 
-The new-element case is important semantically: fresh validation still passes because the new element is valid, but prior evidence is not evidence about the enlarged input set. Rejecting it is correct even though the verdict is green.
-
-The partial audit result is only a probabilistic audit. A matching 5% sample does not prove that the other 95% are equivalent.
+The new-element case is semantically important: fresh validation passes because the added element is valid, but prior evidence is not evidence about the enlarged input set. Rejecting it is correct even though the verdict is green.
 
 ## 3. Workload B — PostgreSQL integration
 
 ### Shape and boundary
 
-The PostgreSQL workload used real migrations, deterministic fixtures and SQL validation:
+The PostgreSQL workload used real migrations, deterministic fixtures and SQL validation: 240 authors, 24,000 documents, schema/index creation, deterministic generated rows, join cardinality checks, aggregate invariants and a normalized cohort/output digest.
 
-- 240 authors;
-- 24,000 documents;
-- schema and indexes created by migration SQL;
-- deterministic generated rows;
-- validation through join cardinality, aggregate invariants and a normalized cohort/output digest.
-
-The preparation recipe included migration contents, fixture SQL, generator identity/version/parameters/seed, PostgreSQL image digest and the isolation mode.
-
-The artifact model was deliberately stricter than a mutable shared database:
+The preparation recipe included migration contents, fixture SQL, generator identity/version/parameters/seed, PostgreSQL image digest and isolation mode. The artifact model was deliberately stricter than mutable shared state:
 
 1. prepare a reference database;
 2. disallow connections to it (`datallowconn=false`);
 3. create a disposable clone with `CREATE DATABASE ... TEMPLATE ...` for validation;
 4. drop the clone.
 
-This distinguishes recipe identity, prepared artifact identity, mutable scenario state and execution conditions. A recipe stamp alone is not artifact evidence.
+This separates recipe identity, prepared artifact identity, mutable scenario state and execution conditions.
 
 ### Measurements
 
 | Measurement | Median ms | Min | Max |
 | --- | ---: | ---: | ---: |
-| Entirely fresh preparation + validation | 1,062.3 | 985.7 | 1,139.0 |
-| Fresh database preparation | 994.8 | 920.2 | 1,069.3 |
-| Fresh validation | 67.6 | 65.4 | 69.7 |
-| Reference database preparation, once | 826.0 | — | — |
-| Clone preparation | 48.0 | 36.2 | 59.9 |
-| Validation on clone | 92.0 | 91.6 | 92.5 |
-| Artifact protection verification | 0.65 | 0.10 | 1.19 |
-| Final evidence-record serialization overhead | 0.011 | — | — |
-| Incremental evidence verification after warm connection | 0.12 | 0.09 | 0.14 |
+| Entirely fresh preparation + validation | 845.7 | 842.9 | 978.7 |
+| Fresh database preparation | 779.8 | 777.9 | 912.1 |
+| Fresh validation | 65.9 | 65.1 | 66.7 |
+| Reference database preparation, once | 793.3 | — | — |
+| Clone preparation | 36.3 | 35.7 | 94.7 |
+| Validation on clone | 90.4 | 87.5 | 96.2 |
+| Artifact protection verification | 0.15 | 0.14 | 1.19 |
+| Final evidence-record serialization overhead | 0.013 | — | — |
+| Incremental evidence verification after warm connection | 0.14 | 0.14 | 0.20 |
 
 Derived economics:
 
-- Preparation represented **93.6%** of fresh full time.
-- Clone preparation saved **946.7 ms** versus fresh preparation.
-- Clone plus fresh validation saved **922.3 ms** versus entirely fresh execution.
-- Compatible verdict evidence could add only **91.9 ms** of hypothetical saving beyond cloning.
-- Incremental verdict verification was about **0.1%** of clone validation in this local PDO setup.
+- Preparation represented **92.2%** of fresh full time.
+- Clone preparation saved **743.6 ms** versus fresh preparation.
+- Clone plus fresh validation saved **719.1 ms** versus entirely fresh execution.
+- Compatible verdict evidence could add **90.2 ms** beyond cloning in this workload.
+- Incremental verdict verification was about **0.16%** of clone validation in this local PDO setup.
 
-The evidence serialization overhead excludes the one-time design cost of defining recipes and artifacts. It should not be read as proof that resource evidence is operationally cheap. The dominant costs are specification, correctness and maintenance, not JSON encoding.
+These clone savings are steady-state savings: they assume that the protected reference database already exists. Preparing that reference once cost 793.3 ms, so a short-lived or single-use composition has no preparation saving until the reference cost is amortized. The result must not be generalized to every database workload. Conversely, this preparation-heavy shape must not be used to conclude that expensive verdict reuse is generally useless; workloads dominated by post-preparation validation can have different economics.
 
 ### Shadow verification and negative controls
 
 | Scenario | Hypothetical decision | Fresh execution result | Assessment |
 | --- | --- | --- | --- |
-| Unchanged recipe/artifact/validator | accept | passed, same characterization | correct reuse candidate |
+| Unchanged recipe/artifact/validator | accept | passed, same verdict and characterization | correct reuse candidate |
 | Fixture recipe changed | miss | passed on original fixture | correct conservative miss |
 | Migration recipe changed | miss | passed on original migration | correct conservative miss |
 | Validation recipe tightened | miss | failed under new expectation | correct conservative miss |
 | PostgreSQL image identity changed | miss | passed locally | correct conservative miss |
-| Mutable shared database tampered | naive recipe-only accept; protected artifact reject | failed, different characterization | false reuse exposed |
+| Mutable shared database tampered | recipe-only accept; artifact protection reject | failed, different characterization | false reuse exposed |
 
-The mutable-state control is the central resource finding: a correct recipe hash over a mutable database falsely accepted a database whose contents had been tampered with. Fresh validation failed. The protected reference plus fresh clone model rejected that boundary because the mutable database was not the protected artifact.
+Accepted reuse is now judged against both the fresh verdict and fresh characterization, not merely against whether acceptance was expected. The mutable-state control builds its control record for the same mutable database before tampering. After one row is deleted, recipe-only acceptance would expose false reuse; checking protection of the same artifact rejects it because the mutable database is not protected.
 
-The recipe-change scenarios intentionally simulate input changes at the evidence-boundary level; they do not claim every fixture or migration edit changes every verdict. That is precisely why conservative invalidation is necessary when impact cannot be established.
+## 4. Project compatibility experiment
 
-## 4. Workload C — application-level web validation
+A small logic-only experiment exercised the revised decision contract without simulating expensive execution or claiming cross-platform behavioral evidence. It used a local JSON validation store, a validation key for coarse inputs, original execution provenance, an explicit compatibility policy and a project epoch.
+
+The policy accepted PHP 8.4 on Linux/macOS/WSL/Docker with a PostgreSQL 16.x service contract. All nine decisions were correct:
+
+| Scenario | Expected | Observed |
+| --- | --- | --- |
+| Same project environment | accept | accept |
+| Project-approved alternate platform | accept | accept |
+| Unlisted platform | reject | reject |
+| PHP runtime upgrade | reject | reject |
+| Service contract mismatch | reject | reject |
+| Epoch change | reject | reject |
+| Input change | reject | reject |
+| Previous failure | reject | reject |
+| Incomplete run | reject | reject |
+
+Twenty atomic local-store writes cost 3.64 ms in total and twenty lookups cost 0.51 ms. These numbers only show that local record persistence is not inherently expensive; they are not evidence about validation savings and do not justify a distributed cache.
+
+Important boundary: the experiment does not prove macOS, WSL, Linux and Docker behavior equivalent. It proves only that a project can represent such a compatibility decision explicitly, record the observed environment as provenance, and invalidate records when the policy or epoch changes.
+
+## 5. Application-level web validation limitation
 
 No appropriate consuming application checkout was available in this workspace. The repository's HTTP example verifies a hand-constructed PSR-7 response; it does not boot a real application, route a request, render templates, load translations or touch application database state. Using it as the web benchmark would have been an artificial favorable benchmark, so no application-level timing is reported.
 
-This is a material limitation. The missing workload is also the hardest evidence boundary:
+That missing workload is decisive for the next phase. The simplified model must be evaluated against real expensive targets: regression/evaluation corpora, expensive algorithms, database-intensive scenarios, application-level web cases and resource-dependent compositions. It should not be optimized for inexpensive unit tests merely because their inputs are easy to fingerprint.
 
-- transitive PHP dependencies;
-- dependency-injection configuration;
-- templates and translations;
-- application configuration and environment variables;
-- migrations, fixture state and external services;
-- dynamic discovery and routes;
-- bootstrap and worker execution configuration.
+## 6. Revised architecture proposal
 
-Manual per-class declarations are unlikely to remain complete in such an application. Observed dependencies or coverage could broaden the boundary, but historical traces do not describe new files, removed files or untaken dynamic paths. A reliable application-level evidence design would therefore need broad invalidation or explicit module/resource recipes. That reduces hit rate and further weakens the case for fine-grained portable verdict evidence inside the runner.
+### Two validation policies
 
-## 5. Preparation reuse versus validation reuse
+**Development validation** may use targeted execution, conservative impact selection and compatible previous successful records. Its purpose is fast feedback and reduced redundant work. Reused results must be labelled as reused and keep original provenance.
 
-The mechanisms must remain independent:
+**Reference validation** is complete fresh execution with no verdict reuse. It remains required for periodic audits, integration checks, release gates and required application compositions. A green development run is never a substitute for reference validation.
 
-1. **Fresh execution** is the safety net and the only mode used for actual verdicts in this spike.
-2. **Prepared-resource reuse** avoids repeated acquisition/preparation and then executes fresh validation.
-3. **Impact-based selection** avoids irrelevant validation units when the impact boundary is known.
-4. **Evidence reuse** claims that a prior verdict remains compatible and therefore fresh validation is unnecessary.
-5. **Characterization reuse/audit** compares normalized outputs but does not by itself prove a verdict.
+### Validation identity and compatibility
 
-Measured ordering for PostgreSQL was clear: artifact cloning captured the large preparation saving; evidence could only capture the remaining validation time. For the corpus, precise partial execution captured nearly all savings when one independent element changed; whole-corpus evidence was valuable only when the complete input boundary remained equivalent.
+A record should be addressed by compatible validation inputs, not by machine identity:
 
-## 6. Validation-record semantics
+- validation algorithm and version;
+- coarse input boundary digest;
+- application configuration identity;
+- resource recipe and service contract;
+- project validation epoch where appropriate.
 
-The spike found the three-way separation useful:
+Observed environment is provenance: platform, PHP runtime, service versions and producer identity are recorded for audit. The compatibility policy decides whether the current environment may use a record. Projects may accept Linux, macOS, WSL and Docker as equivalent for a defined composition, or may choose stricter rules for platform-dependent behavior. No universal environment equivalence should be hardcoded.
 
-- **Verdict**: the invariant suite passed. This is the only thing that could theoretically substitute for execution, and it requires the strongest compatibility proof.
-- **Characterization**: deterministic output digests describe what was observed. They helped audit equivalence and detect input/algorithm changes even when the verdict still passed.
-- **Measurement**: wall-clock values are local and historical. They are useful for economics but must never become validation evidence.
+A validation epoch is a broad project-controlled invalidation mechanism. PHP upgrades, major service upgrades or fundamental composition changes can move the epoch and require fresh validation. It does not replace ordinary source/input invalidation.
 
-For corpus workloads, stable per-element digests plus a deterministic aggregate digest are enough for this experiment. No Merkle tree or distributed storage requirement was demonstrated.
+### Resource eligibility
 
-## 7. Architecture alternatives
+Injected resources should not automatically make validation ineligible. They may participate when the application owns an explicit resource contract describing the preparation recipe, service contract, protection/isolation boundary and known mutable assumptions.
 
-| Option | Correctness | Practical savings | Complexity/API cost | Assessment |
+Uncontrolled dependencies, missing inputs, unknown state, prior failures and incomplete runs remain misses. Preparation reuse stays separate from verdict reuse: a cloned prepared database can reduce setup cost even when validation still executes fresh.
+
+### Dependency boundaries
+
+Prefer conservative coarse boundaries:
+
+- files and directories;
+- modules;
+- corpora;
+- resource recipes;
+- application configuration.
+
+Historical measured dependencies may inform these boundaries, but a new coverage engine is not required. Broad invalidation is preferable to fragile incomplete fine-grained bookkeeping.
+
+### Storage and reporting
+
+Use a small local persistent validation store addressed by compatible validation inputs. Keep original execution provenance and characterization. Do not introduce a remote cache service or distributed attestation infrastructure. Ordinary fresh execution should not pay unnecessary evidence overhead. Reused validations must be explicitly distinguishable from fresh executions, and historical assertions/timings must never be reported as newly executed assertions or measurements.
+
+## 7. Architecture comparison
+
+| Option | Correctness posture | Practical value | Cost/complexity | Assessment |
 | --- | --- | --- | --- | --- |
-| A. Retain current case-level evidence | Conservative for declared pure cases; incomplete for resource workloads by design | Poorly aligned with expensive integration costs | High: author declarations, worker attestation, Git Notes operations, parallel rules | Not economically justified as-is |
-| B. Coarse content-addressed boundaries | Good when directories/recipes truly define inputs; broad invalidation is safe | Strong for unchanged corpora/modules; weaker under frequent small changes | Moderate; boundary ownership moves outside individual cases | Promising as an external experiment, not yet a runner feature |
-| C. Evidence for controlled resource compositions | Possible only with protected artifacts/isolated clones and explicit recipes | PostgreSQL verdict saving existed but was smaller than preparation reuse | High; current planner lacks recipe inputs and a new public attestation API would be needed | Not justified yet inside the runner |
-| D. Runner focuses on execution/prepared resources; records move outside | Keeps runner proof boundary small; external records can evolve independently | Captures the largest measured saving through resources/selection | Lowest runner complexity; external tooling opt-in | **Recommended direction** |
-| E. Remove portable evidence entirely | Simplest and safest | Loses possible no-change evidence savings and characterization audit workflow | Lowest total complexity | Acceptable fallback if extraction is not desired |
+| Retain current mechanism unchanged | Conservative for narrow pure cases, but misaligned with resource-heavy targets | Limited by eligibility and author bookkeeping | High public API, worker attestation and transport complexity | Do not expand unchanged |
+| Simplify around project compatibility and coarse boundaries | Explicit assumptions, conservative misses, reference-run safety net | Potentially useful for expensive no-change application validation | Moderate; policy/epoch/store/resource contracts must stay small | **Recommended next experiment** |
+| Extract evidence outside the runner while keeping records experimental | Keeps runner boundary small | Allows iteration without public runner commitment | External integration still needed | Reasonable implementation path |
+| Remove evidence entirely | Simplest and safest | Loses possible no-change savings and characterization workflow | Lowest complexity | Fallback if simplified model fails on real workloads |
 
-## 8. Final recommendation
+## 8. Recommended next step
 
-1. **Do not expand the current portable evidence implementation into resource-dependent production use.** Its eligibility restrictions are coherent, but those restrictions exclude the target economic problem.
-2. **Extract or remove it from the production engine.** If organizational value remains, keep it as an external experimental validation-record tool rather than a runner contract.
-3. **Invest in prepared-resource reuse and explicit resource recipes first.** PostgreSQL preparation dominated the measured cost, and protected-reference/clone semantics were effective without reusing verdicts.
-4. **Use selection for impact reduction.** It already captures most savings for independently selectable units; evidence should not be optimized for hit rate independently of actual saved validation time.
-5. **If evidence returns, redesign it around coarse boundaries:** content-addressed corpus/module inputs, explicit recipes, protected artifacts, isolation mode and execution environment. Treat uncontrolled dependencies as misses.
-6. **Keep characterization records even if verdict reuse is rejected.** They are useful for audit and regression investigation without claiming fresh validation.
-7. **Require shadow verification for any future design.** The mutable-database negative control shows why recipe identity alone must never attest mutable state.
+1. Keep production behavior unchanged in this spike.
+2. Prototype the simplified development-validation model outside the public runner API.
+3. Evaluate it on a real expensive application workload, not a synthetic delayed benchmark.
+4. Measure separately: preparation reuse, selection, discovery cost, verdict reuse and end-to-end developer time.
+5. Keep periodic full fresh validation independent of evidence.
+6. Remove or extract the mechanism if the real workload does not show practical value after those separations.
 
-Full fresh validation remains the independent integration safety net.
+The current evidence points to a narrow but plausible use case: compatible no-change validation of expensive application scopes. It does not justify a comprehensive attestation platform, a public resource-attestation API, distributed validation infrastructure or reuse as a release gate.

@@ -71,7 +71,25 @@ final class Spike
     public static function writeJson(string $path, array $data): void
     {
         self::ensureDir(dirname($path));
-        file_put_contents($path, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+        $contents = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+        $temporary = dirname($path) . '/.' . basename($path) . '-' . bin2hex(random_bytes(6)) . '.tmp';
+        $written = file_put_contents($temporary, $contents);
+
+        if ($written === false || $written !== strlen($contents)) {
+            if (is_file($temporary)) {
+                unlink($temporary);
+            }
+
+            throw new RuntimeException('Cannot write a complete JSON document: ' . $path);
+        }
+
+        if (!rename($temporary, $path)) {
+            if (is_file($temporary)) {
+                unlink($temporary);
+            }
+
+            throw new RuntimeException('Cannot publish JSON document atomically: ' . $path);
+        }
     }
 
     /** @return array<string, mixed> */
@@ -109,6 +127,14 @@ final class Spike
             }
 
             $path = $root . '/' . $entry;
+
+            if (is_link($path)) {
+                if (is_file($path)) {
+                    $files[] = $path;
+                }
+
+                continue;
+            }
 
             if (is_dir($path)) {
                 foreach (self::filesRecursively($path) as $child) {

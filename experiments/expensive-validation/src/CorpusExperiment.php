@@ -31,7 +31,6 @@ use function sprintf;
 use function str_repeat;
 use function trim;
 use function unlink;
-use function usort;
 
 use const JSON_THROW_ON_ERROR;
 use const JSON_UNESCAPED_SLASHES;
@@ -166,17 +165,25 @@ final class CorpusExperiment
         $partialPath = $corpus . '/' . $firstElement;
         $original = (string) file_get_contents($partialPath);
         file_put_contents($partialPath, $original . ";extra-invalid-row\n");
-        $changedFingerprint = Spike::fingerprintFiles(Spike::filesRecursively($corpus), $corpus);
-        $affected = [];
+        [$affected, $partialDiscoveryMs] = Spike::measure(function () use ($corpus, $evidence): array {
+            $changedFingerprint = Spike::fingerprintFiles(Spike::filesRecursively($corpus), $corpus);
+            $changed = [];
 
-        foreach ($changedFingerprint['elements'] as $identity => $digest) {
-            if (($evidence['elements'][$identity]['input'] ?? null) !== $digest) {
-                $affected[] = $identity;
+            foreach ($changedFingerprint['elements'] as $identity => $digest) {
+                if (($evidence['elements'][$identity]['input'] ?? null) !== $digest) {
+                    $changed[] = $identity;
+                }
             }
+
+            return $changed;
+        });
+
+        if ($affected === []) {
+            throw new RuntimeException('The partial corpus scenario did not detect its mutation.');
         }
 
         [$partialValidation, $partialMs] = Spike::measure(
-            fn (): array => $this->validate($corpus, $recipe, [$firstElement]),
+            fn (): array => $this->validate($corpus, $recipe, $affected),
         );
         file_put_contents($partialPath, $original);
 
@@ -222,8 +229,11 @@ final class CorpusExperiment
                 'hypotheticalFullReuseSavingVsEntirelyFreshMs' => $fullMedian - $verificationMedian,
                 'evidenceProductionCostRatioOfPreparedValidation' => $preparedMedian > 0 ? $evidenceMedian / $preparedMedian : 0.0,
                 'verificationCostRatioOfPreparedValidation' => $preparedMedian > 0 ? $verificationMedian / $preparedMedian : 0.0,
+                'partialDiscoveryMs' => $partialDiscoveryMs,
                 'partialExecutionMs' => $partialMs,
+                'partialEndToEndMs' => $partialDiscoveryMs + $partialMs,
                 'partialExecutionSavingMs' => $preparedMedian - $partialMs,
+                'partialEndToEndSavingMs' => $preparedMedian - ($partialDiscoveryMs + $partialMs),
                 'partialAffectedElements' => count($affected),
                 'partialValidationMatchesExpectedFailure' => $partialValidation['verdict'] === 'failed',
                 'partialAuditMs' => $sampleMs,
@@ -242,7 +252,13 @@ final class CorpusExperiment
 
         for ($index = 0; $index < $files; $index++) {
             $name = sprintf('element-%04d.data', $index);
-            file_put_contents($corpus . '/' . $name, $this->elementContents($index, $rows));
+            $contents = $this->elementContents($index, $rows);
+            $bytes = file_put_contents($corpus . '/' . $name, $contents);
+
+            if ($bytes === false || $bytes !== strlen($contents)) {
+                throw new RuntimeException('Cannot write a complete corpus fixture: ' . $name);
+            }
+
             $written[$name] = 'generated';
         }
 
@@ -437,35 +453,32 @@ final class CorpusExperiment
 
     private function remove(string $path): void
     {
+        if (is_link($path)) {
+            unlink($path);
+
+            return;
+        }
+
         if (!is_dir($path)) {
             return;
         }
 
-        foreach (Spike::filesRecursively($path) as $file) {
-            unlink($file);
-        }
-
-        $directories = [];
-        $scan = static function (string $directory) use (&$scan, &$directories): void {
-            foreach (scandir($directory) ?: [] as $entry) {
-                if ($entry === '.' || $entry === '..') {
-                    continue;
-                }
-
-                $child = $directory . '/' . $entry;
-
-                if (is_dir($child)) {
-                    $scan($child);
-                    $directories[] = $child;
-                }
+        foreach (scandir($path) ?: [] as $entry) {
+            if ($entry === '.' || $entry === '..') {
+                continue;
             }
-        };
-        $scan($path);
-        usort($directories, static fn (string $left, string $right): int => strlen($right) <=> strlen($left));
 
-        foreach ($directories as $directory) {
-            rmdir($directory);
+            $child = $path . '/' . $entry;
+
+            if (is_link($child) || !is_dir($child)) {
+                unlink($child);
+
+                continue;
+            }
+
+            $this->remove($child);
         }
+
         rmdir($path);
     }
 }

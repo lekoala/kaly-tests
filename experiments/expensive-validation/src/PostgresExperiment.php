@@ -6,6 +6,7 @@ namespace Kaly\Tests\Experiments\ExpensiveValidation;
 
 use PDO;
 use RuntimeException;
+use Throwable;
 
 use function array_key_exists;
 use function bin2hex;
@@ -40,7 +41,9 @@ final class PostgresExperiment
 {
     private string $container = '';
 
-    private string $host = '';
+    private string $host = '127.0.0.1';
+
+    private int $port = 0;
 
     /** @var array<string, PDO> */
     private array $connections = [];
@@ -67,7 +70,14 @@ final class PostgresExperiment
 
         try {
             $this->startContainer();
-            $imageDigest = trim(Spike::mustShell("docker image inspect postgres:16-alpine --format '{{index .RepoDigests 0}}'")['stdout']);
+            $imageId = trim(Spike::mustShell(sprintf(
+                "docker inspect --format '{{.Image}}' %s",
+                escapeshellarg($this->container),
+            ))['stdout']);
+            $imageDigest = trim(Spike::mustShell(sprintf(
+                "docker image inspect %s --format '{{index .RepoDigests 0}}'",
+                escapeshellarg($imageId),
+            ))['stdout']);
             $fixture = [
                 'authors' => $authors,
                 'documents' => $documents,
@@ -202,6 +212,9 @@ final class PostgresExperiment
                 $validationRecipe,
                 fn (): bool => $this->accepts($evidence, $preparationHash, $validationHash, $reference),
                 'correct reuse candidate when the protected recipe, artifact and validation recipe are compatible',
+                true,
+                $evidence['verdict'],
+                $evidence['characterization'],
             );
 
             $changedFixtureRecipe = $preparationRecipe;
@@ -212,6 +225,7 @@ final class PostgresExperiment
                 $validationRecipe,
                 fn (): bool => $this->accepts($evidence, $fixtureHash, $validationHash, $reference),
                 'correct conservative miss because fixture identity is part of preparation',
+                false,
             );
 
             $changedMigrationRecipe = $preparationRecipe;
@@ -222,6 +236,7 @@ final class PostgresExperiment
                 $validationRecipe,
                 fn (): bool => $this->accepts($evidence, $migrationHash, $validationHash, $reference),
                 'correct conservative miss because migrations are part of preparation',
+                false,
             );
 
             $changedValidationRecipe = $validationRecipe;
@@ -233,6 +248,7 @@ final class PostgresExperiment
                 $changedValidationRecipe,
                 fn (): bool => $this->accepts($evidence, $preparationHash, $changedValidationHash, $reference),
                 'correct conservative miss because the validation algorithm changed',
+                false,
             );
 
             $environmentRecipe = $preparationRecipe;
@@ -243,6 +259,7 @@ final class PostgresExperiment
                 $validationRecipe,
                 fn (): bool => $this->accepts($evidence, $environmentHash, $validationHash, $reference),
                 'correct conservative miss because the database image identity changed',
+                false,
             );
 
             // Negative control: a recipe stamp over mutable shared state is not evidence of current contents.
@@ -251,18 +268,26 @@ final class PostgresExperiment
             $this->createDatabase($mutable);
             $this->psql($mutable, $migration . "\n" . $fixtureSql);
             $mutableBaseline = $this->validate($mutable, $validationRecipe);
+            $mutableEvidence = $evidence;
+            $mutableEvidence['artifact']['name'] = $mutable;
+            $mutableEvidence['verdict'] = $mutableBaseline['verdict'];
+            $mutableEvidence['characterization'] = $mutableBaseline['characterization'];
             $this->psql($mutable, "DELETE FROM documents WHERE id = 1");
             [$mutableFresh, $mutableFreshMs] = Spike::measure(fn (): array => $this->validate($mutable, $validationRecipe));
-            $naiveRecipeOnlyAccept = true;
-            $properArtifactAccept = $this->accepts($evidence, $preparationHash, $validationHash, $mutable);
+            $recipeMatches = ($mutableEvidence['preparationRecipeHash'] ?? null) === $preparationHash
+                && ($mutableEvidence['validationRecipeHash'] ?? null) === $validationHash;
+            $mutableArtifactProtected = $this->artifactProtected($mutable);
+            $naiveRecipeOnlyAccept = $recipeMatches;
+            $properArtifactAccept = $recipeMatches && $mutableArtifactProtected;
             $shadow['mutable-shared-state-tamper'] = [
                 'naiveRecipeOnlyEvidenceAccepted' => $naiveRecipeOnlyAccept,
+                'artifactProtected' => $mutableArtifactProtected,
                 'properArtifactEvidenceAccepted' => $properArtifactAccept,
                 'freshValidationStillExecutedMs' => $mutableFreshMs,
                 'freshVerdict' => $mutableFresh['verdict'],
                 'characterizationMatchesPriorEvidence' => $mutableFresh['characterization'] === $mutableBaseline['characterization'],
                 'wouldExposeFalseReuse' => $naiveRecipeOnlyAccept && $mutableFresh['characterization'] !== $mutableBaseline['characterization'],
-                'interpretation' => 'the recipe stamp alone falsely accepts mutated state; the protected-artifact/isolated-clone boundary refuses it',
+                'interpretation' => 'the recipe stamp alone falsely accepts mutated state; checking protection of the same artifact refuses it',
             ];
             $this->dropDatabase($mutable);
             $this->dropDatabase($clone);
@@ -308,25 +333,27 @@ final class PostgresExperiment
             ];
         } finally {
             if ($this->container !== '') {
-                Spike::shell('docker rm -f ' . escapeshellarg($this->container) . ' >/dev/null 2>&1');
+                Spike::shell('docker rm -f -v ' . escapeshellarg($this->container) . ' >/dev/null 2>&1');
             }
         }
     }
 
     private function startContainer(): void
     {
-        Spike::shell('docker rm -f ' . escapeshellarg($this->container) . ' >/dev/null 2>&1');
+        Spike::shell('docker rm -f -v ' . escapeshellarg($this->container) . ' >/dev/null 2>&1');
         Spike::mustShell(sprintf(
-            'docker run -d --name %s -e POSTGRES_PASSWORD=spike -e POSTGRES_DB=postgres postgres:16-alpine >/dev/null',
+            'docker run -d --name %s -e POSTGRES_PASSWORD=spike -e POSTGRES_DB=postgres -p 127.0.0.1::5432 postgres:16-alpine >/dev/null',
             escapeshellarg($this->container),
         ));
-        $this->host = trim(Spike::mustShell(sprintf(
-            "docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' %s",
+        $published = trim(Spike::mustShell(sprintf(
+            'docker port %s 5432/tcp',
             escapeshellarg($this->container),
         ))['stdout']);
+        $separator = strrpos($published, ':');
+        $this->port = $separator === false ? 0 : (int) substr($published, $separator + 1);
 
-        if ($this->host === '') {
-            throw new RuntimeException('PostgreSQL container has no inspectable network address.');
+        if ($this->port <= 0) {
+            throw new RuntimeException('PostgreSQL container has no published loopback port.');
         }
 
         for ($attempt = 0; $attempt < 120; $attempt++) {
@@ -337,14 +364,12 @@ final class PostgresExperiment
             $ready = trim($readyCount['stdout']) !== '' && (int) trim($readyCount['stdout']) >= 2;
 
             if ($ready) {
-                $probe = Spike::shell(sprintf(
-                    'docker exec %s psql -U postgres -d postgres -qAt -c %s >/dev/null 2>&1',
-                    escapeshellarg($this->container),
-                    escapeshellarg('SELECT 1'),
-                ));
+                try {
+                    $this->connection('postgres')->query('SELECT 1');
 
-                if ($probe['exitCode'] === 0) {
                     return;
+                } catch (Throwable) {
+                    unset($this->connections['postgres']);
                 }
             }
 
@@ -384,7 +409,7 @@ final class PostgresExperiment
     {
         if (!isset($this->connections[$database])) {
             $this->connections[$database] = new PDO(
-                'pgsql:host=' . $this->host . ';port=5432;dbname=' . $database,
+                'pgsql:host=' . $this->host . ';port=' . $this->port . ';dbname=' . $database,
                 'postgres',
                 'spike',
                 [
@@ -423,11 +448,22 @@ final class PostgresExperiment
     /**
      * @return array<string, mixed>
      */
-    private function shadowScenario(string $database, array $validationRecipe, callable $acceptance, string $correctInterpretation): array
-    {
+    private function shadowScenario(
+        string $database,
+        array $validationRecipe,
+        callable $acceptance,
+        string $correctInterpretation,
+        bool $expectAccept,
+        ?string $expectedVerdict = null,
+        ?string $expectedCharacterization = null,
+    ): array {
         [$accepted, $lookupMs] = Spike::measure($acceptance);
         [$fresh, $freshMs] = Spike::measure(fn (): array => $this->validate($database, $validationRecipe));
-        $correct = str_starts_with($correctInterpretation, 'correct reuse candidate') ? $accepted : !$accepted;
+        $correct = $expectAccept
+            ? $accepted
+                && $fresh['verdict'] === $expectedVerdict
+                && $fresh['characterization'] === $expectedCharacterization
+            : !$accepted;
 
         return [
             'hypotheticalEvidenceAccepted' => $accepted,
@@ -435,8 +471,11 @@ final class PostgresExperiment
             'freshValidationStillExecutedMs' => $freshMs,
             'freshVerdict' => $fresh['verdict'],
             'characterization' => $fresh['characterization'],
+            'characterizationMatchesPriorEvidence' => $expectedCharacterization === null
+                ? null
+                : $fresh['characterization'] === $expectedCharacterization,
             'decisionCorrect' => $correct,
-            'interpretation' => $correct ? $correctInterpretation : 'unexpected evidence decision',
+            'interpretation' => $correct ? $correctInterpretation : 'unexpected evidence decision or divergent fresh characterization',
         ];
     }
 
