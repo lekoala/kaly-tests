@@ -39,16 +39,21 @@ validated successfully in the applicable composition.
 
 ## What causes revalidation
 
-The runner snapshots project files outside `.git`, `.kaly-tests`, `vendor` and
-`node_modules`. On the next incremental invocation it compares the workspace
+The runner snapshots project files, pruning hidden directories (including
+`.git`, `.kaly-tests` and nested worktree metadata) plus `vendor` and
+`node_modules` before descending into them. Hidden files themselves remain
+inputs when they live outside those directories. On the next incremental invocation it compares the workspace
 with the last validated snapshot and feeds the changed paths to the ordinary
 `ChangedSelector`. Existing selection maps, module dependencies and invalidation
 paths therefore define the impact boundary; there is no separate evidence
 dependency mapping.
 
 Affected files execute freshly. Independent files with complete records may be
-reused. Unknown or ambiguous changes widen selection through the same selection
-rules used by `--changed`.
+reused only when their recorded case identities exactly match the currently
+planned cases. Unknown or ambiguous changes widen selection through the same
+selection rules used by `--changed`. Previous failures from the ordinary failure
+history select their file for fresh execution even when no source changed; an
+incomplete-run marker widens incremental validation to the full resolved scope.
 
 Before execution, every affected file's previous record is invalidated in the
 local store. A killed supervisor therefore cannot leave that attempted scope
@@ -88,9 +93,10 @@ return [
 - `serviceProbes` is configuration for the local development contract, not a
   public resource-attestation API.
 
-The selected resource file, test inventory restriction and resource-tag
-composition are part of the compatibility key. Changing the invocation
-composition therefore does not reuse records from another composition.
+The resolved bootstrap, selection configuration, resource file, test inventory
+restriction and resource-tag composition are part of the compatibility key.
+Changing the invocation composition therefore does not reuse records from
+another composition.
 
 ## Limits
 

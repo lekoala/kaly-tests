@@ -15,14 +15,14 @@ what has already been validated.
 
 | Scenario | Wall | Runner | Fresh assertions | Reused cases | Result |
 | --- | ---: | ---: | ---: | ---: | --- |
-| Ordinary fresh reference | 2717.6 ms | 2531.5 ms | 341 | 0 | 74 passed |
-| Initial incremental validation | 4323.7 ms | 4044.4 ms | 341 | 0 | 74 passed, 13 file scopes recorded |
-| Uncommitted Docs module change | 4346.3 ms | 3917.7 ms | 253 | 22 | affected scopes revalidated |
-| Repeat without new changes | 437.2 ms | 0.8 ms | 0 | 74 | all eligible cases reused |
-| Independent test-scope change with dirty tree | 443.8 ms | 10.5 ms | 18 | 69 | only the independent scope revalidated |
-| After committing validated changes | 449.9 ms | 0.9 ms | 0 | 74 | no additional validation needed |
-| New commit made without validation | 4845.6 ms | 4402.0 ms | 253 | 22 | incremental validation identified the unvalidated work |
-| Ordinary `--changed` after that commit | 289.5 ms | 0.0 ms | 0 | 0 | selected nothing because the worktree was clean |
+| Ordinary fresh reference | 2899.3 ms | 2722.3 ms | 341 | 0 | 74 passed |
+| Initial incremental validation | 2787.0 ms | 2579.7 ms | 341 | 0 | 74 passed, 13 file scopes recorded |
+| Uncommitted Docs module change | 1887.5 ms | 1658.9 ms | 253 | 22 | affected scopes revalidated |
+| Repeat without new changes | 187.4 ms | 0.7 ms | 0 | 74 | all eligible cases reused |
+| Independent test-scope change with dirty tree | 196.9 ms | 10.2 ms | 18 | 69 | only the independent scope revalidated |
+| After committing validated changes | 186.9 ms | 0.7 ms | 0 | 74 | no additional validation needed |
+| New commit made without validation | 1924.7 ms | 1707.0 ms | 253 | 22 | incremental validation identified the unvalidated work |
+| Ordinary `--changed` after that commit | 164.0 ms | 0.0 ms | 0 | 0 | selected nothing because the worktree was clean |
 
 Wall time includes process startup, inventory, planning and snapshot verification;
 runner time is the execution engine duration reported by Kaly Tests.
@@ -51,17 +51,15 @@ separate clean copy:
 
 | Step | Incremental wall | `--changed` wall | Difference |
 | --- | ---: | ---: | --- |
-| Docs module change | 4346.3 ms | 1968.5 ms | incremental run included reuse verification and state publication; database timing varied |
-| Repeat without new changes | 437.2 ms | 0.8 ms | 1838.8 ms | `--changed` still saw the uncommitted change and re-executed it |
-| Independent scope with dirty tree | 443.8 ms | 1989.2 ms | `--changed` re-executed the whole dirty selection; incremental revalidated only the new independent scope |
-| Total | 5227.3 ms | 5796.5 ms | modest measured saving in this single run, with a much larger structural saving when dirty work remains uncommitted |
+| Docs module change | 1887.5 ms | 1764.5 ms | comparable affected execution; incremental additionally verifies and publishes validation state |
+| Repeat without new changes | 187.4 ms | 1972.6 ms | `--changed` still saw the uncommitted change and re-executed it |
+| Independent scope with dirty tree | 196.9 ms | 1846.2 ms | `--changed` re-executed the whole dirty selection; incremental revalidated only the new independent scope |
+| Total | 2271.8 ms | 5583.3 ms | measured saving in this single run, with a larger structural saving when dirty work remains uncommitted |
 
-The initial and module-change incremental runs are outliers compared with nearby
-executions of the same affected set; the PostgreSQL worker database preparation
-dominates those cases. This report therefore does not claim a universal percentage speedup.
-The demonstrated saving is that validated work remains validated across dirty
-and committed workspace transitions without requiring a second dependency
-mapping or a separate runner.
+These are single-run timings, not a benchmark claim; database preparation dominates
+the affected executions. The demonstrated saving is that validated work remains
+validated across dirty and committed workspace transitions without requiring a
+second dependency mapping or a separate runner.
 
 ## Complexity comparison
 
@@ -70,13 +68,13 @@ Measured against `origin/main` before the replacement:
 | Surface | Before | After |
 | --- | ---: | ---: |
 | `src/Validation/` implementation | 15 files / 1711 lines | removed |
-| Incremental implementation | — | 2 files / 496 lines |
-| `src/Cli/Application.php` | 2846 lines | 2549 lines |
+| Incremental implementation | — | 2 files / 533 lines |
+| `src/Cli/Application.php` | 2846 lines | 2607 lines |
 | `src/Execution/Runner.php` | 120 lines | 67 lines |
 | `src/Execution/Parallel/WorkerPool.php` | 1343 lines | 1193 lines |
 | `src/Execution/Parallel/WorkerRunner.php` | 643 lines | 600 lines |
 | `src/Definition/TestDefinition.php` | 240 lines | 163 lines |
-| Total `src/` lines | 16420 | 14571 |
+| Total `src/` lines | 16420 | 14666 |
 
 Public API reduction:
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Incremental;
 
+use RecursiveCallbackFilterIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
@@ -11,7 +12,7 @@ use SplFileInfo;
 /** @internal */
 final class ProjectSnapshot
 {
-    private const EXCLUDED = ['.git', '.kaly-tests', 'vendor', 'node_modules'];
+    private const EXCLUDED = ['vendor', 'node_modules'];
 
     /**
      * @param list<string> $excludedRelativePaths
@@ -23,7 +24,21 @@ final class ProjectSnapshot
         $root = rtrim(str_replace('\\', '/', $root), '/');
         $excluded = array_fill_keys($excludedRelativePaths, true);
         $iterator = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($root, RecursiveDirectoryIterator::SKIP_DOTS),
+            new RecursiveCallbackFilterIterator(
+                new RecursiveDirectoryIterator($root, RecursiveDirectoryIterator::SKIP_DOTS),
+                static function ($file): bool {
+                    if (!$file instanceof SplFileInfo || !$file->isDir()) {
+                        return true;
+                    }
+
+                    $name = $file->getBasename();
+
+                    // Hidden directories are local tooling state or nested worktree
+                    // metadata, not validation inputs. Dependency directories are
+                    // pruned before descent instead of being traversed and filtered.
+                    return !str_starts_with($name, '.') && !in_array($name, self::EXCLUDED, true);
+                },
+            ),
         );
 
         foreach ($iterator as $file) {

@@ -82,9 +82,11 @@ final class IncrementalValidation
     /**
      * @param array{path: string, store: array<string, mixed>, snapshot: array<string, string>, environment: array<string, mixed>, compatibility: array<string, mixed>, environmentSatisfied: bool} $state
      * @param list<string> $scopeFiles
+     * @param array<string, list<string>> $expectedCasesByFile
+     * @param list<string> $previousFailures
      * @return array{affected: list<string>, reusable: list<string>, records: array<string, array<string, mixed>>, changes: list<string>, compatible: bool}
      */
-    public function decide(array $state, ChangedSelector $selector, array $scopeFiles): array
+    public function decide(array $state, ChangedSelector $selector, array $scopeFiles, array $expectedCasesByFile, array $previousFailures = [], bool $incomplete = false): array
     {
         $store = $state['store'];
         if (($state['environmentSatisfied'] ?? false) !== true) {
@@ -121,12 +123,12 @@ final class IncrementalValidation
             $changes[] = new Change($change['path'], $change['status']);
         }
 
-        $selection = $compatible && $changes !== []
-            ? $selector->select($changes, [], $this->root)
+        $selection = $compatible && ($changes !== [] || $previousFailures !== []) && !$incomplete
+            ? $selector->select($changes, $previousFailures, $this->root)
             : null;
 
         $affected = [];
-        if (!$compatible || $snapshotBefore === []) {
+        if (!$compatible || $snapshotBefore === [] || $incomplete) {
             $affected = $scopeFiles;
         } elseif ($selection !== null) {
             $affected = $selection->fullRun ? $scopeFiles : $selection->files();
@@ -137,7 +139,7 @@ final class IncrementalValidation
         $affected = array_values(array_unique(array_intersect($affected, $scopeFiles)));
 
         foreach ($scopeFiles as $file) {
-            if (!$this->usableRecord($records[$file] ?? null) && !in_array($file, $affected, true)) {
+            if (!$this->usableRecord($records[$file] ?? null, $expectedCasesByFile[$file] ?? []) && !in_array($file, $affected, true)) {
                 $affected[] = $file;
             }
         }
@@ -145,7 +147,7 @@ final class IncrementalValidation
 
         $reusable = [];
         foreach ($scopeFiles as $file) {
-            if (!in_array($file, $affected, true) && $this->usableRecord($records[$file] ?? null)) {
+            if (!in_array($file, $affected, true) && $this->usableRecord($records[$file] ?? null, $expectedCasesByFile[$file] ?? [])) {
                 $reusable[] = $file;
             }
         }
@@ -387,12 +389,32 @@ final class IncrementalValidation
         return $scopes;
     }
 
-    private function usableRecord(mixed $record): bool
+    /** @param list<string>|null $expectedIds */
+    private function usableRecord(mixed $record, ?array $expectedIds = null): bool
     {
-        return is_array($record)
-            && ($record['status'] ?? null) === 'passed'
-            && ($record['complete'] ?? false) === true
-            && is_array($record['cases'] ?? null);
+        if (!is_array($record)
+            || ($record['status'] ?? null) !== 'passed'
+            || ($record['complete'] ?? false) !== true
+            || !is_array($record['cases'] ?? null)) {
+            return false;
+        }
+
+        if ($expectedIds === null) {
+            return true;
+        }
+
+        $recordedIds = [];
+        foreach ($record['cases'] as $case) {
+            if (!is_array($case) || !is_string($case['id'] ?? null)) {
+                return false;
+            }
+            $recordedIds[] = $case['id'];
+        }
+        sort($recordedIds);
+        $expected = $expectedIds;
+        sort($expected);
+
+        return $recordedIds === $expected;
     }
 
     private function acquireLock(): void

@@ -173,13 +173,13 @@ The CLI writes the final report, the plan and an empty-selection outcome to
 stdout. Selection diagnostics, warnings, history pruning and configuration
 errors go to stderr. No diagnostic is printed to stdout before the tests run.
 
-`--incremental` requires real execution of the resolved inventory and cannot be combined with
-`--changed`, `--plan`, `--filter` or targeted execution. It records successful
+`--incremental` requires real execution of the resolved inventory and is rejected before project loading when combined with
+`--changed`, `--plan`, `--filter` or targeted execution. Reports identify this mode as `selection: "incremental"`. It records successful
 complete test-file validation in local JSON state, uses the ordinary selection
-configuration to identify affected files on later runs, invalidates attempted
+configuration and failure history to identify affected files on later runs, invalidates attempted
 scopes before execution, serializes state updates and rechecks workspace inputs
 before publishing new records. Reused cases are explicit provenance, never fresh
-execution records. The detailed experimental contract is in
+execution records, and a run containing them cannot clear the incomplete-run marker. The detailed experimental contract is in
 [Incremental validation](incremental-validation.md).
 `--json`, `--junit` and `--events` must use distinct files.
 

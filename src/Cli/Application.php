@@ -300,6 +300,12 @@ final class Application
             $historyPath,
         );
 
+        $this->assertOutputsDoNotOverwriteIncrementalState(
+            $options['json'],
+            $options['plan'] ? null : $options['junit'],
+            $options['events'],
+        );
+
         $eventStream = null;
 
         if ($options['events'] !== null) {
@@ -694,6 +700,8 @@ final class Application
         $incrementalState = null;
         $incrementalDecision = null;
         $incrementalReusedResults = [];
+        /** @var list<string>|null $executionExpectedIds */
+        $executionExpectedIds = null;
 
         if ($options['incremental']) {
             if ($options['changed'] || $options['plan'] || $options['filter'] !== null || $targeted) {
@@ -718,6 +726,8 @@ final class Application
             sort($compositionRequires);
             $compatibility['composition'] = hash('sha256', json_encode([
                 'resources' => $resourcesPath === null ? null : $this->relativeToRoot($resourcesPath),
+                'bootstrap' => $bootstrapPath === null ? null : $this->relativeToRoot($bootstrapPath),
+                'selection' => $selectionPath === null ? null : $this->relativeToRoot($selectionPath),
                 'tests' => $inventoryDirectories,
                 'without' => $compositionWithout,
                 'requires' => $compositionRequires,
@@ -737,20 +747,33 @@ final class Application
             $incremental = new \Kaly\Tests\Incremental\IncrementalValidation($this->root, $statePath, $snapshotExclusions);
             $incrementalState = $incremental->begin($compatibility);
             $scopeFiles = array_values(array_unique(array_map(static fn (TestPlan $plan): string => $plan->file, $plans)));
+            $expectedCasesByFile = [];
+            foreach ($plans as $plan) {
+                foreach ($plan->cases as $case) {
+                    $expectedCasesByFile[$plan->file][] = $case->id;
+                }
+            }
             $selector = new ChangedSelector($selectionConfig, $inventoryDirectories);
-            $incrementalDecision = $incremental->decide($incrementalState, $selector, $scopeFiles);
+            $incrementalDecision = $incremental->decide(
+                $incrementalState,
+                $selector,
+                $scopeFiles,
+                $expectedCasesByFile,
+                $history?->testIds() ?? [],
+                $history?->marker() !== null,
+            );
             $affected = array_fill_keys($incrementalDecision['affected'], true);
+            $executionExpectedIds = [];
 
             if ($incrementalDecision['affected'] !== $scopeFiles) {
                 $executionPlans = array_values(array_filter(
                     $plans,
                     static fn (TestPlan $plan): bool => isset($affected[$plan->file]),
                 ));
-                $expectedIds = [];
-                foreach ($executionPlans as $plan) {
-                    foreach ($plan->cases as $case) {
-                        $expectedIds[] = $case->id;
-                    }
+            }
+            foreach ($executionPlans as $plan) {
+                foreach ($plan->cases as $case) {
+                    $executionExpectedIds[] = $case->id;
                 }
             }
 
@@ -764,6 +787,10 @@ final class Application
                     $expectedIds[] = $case->id;
                 }
             }
+        }
+
+        if ($executionExpectedIds === null) {
+            $executionExpectedIds = $expectedIds;
         }
 
         $progress = $options['progress']
@@ -893,7 +920,7 @@ final class Application
             $environmentSatisfied = $incrementalState['environmentSatisfied'];
             $published = false;
             if ($environmentSatisfied && $result->isSuccessful($options['allowRisky'])) {
-                $published = $incremental->publish($incrementalState, $incrementalDecision, $raw->results, $expectedIds, $environment);
+                $published = $incremental->publish($incrementalState, $incrementalDecision, $raw->results, $executionExpectedIds, $environment);
             }
 
             if (!$published && $environmentSatisfied && $result->isSuccessful($options['allowRisky'])) {
@@ -952,6 +979,7 @@ final class Application
             // Only a complete, successful, unrestricted and unfiltered run
             // covering the whole inventory may clear the incomplete marker.
             $mayClear = $result->isSuccessful($options['allowRisky'])
+                && $result->validationReusedCount() === 0
                 && $scope['inventoryRestricted'] === false
                 && !$scope['filtered']
                 && $fullSelection;
@@ -1282,6 +1310,10 @@ final class Application
 
         if ($options['target'] !== null && $options['id'] !== null) {
             throw new InvalidArgumentException('A positional test target cannot be combined with --id.');
+        }
+
+        if ($options['incremental'] && ($options['changed'] || $options['plan'] || $options['filter'] !== null || $targeted)) {
+            throw new InvalidArgumentException('--incremental cannot be combined with --changed, --plan, --filter or targeted execution.');
         }
 
         if ($targeted && $options['changed']) {
@@ -2045,6 +2077,32 @@ final class Application
         }
     }
 
+    /** Protect the local incremental state and its lock from report outputs. */
+    private function assertOutputsDoNotOverwriteIncrementalState(
+        ?string $json,
+        ?string $junit,
+        ?string $events,
+    ): void {
+        $outputs = [
+            '--json' => $json,
+            '--junit' => $junit,
+            '--events' => $events,
+        ];
+        $statePath = $this->absolute('.kaly-tests/incremental.json');
+        $lockPath = $statePath . '.lock';
+
+        foreach ($outputs as $option => $path) {
+            if ($path === null) {
+                continue;
+            }
+
+            $absolute = $this->absolute($path);
+            if ($this->samePath($absolute, $statePath) || $this->samePath($absolute, $lockPath)) {
+                throw new InvalidArgumentException($option . ' would overwrite the incremental validation state. Choose another report path.');
+            }
+        }
+    }
+
     /**
      * A stable, path-derived name for a composition. The content of the file is
      * deliberately not hashed: editing a factory must not orphan the history.
@@ -2354,7 +2412,7 @@ final class Application
         $targeted = $options['target'] !== null || $options['id'] !== null;
 
         return [
-            'selection' => $targeted ? 'targeted' : ($options['changed'] ? 'changed' : 'full'),
+            'selection' => $targeted ? 'targeted' : ($options['changed'] ? 'changed' : ($options['incremental'] ? 'incremental' : 'full')),
             'inventoryRestricted' => $targeted || !$this->sameDirectories($inventoryDirectories, $config->testDirectories()),
             'filtered' => $options['filter'] !== null
                 || $options['without'] !== []

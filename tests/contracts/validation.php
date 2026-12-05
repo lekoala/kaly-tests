@@ -137,6 +137,8 @@ function readState(string $root): array
 }
 
 $root = makeProject();
+putFile($root, 'bootstrap-alt.php', (string) file_get_contents($root . '/bootstrap.php'));
+putFile($root, 'tests/selection-alt.php', (string) file_get_contents($root . '/tests/selection.php'));
 $baseArgs = ['--bootstrap=bootstrap.php', '--incremental', '--no-failed-history'];
 
 $first = runJson($root, $baseArgs);
@@ -153,6 +155,11 @@ $evidenceCases = array_values(array_filter(
 ));
 checkSame('validation-reuse', $evidenceCases[0]['evidenceStatus'] ?? null, 'Unchanged validation is explicitly reported as reused.');
 checkSame('incremental-state', $evidenceCases[0]['evidenceSource'] ?? null, 'Reuse provenance names the local incremental state.');
+
+putFile($root, '.worktrees/nested/irrelevant.php', '<?php // hidden worktree state');
+putFile($root, 'vendor/package/irrelevant.php', '<?php // dependency state');
+$excludedDirectories = runJson($root, $baseArgs);
+checkSame(0, $excludedDirectories['json']['totals']['assertions'] ?? null, 'Hidden worktree and dependency directory changes do not invalidate validation.');
 
 putFile($root, 'src/Unrelated.php', str_replace('return 1;', 'return 1; // unrelated', (string) file_get_contents($root . '/src/Unrelated.php')));
 $unrelated = runJson($root, $baseArgs);
@@ -188,6 +195,17 @@ putFile($root, 'src/Subject.php', subjectCode());
 $recovery = runJson($root, $baseArgs);
 checkSame(0, $recovery['exit'], 'Correcting the input recovers the incremental run.');
 check(isset(readState($root)['scopes']['tests/evidence.test.php']), 'Successful revalidation publishes the recovered file record.');
+
+$statePath = $root . '/.kaly-tests/incremental.json';
+$stateDocument = readJson($statePath);
+$stateDocument['scopes']['tests/evidence.test.php']['cases'][0]['id'] = 'tests/evidence.test.php::obsolete case';
+file_put_contents($statePath, json_encode($stateDocument, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+$caseMismatch = runJson($root, $baseArgs);
+$caseMismatchEvidence = array_values(array_filter(
+    $caseMismatch['json']['tests'],
+    static fn (array $case): bool => str_starts_with((string) $case['id'], 'tests/evidence.test.php::'),
+));
+checkSame('executed', $caseMismatchEvidence[0]['evidenceStatus'] ?? null, 'A record whose case inventory differs from the current plan executes freshly.');
 
 file_put_contents($root . '/.kaly-tests/incremental.json', '{corrupt');
 $corrupt = runJson($root, $baseArgs);
@@ -238,6 +256,86 @@ PHP_FIXTURE);
 $afterWrongPhp = runJson($root, $baseArgs);
 checkSame(0, $afterWrongPhp['exit'], 'The project recovers after an incompatible-environment run.');
 checkSame(2, $afterWrongPhp['json']['totals']['assertions'] ?? null, 'An incompatible-environment attempt does not leave older successes reusable.');
+
+$alternateBootstrap = runJson($root, array_merge($baseArgs, ['--bootstrap=bootstrap-alt.php']));
+checkSame(2, $alternateBootstrap['json']['totals']['assertions'] ?? null, 'Switching the resolved bootstrap invalidates incremental reuse.');
+$alternateSelection = runJson($root, array_merge($baseArgs, ['--bootstrap=bootstrap-alt.php', '--selection=tests/selection-alt.php']));
+checkSame(2, $alternateSelection['json']['totals']['assertions'] ?? null, 'Switching the resolved selection configuration invalidates incremental reuse.');
+
+$overwriteState = runCli($root, ['--bootstrap=bootstrap.php', '--incremental', '--json=.kaly-tests/incremental.json']);
+checkSame(2, $overwriteState['exit'], 'A report output cannot overwrite incremental state.');
+$overwriteLock = runCli($root, ['--bootstrap=bootstrap.php', '--incremental', '--events=.kaly-tests/incremental.json.lock']);
+checkSame(2, $overwriteLock['exit'], 'An event output cannot overwrite the incremental state lock.');
+$earlyInvalid = runCli($root, ['--bootstrap=missing-bootstrap.php', '--incremental', '--changed']);
+checkSame(2, $earlyInvalid['exit'], 'Incompatible incremental options are rejected before project loading.');
+checkContains('--incremental cannot be combined', $earlyInvalid['stderr'], 'The early incremental option error is explicit.');
+
+$historyRoot = makeProject();
+putFile($historyRoot, 'tests/evidence.test.php', <<<'PHP_FIXTURE'
+<?php
+declare(strict_types=1);
+
+return [
+    \Kaly\Tests\test('validated subject', function (): void {
+        \Kaly\Tests\expect((int) (getenv('KALY_INCREMENTAL_FIXTURE') ?: 42))->toBe(42);
+    }),
+];
+PHP_FIXTURE);
+putFile($historyRoot, 'tests/incremental.php', <<<'PHP_FIXTURE'
+<?php
+declare(strict_types=1);
+
+return [
+    'php' => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
+    'epoch' => 'history-fixture',
+    'services' => ['probe' => '1'],
+    'serviceProbes' => [
+        'probe' => static function (): string {
+            $trigger = __DIR__ . '/../.kaly-tests/seed-marker';
+            if (is_file($trigger)) {
+                file_put_contents(__DIR__ . '/../.kaly-tests/failed.json', json_encode([
+                    'version' => 2,
+                    'generation' => 1,
+                    'marker' => ['runId' => 'seed', 'reasons' => ['worker_lifecycle'], 'at' => '2026-01-01T00:00:00+00:00'],
+                    'failed' => [],
+                    'planning' => [],
+                ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+            }
+
+            return '1';
+        },
+    ],
+];
+PHP_FIXTURE);
+$historyArgs = ['--bootstrap=bootstrap.php', '--incremental'];
+$historyInitial = runJson($historyRoot, $historyArgs);
+checkSame(0, $historyInitial['exit'], 'The failure-history fixture starts from successful incremental validation.');
+$freshFailure = \Kaly\Tests\TestSupport\run_process([PHP_BINARY, dirname(__DIR__, 2) . '/bin/kaly-tests', '--bootstrap=bootstrap.php'], $historyRoot, ['KALY_INCREMENTAL_FIXTURE' => '41']);
+checkSame(1, $freshFailure['exit'], 'A fresh run can fail without source changes through the observed environment.');
+$incrementalAfterFailure = runJson($historyRoot, $historyArgs);
+$afterFailureEvidence = array_values(array_filter(
+    $incrementalAfterFailure['json']['tests'],
+    static fn (array $case): bool => str_starts_with((string) $case['id'], 'tests/evidence.test.php::'),
+));
+checkSame('executed', $afterFailureEvidence[0]['evidenceStatus'] ?? null, 'A recorded fresh failure prevents reuse even without source changes.');
+$incrementalRecovered = runJson($historyRoot, $historyArgs);
+checkSame(0, $incrementalRecovered['json']['totals']['assertions'] ?? null, 'A recovered failure can be reused after successful revalidation.');
+
+file_put_contents($historyRoot . '/.kaly-tests/failed.json', json_encode([
+    'version' => 2,
+    'generation' => 1,
+    'marker' => ['runId' => 'seed', 'reasons' => ['worker_lifecycle'], 'at' => '2026-01-01T00:00:00+00:00'],
+    'failed' => [],
+    'planning' => [],
+], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+$markerRun = runJson($historyRoot, $historyArgs);
+checkSame(2, $markerRun['json']['totals']['assertions'] ?? null, 'An incomplete marker forces incremental validation to execute the full scope freshly.');
+checkSame(null, readJson($historyRoot . '/.kaly-tests/failed.json')['marker'] ?? null, 'A fully fresh incremental run may clear the incomplete marker.');
+
+putFile($historyRoot, '.kaly-tests/seed-marker', 'seed');
+$reusedMarkerRun = runJson($historyRoot, $historyArgs);
+checkSame(0, $reusedMarkerRun['json']['totals']['assertions'] ?? null, 'The reused-marker fixture reuses rather than executing freshly.');
+check(is_array(readJson($historyRoot . '/.kaly-tests/failed.json')['marker'] ?? null), 'An incremental run containing reused results cannot clear an incomplete marker.');
 
 $slowRoot = makeProject();
 $fast = runCli($slowRoot, $baseArgs);
