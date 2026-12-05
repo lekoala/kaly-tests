@@ -52,11 +52,9 @@ final class ProjectSnapshot
                 }
             } elseif (file_exists($path)) {
                 $snapshot['./' . $relative] = 'other';
-            } else {
-                // Cached files remain in the Git inventory after deletion. Keep
-                // an explicit marker so a later snapshot can detect the deletion.
-                $snapshot['./' . $relative] = 'missing';
             }
+            // Physically absent cached files are omitted so the snapshot diff
+            // reports a real deletion instead of a modification to a marker.
         }
 
         ksort($snapshot);

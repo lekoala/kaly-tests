@@ -84,13 +84,13 @@ Measured against `origin/main` before the replacement:
 | Surface | Before | After |
 | --- | ---: | ---: |
 | `src/Validation/` implementation | 15 files / 1711 lines | removed |
-| Incremental implementation | — | 2 files / 534 lines |
+| Incremental implementation | — | 2 files / 532 lines |
 | `src/Cli/Application.php` | 2846 lines | 2644 lines |
 | `src/Execution/Runner.php` | 120 lines | 67 lines |
 | `src/Execution/Parallel/WorkerPool.php` | 1343 lines | 1193 lines |
 | `src/Execution/Parallel/WorkerRunner.php` | 643 lines | 600 lines |
 | `src/Definition/TestDefinition.php` | 240 lines | 163 lines |
-| Total `src/` lines | 16420 | 14738 |
+| Total `src/` lines | 16420 | 14736 |
 
 Public API reduction:
 

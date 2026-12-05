@@ -89,6 +89,15 @@ final class Unrelated
     }
 }
 PHP_FIXTURE);
+    putFile($root, 'src/MappedInput.php', <<<'PHP_FIXTURE'
+<?php
+declare(strict_types=1);
+namespace CacheFixture;
+
+final class MappedInput
+{
+}
+PHP_FIXTURE);
     putFile($root, 'tests/evidence.test.php', <<<'PHP_FIXTURE'
 <?php
 declare(strict_types=1);
@@ -118,6 +127,7 @@ use Kaly\Tests\Selection\SelectionConfig;
 return SelectionConfig::create()
     ->tests('tests')
     ->map('src/Subject.php', 'tests/evidence.test.php')
+    ->map('src/MappedInput.php', 'tests/evidence.test.php')
     ->map('src/Unrelated.php', 'tests/unrelated.test.php');
 PHP_FIXTURE);
     putFile($root, '.gitignore', "vendor/
@@ -196,6 +206,19 @@ $numericAdded = runJson($root, $baseArgs);
 checkSame(0, $numericAdded['exit'], 'A numeric root filename does not break incremental validation.');
 $numericReused = runJson($root, $baseArgs);
 checkSame(0, $numericReused['json']['totals']['assertions'] ?? null, 'A numeric root filename can remain unchanged across reused runs.');
+
+$deleteRoot = makeProject();
+$stageMappedInput = runProcess(['git', 'add', '--', 'src/MappedInput.php'], $deleteRoot);
+checkSame(0, $stageMappedInput['exit'], 'The mapped deletion fixture can be tracked.');
+checkSame(0, runJson($deleteRoot, $baseArgs)['exit'], 'The mapped deletion fixture starts from a validated state.');
+unlink($deleteRoot . '/src/MappedInput.php');
+$deletedMappedSource = runJson($deleteRoot, $baseArgs);
+checkSame(0, $deletedMappedSource['exit'], 'Deleting an unused mapped source still executes the passing tests.');
+checkSame(2, $deletedMappedSource['json']['totals']['assertions'] ?? null, 'A deleted mapped source is classified as a deletion and keeps conservative source-deletion widening.');
+check(!array_key_exists('./src/MappedInput.php', readJson($deleteRoot . '/.kaly-tests/incremental.json')['snapshot']), 'A physically absent tracked file is omitted from the new snapshot.');
+putFile($deleteRoot, 'src/MappedInput.php', (string) file_get_contents($root . '/src/MappedInput.php'));
+$restoredMappedSource = runJson($deleteRoot, $baseArgs);
+checkSame(1, $restoredMappedSource['json']['totals']['assertions'] ?? null, 'Re-adding a previously deleted mapped source is detected as a later addition.');
 
 putFile($root, 'src/Unrelated.php', str_replace('return 1;', 'return 1; // unrelated', (string) file_get_contents($root . '/src/Unrelated.php')));
 $unrelated = runJson($root, $baseArgs);
