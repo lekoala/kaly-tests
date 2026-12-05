@@ -162,7 +162,12 @@ integration safety net. It must cover every required composition, not merely
 one default invocation: for example SQLite and PostgreSQL compositions need
 explicit recipes when both are required. Incremental validation must be an explicit recipe such as
 `kaly-tests --incremental`; do not make it implicit in every local run, and do
-not treat experimental reuse as production-proven merely because it exists.
+not treat experimental reuse as production-proven merely because it exists. Its
+Git-owned snapshot boundary assumes behavioral test configuration is distributed
+with the project. Do not make expectations depend on ignored personal files such
+as `.env.local` or incidental shell variables; supply only infrastructure
+connection details explicitly through resource composition when they do not
+change the behavior being validated.
 
 ## Simultaneous agent execution
 

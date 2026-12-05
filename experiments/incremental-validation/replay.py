@@ -22,10 +22,11 @@ CHANGED_ARGS = ['--changed', *BASE_ARGS]
 
 
 def run(cmd: list[str], cwd: Path, timeout: int | None = None) -> dict:
+    report_path = cwd / '.kaly-tests/report.json'
+    report_path.unlink(missing_ok=True)
     started = time.monotonic()
     proc = subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, timeout=timeout)
     wall = time.monotonic() - started
-    report_path = cwd / '.kaly-tests/report.json'
     report = json.loads(report_path.read_text()) if report_path.exists() else {}
     tests = report.get('tests', []) if isinstance(report, dict) else []
     return {
@@ -125,11 +126,34 @@ def main() -> int:
     mutation_target = cwd / 'modules/Docs/src/Controller/DocsController.php'
     concurrent_target = cwd / 'tests/Notifications/Channels.test.php'
     append(mutation_target, '\n// execute this scope freshly\n')
+    before_mutation_test = concurrent_target.read_text()
+    mutation_marker = cwd / '.kaly-tests/mutation-started'
+    mutation_marker.unlink(missing_ok=True)
+    concurrent_target.write_text(before_mutation_test.replace(
+        'function () use ($factory): void {',
+        'function () use ($factory): void {\n        file_put_contents(dirname(__DIR__, 2) . "/.kaly-tests/mutation-started", "started");\n        sleep(2);',
+        1,
+    ))
+    mutation_observed = {'done': False}
+
     def mutate_during_run() -> None:
-        time.sleep(0.8)
+        deadline = time.monotonic() + 5.0
+        while not mutation_marker.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        if not mutation_marker.exists():
+            return
         append(concurrent_target, '\n// concurrent mutation\n')
-    threading.Thread(target=mutate_during_run).start()
-    scenarios['incremental_input_mutation'] = kaly(INC_ARGS, cwd)
+        mutation_observed['done'] = True
+
+    mutation_thread = threading.Thread(target=mutate_during_run)
+    mutation_thread.start()
+    try:
+        scenarios['incremental_input_mutation'] = kaly(INC_ARGS, cwd)
+    finally:
+        mutation_thread.join(timeout=6.0)
+        concurrent_target.write_text(before_mutation_test)
+    if not mutation_observed['done']:
+        raise RuntimeError('The concurrent mutation did not happen during the intended run')
 
     epoch_file = cwd / 'tests/incremental.php'
     epoch_file.write_text("""<?php

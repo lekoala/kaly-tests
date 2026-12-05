@@ -275,6 +275,8 @@ return [
     }),
 ];
 PHP_FIXTURE);
+$evidenceGit = runProcess(['git', 'init', '-q'], $evidenceRoot);
+checkSame(0, $evidenceGit['exit'], 'The incremental event fixture is a Git workspace.');
 $write = runCli($evidenceRoot, ['--bootstrap=bootstrap.php', '--incremental', '--no-failed-history']);
 checkSame(0, $write['exit'], 'Incremental validation production succeeds.');
 $reuse = runCli($evidenceRoot, ['--bootstrap=bootstrap.php', '--incremental', '--events=.kaly-tests/reuse.ndjson', '--progress', '--no-failed-history']);

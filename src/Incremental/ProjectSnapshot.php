@@ -4,66 +4,58 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Incremental;
 
-use RecursiveCallbackFilterIterator;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
-use SplFileInfo;
+use Kaly\Tests\Selection\GitChanges;
 
 /** @internal */
 final class ProjectSnapshot
 {
-    private const EXCLUDED = ['vendor', 'node_modules'];
-
     /**
+     * Reads the Git-owned workspace boundary and fingerprints working-tree contents.
+     *
+     * Git decides which tracked and non-ignored untracked files belong to the
+     * project. Runner operational state is excluded regardless of Git tracking;
+     * output artifacts passed by the caller are excluded by exact project path.
+     *
      * @param list<string> $excludedRelativePaths
-     * @return array<string, string>
+     * @return array<array-key, string>
      */
     public static function read(string $root, array $excludedRelativePaths = []): array
     {
         $snapshot = [];
         $root = rtrim(str_replace('\\', '/', $root), '/');
         $excluded = array_fill_keys($excludedRelativePaths, true);
-        $iterator = new RecursiveIteratorIterator(
-            new RecursiveCallbackFilterIterator(
-                new RecursiveDirectoryIterator($root, RecursiveDirectoryIterator::SKIP_DOTS),
-                static function ($file): bool {
-                    if (!$file instanceof SplFileInfo || !$file->isDir()) {
-                        return true;
-                    }
+        $seen = [];
 
-                    $name = $file->getBasename();
+        foreach ((new GitChanges())->files($root) as $relative) {
+            // Git should not duplicate paths, but an untracked/cached overlap or
+            // platform normalization collision must not make one shadow the other.
+            if (isset($seen[$relative])) {
+                continue;
+            }
+            $seen[$relative] = true;
 
-                    // Hidden directories are local tooling state or nested worktree
-                    // metadata, not validation inputs. Dependency directories are
-                    // pruned before descent instead of being traversed and filtered.
-                    return !str_starts_with($name, '.') && !in_array($name, self::EXCLUDED, true);
-                },
-            ),
-        );
-
-        foreach ($iterator as $file) {
-            if (!$file instanceof SplFileInfo) {
+            if (str_starts_with($relative, '.kaly-tests/') || isset($excluded[$relative])) {
                 continue;
             }
 
-            $path = str_replace('\\', '/', $file->getPathname());
-            $relative = substr($path, strlen($root) + 1);
-            $first = explode('/', $relative, 2)[0];
+            $path = $root . '/' . $relative;
 
-            if (in_array($first, self::EXCLUDED, true) || isset($excluded[$relative])) {
-                continue;
-            }
-
-            if ($file->isLink()) {
+            if (is_link($path)) {
                 $target = readlink($path);
                 if (is_string($target)) {
-                    $snapshot[$relative] = 'link:' . hash('sha256', $target);
+                    $snapshot['./' . $relative] = 'link:' . hash('sha256', $target);
                 }
-            } elseif ($file->isFile()) {
+            } elseif (is_file($path)) {
                 $digest = hash_file('sha256', $path);
                 if (is_string($digest)) {
-                    $snapshot[$relative] = 'file:' . $digest;
+                    $snapshot['./' . $relative] = 'file:' . $digest;
                 }
+            } elseif (file_exists($path)) {
+                $snapshot['./' . $relative] = 'other';
+            } else {
+                // Cached files remain in the Git inventory after deletion. Keep
+                // an explicit marker so a later snapshot can detect the deletion.
+                $snapshot['./' . $relative] = 'missing';
             }
         }
 
@@ -73,24 +65,30 @@ final class ProjectSnapshot
     }
 
     /**
-     * @param array<string, string> $before
-     * @param array<string, string> $after
+     * @param array<array-key, string> $before
+     * @param array<array-key, string> $after
      * @return list<array{path: string, status: string}>
      */
     public static function diff(array $before, array $after): array
     {
         $changes = [];
 
-        foreach ($after as $path => $digest) {
-            if (!array_key_exists($path, $before)) {
+        foreach ($after as $key => $digest) {
+            $key = (string) $key;
+            $path = str_starts_with($key, './') ? substr($key, 2) : $key;
+
+            if (!array_key_exists($key, $before)) {
                 $changes[] = ['path' => $path, 'status' => 'added'];
-            } elseif ($before[$path] !== $digest) {
+            } elseif ($before[$key] !== $digest) {
                 $changes[] = ['path' => $path, 'status' => 'modified'];
             }
         }
 
-        foreach ($before as $path => $digest) {
-            if (!array_key_exists($path, $after)) {
+        foreach ($before as $key => $digest) {
+            $key = (string) $key;
+            $path = str_starts_with($key, './') ? substr($key, 2) : $key;
+
+            if (!array_key_exists($key, $after)) {
                 $changes[] = ['path' => $path, 'status' => 'deleted'];
             }
         }

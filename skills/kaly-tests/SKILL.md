@@ -98,8 +98,13 @@ their normal scope even during work that uses changed-file selection locally.
   behavior. Read the installed `catalog.md` for details.
 - If the project enables experimental incremental validation, read the installed
   `incremental-validation.md` before relying on reuse. Use `--incremental`
-  explicitly, keep periodic fresh full validation, and treat reused results as
-  local development provenance rather than release evidence. Prefer fresh
+  explicitly in a usable Git worktree, keep periodic fresh full validation, and
+  treat reused results as local development provenance rather than release
+  evidence. Git tracking and ignore rules define the snapshot boundary. Do not
+  make behavioral expectations depend on ignored personal files such as
+  `.env.local` or incidental shell variables; keep behavioral configuration
+  distributed with the project and supply only infrastructure connection details
+  explicitly when they do not change the behavior under test. Prefer fresh
   execution when the selection boundary, compatibility contract or workspace
   stability is uncertain.
 

@@ -31,8 +31,11 @@ final class IncrementalValidation
         $this->snapshotExclusions = $snapshotExclusions;
     }
 
-    /** @return array{path: string, store: array<string, mixed>, snapshot: array<string, string>, environment: array<string, mixed>, compatibility: array<string, mixed>, environmentSatisfied: bool} */
-    public function begin(array $compatibility): array
+    /**
+     * @param array<array-key, string>|null $snapshot Pre-captured workspace baseline.
+     * @return array{path: string, store: array<string, mixed>, snapshot: array<array-key, string>, environment: array<string, mixed>, compatibility: array<string, mixed>, environmentSatisfied: bool}
+     */
+    public function begin(array $compatibility, ?array $snapshot = null): array
     {
         $this->acquireLock();
         $environment = [
@@ -73,14 +76,14 @@ final class IncrementalValidation
             'environmentSatisfied' => $environmentSatisfied,
             'path' => $this->storePath,
             'store' => $this->read(),
-            'snapshot' => ProjectSnapshot::read($this->root, $this->snapshotExclusions),
+            'snapshot' => $snapshot ?? ProjectSnapshot::read($this->root, $this->snapshotExclusions),
             'environment' => $environmentDocument,
             'compatibility' => $compatibilityDocument,
         ];
     }
 
     /**
-     * @param array{path: string, store: array<string, mixed>, snapshot: array<string, string>, environment: array<string, mixed>, compatibility: array<string, mixed>, environmentSatisfied: bool} $state
+     * @param array{path: string, store: array<string, mixed>, snapshot: array<array-key, string>, environment: array<string, mixed>, compatibility: array<string, mixed>, environmentSatisfied: bool} $state
      * @param list<string> $scopeFiles
      * @param array<string, list<string>> $expectedCasesByFile
      * @param list<string> $previousFailures
@@ -107,12 +110,12 @@ final class IncrementalValidation
         }
 
         $compatible = ($store['compatibility'] ?? null) === $state['compatibility'];
-        /** @var array<string, string> $snapshotBefore */
+        /** @var array<array-key, string> $snapshotBefore */
         $snapshotBefore = [];
         if (is_array($store['snapshot'] ?? null)) {
             foreach ($store['snapshot'] as $path => $digest) {
-                if (is_string($path) && is_string($digest)) {
-                    $snapshotBefore[$path] = $digest;
+                if ((is_string($path) || is_int($path)) && is_string($digest)) {
+                    $snapshotBefore[(string) $path] = $digest;
                 }
             }
         }
@@ -212,7 +215,7 @@ final class IncrementalValidation
     }
 
     /**
-     * @param array{path: string, store: array<string, mixed>, snapshot: array<string, string>, environment: array<string, mixed>, compatibility: array<string, mixed>, environmentSatisfied: bool} $state
+     * @param array{path: string, store: array<string, mixed>, snapshot: array<array-key, string>, environment: array<string, mixed>, compatibility: array<string, mixed>, environmentSatisfied: bool} $state
      * @param array{affected: list<string>, reusable: list<string>, records: array<string, array<string, mixed>>, changes: list<string>, compatible: bool} $decision
      * @param list<TestResult> $executed
      * @param list<string> $expectedIds

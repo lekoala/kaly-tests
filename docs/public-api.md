@@ -173,9 +173,9 @@ The CLI writes the final report, the plan and an empty-selection outcome to
 stdout. Selection diagnostics, warnings, history pruning and configuration
 errors go to stderr. No diagnostic is printed to stdout before the tests run.
 
-`--incremental` requires real execution of the resolved inventory and is rejected before project loading when combined with
+`--incremental` requires real execution of the resolved inventory and a usable Git worktree. It is rejected before project loading when combined with
 `--changed`, `--plan`, `--filter` or targeted execution. Reports identify this mode as `selection: "incremental"`. It records successful
-complete test-file validation in local JSON state, uses the ordinary selection
+complete test-file validation in local JSON state, uses Git's tracked/non-ignored workspace inventory as the snapshot boundary and the ordinary selection
 configuration and failure history to identify affected files on later runs, invalidates attempted
 scopes before execution, serializes state updates and rechecks workspace inputs
 before publishing new records. Reused cases are explicit provenance, never fresh
@@ -439,7 +439,8 @@ overwrite it.
 ## Experimental incremental validation
 
 `--incremental` is a local development-workflow optimization. It uses test files
-as validation scopes, the ordinary selection configuration as the impact
+as validation scopes, Git's tracked/non-ignored workspace inventory as the snapshot
+boundary, the ordinary selection configuration as the impact
 boundary and `.kaly-tests/incremental.json` as the default local store. The
 optional `tests/incremental.php` project contract can declare a PHP version,
 validation epoch and required service versions. Observed environment values are

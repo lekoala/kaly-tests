@@ -184,6 +184,22 @@ final class Application
 
         $this->validatePaths($options);
 
+        // Capture the incremental baseline before any project PHP definition or
+        // bootstrap is loaded. Otherwise a file changed during definition loading
+        // could be hashed in its new form while its old closure is executed.
+        $incrementalStatePath = $this->absolute('.kaly-tests/incremental.json');
+        $incrementalSnapshot = null;
+        $incrementalSnapshotExclusions = [];
+        if ($options['incremental']) {
+            $incrementalSnapshotExclusions = $this->incrementalArtifactExclusions($options, $incrementalStatePath);
+
+            try {
+                $incrementalSnapshot = \Kaly\Tests\Incremental\ProjectSnapshot::read($this->root, $incrementalSnapshotExclusions);
+            } catch (\Kaly\Tests\Selection\SelectionError $error) {
+                throw new InvalidArgumentException('--incremental requires a usable Git worktree. ' . $error->getMessage(), 0, $error);
+            }
+        }
+
         $catalog = null;
         $catalogPath = null;
         $catalogAbsolutePath = null;
@@ -733,19 +749,9 @@ final class Application
                 'requires' => $compositionRequires,
             ], JSON_THROW_ON_ERROR));
 
-            $statePath = $this->absolute('.kaly-tests/incremental.json');
-            $snapshotExclusions = [];
-            foreach ([$statePath, $options['json'] === null ? null : $this->absolute($options['json']), $options['junit'] === null ? null : $this->absolute($options['junit']), $options['events'] === null ? null : $this->absolute($options['events'])] as $artifactPath) {
-                if (is_string($artifactPath)) {
-                    $normalizedArtifact = $this->normalizePath($artifactPath);
-                    $normalizedRoot = rtrim($this->normalizePath($this->root), '/');
-                    if (str_starts_with($normalizedArtifact, $normalizedRoot . '/')) {
-                        $snapshotExclusions[] = substr($normalizedArtifact, strlen($normalizedRoot) + 1);
-                    }
-                }
-            }
-            $incremental = new \Kaly\Tests\Incremental\IncrementalValidation($this->root, $statePath, $snapshotExclusions);
-            $incrementalState = $incremental->begin($compatibility);
+            $statePath = $incrementalStatePath;
+            $incremental = new \Kaly\Tests\Incremental\IncrementalValidation($this->root, $statePath, $incrementalSnapshotExclusions);
+            $incrementalState = $incremental->begin($compatibility, $incrementalSnapshot);
             $scopeFiles = array_values(array_unique(array_map(static fn (TestPlan $plan): string => $plan->file, $plans)));
             $expectedCasesByFile = [];
             foreach ($plans as $plan) {
@@ -2075,6 +2081,37 @@ final class Application
                 $historyPath,
             ));
         }
+    }
+
+    /**
+     * Operational artifacts are runner outputs, not project validation inputs.
+     *
+     * @param CliOptions $options
+     * @return list<string>
+     */
+    private function incrementalArtifactExclusions(array $options, string $statePath): array
+    {
+        $candidates = [$statePath, $this->absolute('.kaly-tests/failed.json')];
+
+        foreach (['json', 'junit', 'events', 'failedHistory'] as $key) {
+            if (is_string($options[$key])) {
+                $candidates[] = $this->absolute($options[$key]);
+            }
+        }
+
+        $exclusions = [];
+        $root = rtrim($this->normalizePath($this->root), '/');
+
+        foreach ($candidates as $candidate) {
+            $candidate = $this->normalizePath($candidate);
+
+            if (str_starts_with($candidate, $root . '/')) {
+                $relative = substr($candidate, strlen($root) + 1);
+                $exclusions[$relative] = true;
+            }
+        }
+
+        return array_keys($exclusions);
     }
 
     /** Protect the local incremental state and its lock from report outputs. */

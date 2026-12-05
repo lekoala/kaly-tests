@@ -39,10 +39,25 @@ validated successfully in the applicable composition.
 
 ## What causes revalidation
 
-The runner snapshots project files, pruning hidden directories (including
-`.git`, `.kaly-tests` and nested worktree metadata) plus `vendor` and
-`node_modules` before descending into them. Hidden files themselves remain
-inputs when they live outside those directories. On the next incremental invocation it compares the workspace
+The runner uses Git's workspace inventory as the snapshot boundary:
+
+```sh
+git ls-files --cached --others --exclude-standard -z
+```
+
+It fingerprints the actual working-tree contents of tracked files and
+non-ignored untracked files, including uncommitted work. Cached paths are kept
+in the comparison so deletions are detected. The project therefore owns the
+boundary through its normal Git tracking and ignore rules: an ignored `vendor/`,
+`node_modules/` or `.worktrees/` tree is outside the snapshot, while a tracked
+or non-ignored `.github/` file is inside it. A tracked file remains inside the
+boundary even when its path also matches an ignore rule. Kaly Tests does not
+maintain a second ignore-pattern engine or a hardcoded project-directory policy.
+`--incremental` requires a usable Git worktree and fails explicitly when Git or
+the repository metadata is unavailable.
+
+Runner operational state under `.kaly-tests/` and the configured report/history
+outputs are excluded as artifacts of the runner itself. On the next incremental invocation the runner compares the workspace
 with the last validated snapshot and feeds the changed paths to the ordinary
 `ChangedSelector`. Existing selection maps, module dependencies and invalidation
 paths therefore define the impact boundary; there is no separate evidence
@@ -106,10 +121,32 @@ assumptions, including injected resources. It does not fingerprint every vendor
 file, resource instance, operating system, architecture, extension patch version
 or container image.
 
-Generated project artifacts outside the excluded directories are still workspace
+Ignored files are outside the default input boundary. In particular, a
+Git-ignored `.env.local` or a shell variable must not silently determine the
+expected behavior of a test. Behavioral test configuration belongs in inputs
+distributed with the project; local connection details such as ports or
+credentials may be supplied explicitly to resource factories when they do not
+change the behavior being validated. If an ignored personal file changes what a
+test expects, treat that as a test-composition problem rather than a missing
+fingerprint feature. Kaly Tests does not cleanse the process environment or
+provide an additional input-declaration API for it.
+
+Generated project artifacts that are tracked or not ignored are workspace
 inputs. Projects whose tests write cache or log files into the source tree may
-see conservative revalidation or input-mutation protection; keep those artifacts
-under `.kaly-tests`, `vendor`, `node_modules` or outside the project root.
+see conservative revalidation or input-mutation protection; ignore those
+artifacts through the project's normal Git rules or keep them outside the
+project root.
+
+A symlink is fingerprinted as its link target text. Editing the target of a
+symlink that points outside the project does not change that fingerprint; use a
+fresh run or an epoch change when such an external target is behaviorally
+relevant.
+
+The execution-window check compares workspace snapshots before and after the
+run. It detects ordinary concurrent modifications, including changes made while
+test definitions execute, but it cannot prove anything about a file that is
+changed and then restored byte-for-byte during the same run. Use exclusive
+checkouts or worktrees when concurrent source edits are expected.
 
 Fresh validation remains required before integration and whenever the impact
 boundary, compatibility contract or workspace stability is uncertain.

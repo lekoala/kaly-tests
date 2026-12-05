@@ -18,11 +18,14 @@
 
 - Replaced the experimental case-level portable validation evidence workflow
   with opt-in file-level incremental validation: `--incremental` reuses only
-  complete successful test-file validation from a local store, uses the ordinary
+  complete successful test-file validation from a local store, uses Git's
+  tracked/non-ignored workspace inventory as its snapshot boundary, uses the ordinary
   selection configuration as its impact boundary, invalidates attempted scopes
   before execution, serializes local state updates and rechecks workspace inputs
   before publishing new records. The default unrestricted invocation remains
-  fresh execution.
+  fresh execution. Incremental validation requires a usable Git worktree and
+  treats behavioral configuration as project-owned rather than dependent on
+  ignored personal environment files.
 
 ### Removed
 

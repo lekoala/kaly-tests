@@ -120,6 +120,13 @@ return SelectionConfig::create()
     ->map('src/Subject.php', 'tests/evidence.test.php')
     ->map('src/Unrelated.php', 'tests/unrelated.test.php');
 PHP_FIXTURE);
+    putFile($root, '.gitignore', "vendor/
+node_modules/
+.worktrees/
+.env.local
+");
+    $gitInit = runProcess(['git', 'init', '-q'], $root);
+    checkSame(0, $gitInit['exit'], 'The incremental fixture is a Git workspace.');
 
     return $root;
 }
@@ -159,7 +166,36 @@ checkSame('incremental-state', $evidenceCases[0]['evidenceSource'] ?? null, 'Reu
 putFile($root, '.worktrees/nested/irrelevant.php', '<?php // hidden worktree state');
 putFile($root, 'vendor/package/irrelevant.php', '<?php // dependency state');
 $excludedDirectories = runJson($root, $baseArgs);
-checkSame(0, $excludedDirectories['json']['totals']['assertions'] ?? null, 'Hidden worktree and dependency directory changes do not invalidate validation.');
+checkSame(0, $excludedDirectories['json']['totals']['assertions'] ?? null, 'Git-ignored worktree and dependency directory changes do not invalidate validation.');
+check(!array_key_exists('./vendor/package/irrelevant.php', readJson($root . '/.kaly-tests/incremental.json')['snapshot']), 'An ignored untracked vendor file stays outside the snapshot boundary.');
+
+putFile($root, '.env.local', 'PERSONAL_SETTING=changed');
+$ignoredLocalEnvironment = runJson($root, $baseArgs);
+checkSame(0, $ignoredLocalEnvironment['json']['totals']['assertions'] ?? null, 'An ignored local environment file does not participate in validation input fingerprinting.');
+
+putFile($root, '.github/workflows/validation.yml', 'name: validation');
+$trackedHiddenInput = runJson($root, $baseArgs);
+checkSame(2, $trackedHiddenInput['json']['totals']['assertions'] ?? null, 'A non-ignored hidden project file is inside the Git snapshot boundary.');
+check(array_key_exists('./.github/workflows/validation.yml', readJson($root . '/.kaly-tests/incremental.json')['snapshot']), 'The non-ignored hidden project file is fingerprinted.');
+
+putFile($root, 'vendor/package/tracked.php', '<?php // tracked dependency fixture');
+$forceAdd = runProcess(['git', 'add', '-f', '--', 'vendor/package/tracked.php'], $root);
+checkSame(0, $forceAdd['exit'], 'The ignored tracked-file fixture can be staged.');
+$trackedIgnoredInput = runJson($root, $baseArgs);
+checkSame(2, $trackedIgnoredInput['json']['totals']['assertions'] ?? null, 'A tracked file remains in the snapshot even when its path matches ignore rules.');
+check(array_key_exists('./vendor/package/tracked.php', readJson($root . '/.kaly-tests/incremental.json')['snapshot']), 'The tracked ignored file is fingerprinted.');
+
+$stageHidden = runProcess(['git', 'add', '--', '.github/workflows/validation.yml'], $root);
+checkSame(0, $stageHidden['exit'], 'The hidden input fixture can be tracked.');
+unlink($root . '/.github/workflows/validation.yml');
+$deletedInput = runJson($root, $baseArgs);
+checkSame(2, $deletedInput['json']['totals']['assertions'] ?? null, 'A deleted snapshot input is detected by comparison.');
+
+putFile($root, '123', 'numeric root filename');
+$numericAdded = runJson($root, $baseArgs);
+checkSame(0, $numericAdded['exit'], 'A numeric root filename does not break incremental validation.');
+$numericReused = runJson($root, $baseArgs);
+checkSame(0, $numericReused['json']['totals']['assertions'] ?? null, 'A numeric root filename can remain unchanged across reused runs.');
 
 putFile($root, 'src/Unrelated.php', str_replace('return 1;', 'return 1; // unrelated', (string) file_get_contents($root . '/src/Unrelated.php')));
 $unrelated = runJson($root, $baseArgs);
@@ -262,6 +298,22 @@ checkSame(2, $alternateBootstrap['json']['totals']['assertions'] ?? null, 'Switc
 $alternateSelection = runJson($root, array_merge($baseArgs, ['--bootstrap=bootstrap-alt.php', '--selection=tests/selection-alt.php']));
 checkSame(2, $alternateSelection['json']['totals']['assertions'] ?? null, 'Switching the resolved selection configuration invalidates incremental reuse.');
 
+$bootstrapMutationRoot = makeProject();
+checkSame(0, runJson($bootstrapMutationRoot, $baseArgs)['exit'], 'The definition-loading mutation fixture starts from a validated state.');
+putFile($bootstrapMutationRoot, 'bootstrap.php', (string) file_get_contents($bootstrapMutationRoot . '/bootstrap.php') . <<<'PHP_FIXTURE'
+
+if (!is_file(__DIR__ . '/.kaly-tests/bootstrap-mutated')) {
+    file_put_contents(__DIR__ . '/.kaly-tests/bootstrap-mutated', 'done');
+    file_put_contents(
+        __DIR__ . '/src/Subject.php',
+        str_replace('return 42;', 'return 42; // mutated during bootstrap', (string) file_get_contents(__DIR__ . '/src/Subject.php')),
+    );
+}
+PHP_FIXTURE);
+$bootstrapMutation = runJson($bootstrapMutationRoot, $baseArgs);
+checkSame(1, $bootstrapMutation['exit'], 'A mutation during project definition loading prevents publication.');
+checkSame([], readState($bootstrapMutationRoot)['scopes'], 'A mutation after the pre-loading baseline invalidates reusable state.');
+
 $overwriteState = runCli($root, ['--bootstrap=bootstrap.php', '--incremental', '--json=.kaly-tests/incremental.json']);
 checkSame(2, $overwriteState['exit'], 'A report output cannot overwrite incremental state.');
 $overwriteLock = runCli($root, ['--bootstrap=bootstrap.php', '--incremental', '--events=.kaly-tests/incremental.json.lock']);
@@ -269,6 +321,12 @@ checkSame(2, $overwriteLock['exit'], 'An event output cannot overwrite the incre
 $earlyInvalid = runCli($root, ['--bootstrap=missing-bootstrap.php', '--incremental', '--changed']);
 checkSame(2, $earlyInvalid['exit'], 'Incompatible incremental options are rejected before project loading.');
 checkContains('--incremental cannot be combined', $earlyInvalid['stderr'], 'The early incremental option error is explicit.');
+
+$noGitRoot = makeProject();
+check(removeTree($noGitRoot . '/.git'), 'The no-Git fixture can remove its repository metadata.');
+$noGit = runCli($noGitRoot, $baseArgs);
+checkSame(2, $noGit['exit'], 'Incremental validation outside a Git worktree fails explicitly.');
+checkContains('--incremental requires a usable Git worktree', $noGit['stderr'], 'The no-Git diagnostic is explicit.');
 
 $historyRoot = makeProject();
 putFile($historyRoot, 'tests/evidence.test.php', <<<'PHP_FIXTURE'
@@ -346,17 +404,37 @@ declare(strict_types=1);
 
 return [
     \Kaly\Tests\test('validated subject', function (): void {
+        file_put_contents(dirname(__DIR__) . '/.kaly-tests/execution-started', 'started');
         sleep(5);
         \Kaly\Tests\expect(\CacheFixture\Subject::value())->toBe(42);
     }),
 ];
 PHP_FIXTURE);
-if (PHP_OS_FAMILY !== 'Windows') {
-    $interrupted = runProcess(['timeout', '1', PHP_BINARY, dirname(__DIR__, 2) . '/bin/kaly-tests', ...$baseArgs], $slowRoot);
-    check($interrupted['exit'] !== 0, 'A killed incremental run does not report success.');
-    $afterInterrupt = readState($slowRoot)['scopes'];
-    check(!isset($afterInterrupt['tests/evidence.test.php']), 'A killed supervisor does not leave the attempted scope incorrectly reusable.');
+$startedMarker = $slowRoot . '/.kaly-tests/execution-started';
+if (is_file($startedMarker)) {
+    unlink($startedMarker);
 }
+$process = proc_open(
+    [PHP_BINARY, dirname(__DIR__, 2) . '/bin/kaly-tests', ...$baseArgs],
+    [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+    $pipes,
+    $slowRoot,
+);
+check(is_resource($process), 'The interruption fixture starts the CLI process.');
+$deadline = microtime(true) + 5.0;
+while (!is_file($startedMarker) && microtime(true) < $deadline) {
+    usleep(10000);
+}
+check(is_file($startedMarker), 'The interruption fixture observes test execution before interrupting it.');
+proc_terminate($process);
+$interruptedStdout = stream_get_contents($pipes[1]);
+$interruptedStderr = stream_get_contents($pipes[2]);
+fclose($pipes[1]);
+fclose($pipes[2]);
+$interruptedExit = proc_close($process);
+check($interruptedExit !== 0, 'A killed incremental run does not report success.');
+$afterInterrupt = readState($slowRoot)['scopes'];
+check(!isset($afterInterrupt['tests/evidence.test.php']), 'A killed supervisor does not leave the attempted scope incorrectly reusable.');
 
 checkSame(2, runCli($root, ['--bootstrap=bootstrap.php', '--incremental', '--changed'])['exit'], '--incremental rejects --changed explicitly.');
 
