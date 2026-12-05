@@ -31,10 +31,21 @@ function skip(string $reason): never;
 | `WorkerContext` | `Kaly\Tests\Resource` | `final readonly class`: `RunContext $run`, `int $id`, `int $pid` |
 | `Runtime` | `Kaly\Tests` | `__construct(ResourceDefinitions $resources)`, `invoke(Closure $callback): mixed` |
 | `SelectionConfig` | `Kaly\Tests\Selection` | `create(): self`, `tests(string ...$directories): self`, `map(string $source, string $target): self`, `invalidateOn(string ...$paths): self`, `moduleRoot(string $root): self`, `module(string $module, string ...$dependsOn): self` |
+| `WebClient` (experimental) | `Kaly\Tests\Web` | `__construct(RequestHandlerInterface $handler, ServerRequestFactoryInterface $serverRequestFactory, StreamFactoryInterface $streamFactory, array $server = [])`, `visit(string $uri): self`, `request(string $method, string $uri, array $parameters = [], ?string $content = null, array $server = []): self`, `followRedirect(): self`, `followLink(string $selector): self`, `response(): ResponseInterface`, `currentUrl(): string`, `document(): WebDocument`, `form(string $identifier): WebForm`, `formSelector(string $selector): WebForm` |
+| `WebDocument` (experimental) | `Kaly\Tests\Web` | `count(string $selector): int`, `has(string $selector): bool`, `attribute(string $selector, string $attribute): ?string`, `text(string $selector): string`, `form(string $identifier): WebForm`, `formSelector(string $selector): WebForm` |
+| `WebForm` (experimental) | `Kaly\Tests\Web` | `values(): array`, `value(string $name): mixed`, `hasField(string $name): bool`, `isDisabled(string $name): bool`, `submit(array $values = [], ?string $submitter = null): WebClient` |
 
 `TestDefinition` is returned by a test file. `ResponseExpectation` is optional PSR-7 support: `psr/http-message` is a Composer suggestion rather than a mandatory dependency, and its exact semantics are documented in [PSR-7 response expectations](http-assertions.md). `Expectation` accepts the exact
 method list above; there is no `__call()` and no generated assertion. `map()`
 takes directories or exact files on both sides, matched on a path boundary.
+
+The `Kaly\Tests\Web` types are experimental optional support. They require the
+PSR-7/PSR-15/PSR-17 interfaces plus Symfony BrowserKit, DomCrawler and
+CssSelector as Composer suggestions rather than mandatory dependencies. Their
+exact navigation, document, form and unsupported-operation semantics are in
+[Semantic web testing](web-testing.md). `WebDocument` and `WebForm` instances
+are obtained through `WebClient`; their constructors and the PSR-15 transport
+are implementation details.
 
 `skip()` is only meaningful in the body of a scenario: it runs the normal
 cleanup and produces a `skipped` case. A resource factory that calls it is an
@@ -61,6 +72,7 @@ its message.
 | `CheckFailure` | `Kaly\Tests\Assertion` | An external check reported by `check()` did not hold; extends `RuntimeException` |
 | `ResourceException` | `Kaly\Tests\Resource` | Resource definition, acquisition or cleanup failure, or an invalid `Runtime` signature |
 | `SelectionError` | `Kaly\Tests\Selection` | Invalid selection configuration or Git context |
+| `WebException` (experimental) | `Kaly\Tests\Web` | Navigation, document or form operation cannot be performed faithfully |
 
 `DiscoveryError`, `PlanningError` and `PlanningResult` are internal. Definition files
 must not produce output; discovery reports unexpected output separately from
