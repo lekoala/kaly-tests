@@ -854,6 +854,7 @@ final class WorkerPool
             validationDatasetHash: is_string($event['datasetHash'] ?? null) ? $event['datasetHash'] : null,
             validationEnvironmentBefore: is_string($environmentBefore) ? $environmentBefore : null,
             validationEnvironmentAfter: is_string($environmentAfter) ? $environmentAfter : null,
+            failureKind: is_string($event['failureKind'] ?? null) ? $event['failureKind'] : null,
         );
 
         $slot->metrics['cases']++;

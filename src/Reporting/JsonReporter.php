@@ -59,6 +59,7 @@ final class JsonReporter
                 'status' => $case->status->value,
                 'message' => $case->message,
                 'location' => $case->location,
+                'failureKind' => $case->failureKind,
                 'definitionLocation' => self::normalizeLocation($case->definitionLocation, $root),
                 'callbackLocation' => self::normalizeLocation($case->callbackLocation, $root),
                 'assertions' => $case->assertions,

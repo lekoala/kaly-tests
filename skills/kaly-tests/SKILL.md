@@ -46,6 +46,24 @@ runner the project already uses for that behavior. When practical, verify that
 the regression fails for the expected reason before the fix. See the installed
 `exploration.md` for a probe example and its lifecycle.
 
+## Challenge important regressions
+
+When the installed runner supports targeted mutation proof and a new regression
+or boundary test protects an operator-sensitive implementation line, run it
+after the test passes:
+
+```sh
+vendor/bin/kaly-tests --mutate=src/Price.php:42 tests/Price.test.php
+```
+
+Analyze `UNDETECTED` results before strengthening the test: they can be real
+gaps, equivalent mutations or intentionally unspecified behavior. Use
+`--require-detected` only when this regression is explicitly expected to kill
+every generated mutation. Do not treat the ratio as a project-wide mutation
+score. Mutation proof requires explicit targeting, executes sequentially with a
+bounded subprocess timeout and must not run while another process edits or
+serves the same workspace. Read the installed `mutation-proof.md` when available.
+
 ## Select and verify
 
 Use the project's scripts for focused diagnosis. When the installed runner

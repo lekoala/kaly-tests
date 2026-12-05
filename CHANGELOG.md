@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Added
+
+- Experimental targeted mutation proof: `--mutate=FILE:LINE` or
+  `--mutate=FILE:START-END` generates independent lexical operator mutations
+  with PHP's native tokenizer, applies them one at a time around isolated test
+  executions, verifies byte-exact restoration and reports detected, undetected
+  and invalid mutations. `--require-detected` provides strict opt-in regression
+  validation, explicit test targeting is required, isolated executions are
+  bounded by `--mutation-timeout` and `--json=FILE` writes a machine-readable
+  mutation-proof report. JSON test entries now expose `failureKind` to distinguish
+  assertion failures in test bodies from resource-acquisition assertions.
+
 ## 0.9.0 - 2026-12-04
 
 ### Added

@@ -95,6 +95,9 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--catalog-check` | off | Inspect catalog implementation completeness without execution |
 | `--require-complete` | off | Fail catalog inspection when documented scenarios are missing |
 | `--plan` | off | Print the plan without executing, acquiring resources or writing failure history |
+| `--mutate=FILE:LINE` / `--mutate=FILE:START-END` | off | Experimental targeted lexical mutation proof for the selected tests |
+| `--require-detected` | off | With `--mutate`, exit `1` when any generated mutation survives |
+| `--mutation-timeout=SEC` | `30` | Bound every isolated mutation-proof execution |
 | `--workers=N` | `1` | Run up to `N` persistent worker processes (`1` stays sequential in-process) |
 | `--worker-timeout=SEC` | `600` | Worker inactivity watchdog in seconds (`0` disables) |
 | `--json=FILE` | none | Write a JSON report; with `--plan`, a plan document |
@@ -128,6 +131,40 @@ A targeted run is a restricted run. It never prunes failure-history entries from
 files it did not discover, never clears the incomplete full-run marker and never
 claims full inventory validation. Its `scope.selection` is `targeted` and
 `inventoryRestricted` is `true`.
+
+### Targeted mutation proof (experimental)
+
+`--mutate=FILE:LINE` or `--mutate=FILE:START-END` switches the CLI to an
+experimental targeted mutation proof. Ordinary test selection arguments are
+forwarded to each execution; for example
+`vendor/bin/kaly-tests --mutate=src/Price.php:42 tests/Price.test.php` mutates
+supported operators on line 42 and runs that test file after a passing baseline.
+`--require-detected` is optional strict regression validation: the command exits
+`1` when any generated mutation survives. Without it, survivors are reported as
+evidence but do not by themselves fail a mechanically valid proof. Explicit test
+targeting is required through a positional file, `--id`, `--filter` or `--tests`.
+
+Mutation mode uses PHP's native tokenizer, requires no additional dependency,
+applies one independent token replacement at a time, checks PHP syntax before
+execution, executes every mutation sequentially in a fresh CLI process bounded
+by `--mutation-timeout` (default `30` seconds), restores the original
+source byte for byte and finishes with another baseline on the successful path. A run containing no
+passing behavioral case or a risky assertion-free case is invalid proof
+evidence even when `--allow-risky` is forwarded. It acquires a proof lock in
+`.kaly-tests/proof` and journals enough state to recover an interrupted
+mutation on the next invocation. A concurrent source modification is never
+overwritten silently when the conflict is detected. Because unrelated tools do
+not acquire the proof lock, use mutation mode only with exclusive local access
+to the workspace.
+
+Failure history is forced off for nested executions. `--changed`, `--plan`,
+`--junit`, `--events`, evidence reuse/production and the hidden worker mode are
+rejected in mutation mode. In this mode `--json=FILE` writes a `schemaVersion: 1`,
+`kind: "mutation-proof"` document rather than an ordinary run document. Exit `0`
+means valid proof mechanics (plus no survivors in strict mode), exit `1` means
+invalid proof mechanics or a failed strict detection requirement, and exit `2`
+means an invalid invocation or unsafe workspace state. See
+[Targeted mutation proof](mutation-proof.md).
 
 By default, a full run discovers every directory declared by
 `SelectionConfig::tests()`. When no selection file exists, that is `tests`. An
@@ -181,7 +218,8 @@ each one and the run exits with `1`.
 `workers` lists per-worker summaries (`id`, `pid`, `cases`, `durationMs`,
 `busyMs`, `idleMs`, `status`, `exitCode`, `started`). `started` means the worker completed its protocol hello; compare it with `workerCount` when diagnosing startup failures. `resourceStats` aggregates per
 resource (`scope`, `acquisitions`, `acquisitionMs`, `cleanupMs`). Each test
-exposes `id`, `status`, `message`, `location`, `assertions`, `durationMs`,
+exposes `id`, `status`, `message`, `location`, `failureKind` (`test-assertion`,
+`resource-assertion` or `null`), `assertions`, `durationMs`,
 `acquisitionMs`, `testMs`, `cleanupMs`, `resources`, `workerId`, `evidenceStatus`
 (`validation-reuse` or `executed`), `evidenceAssertions`, `evidenceCommit` and
 `evidenceProducer`, `definitionLocation` and `callbackLocation`. When a test
