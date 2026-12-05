@@ -1,0 +1,220 @@
+{
+  "schema": "expensive-validation-spike-results:1",
+  "generatedAt": "2026-12-05T09:36:32+00:00",
+  "mode": "corpus",
+  "quick": false,
+  "php": "8.4.15",
+  "workloads": {
+    "corpus": {
+      "workload": "generated deterministic corpus",
+      "shape": {
+        "files": 1200,
+        "rowsPerFile": 180,
+        "mixingRoundsPerRow": 24,
+        "repeat": 3
+      },
+      "baseline": {
+        "freshFullMs": {
+          "median": 1013.9272550000001,
+          "min": 836.26734,
+          "max": 1060.198607
+        },
+        "initialPreparationMs": 158.291867,
+        "preparedValidationMs": {
+          "median": 812.970137,
+          "min": 683.27923,
+          "max": 853.353856
+        },
+        "evidenceProductionOverheadMs": {
+          "median": 37.793598,
+          "min": 34.523827,
+          "max": 54.739489999999996
+        },
+        "evidenceVerificationMs": {
+          "median": 34.744735,
+          "min": 33.941618,
+          "max": 38.522249
+        },
+        "evidenceBytes": 208031,
+        "aggregateOutputDigest": "587ac6075a1780743daa4d13886485620ca913664cb054592ff03760bf5377db",
+        "verdict": "passed"
+      },
+      "economics": {
+        "hypotheticalFullReuseSavingVsPreparedValidationMs": 778.225402,
+        "hypotheticalFullReuseSavingVsEntirelyFreshMs": 979.1825200000001,
+        "evidenceProductionCostRatioOfPreparedValidation": 0.046488298007433454,
+        "verificationCostRatioOfPreparedValidation": 0.0427380212614132,
+        "partialExecutionMs": 5.405495,
+        "partialExecutionSavingMs": 807.564642,
+        "partialAffectedElements": 1,
+        "partialValidationMatchesExpectedFailure": true,
+        "partialAuditMs": 37.387768,
+        "partialAuditElements": 60,
+        "partialAuditMatchesEvidence": true
+      },
+      "shadowVerification": {
+        "unrelated-file": {
+          "hypotheticalEvidenceAccepted": true,
+          "lookupAndVerificationMs": 58.38759,
+          "freshValidationStillExecutedMs": 948.061851,
+          "freshVerdict": "passed",
+          "characterizationMatchesPriorEvidence": true,
+          "wouldExposeFalseReuse": false,
+          "interpretation": "correct reuse candidate: irrelevant workspace state stayed outside the boundary"
+        },
+        "relevant-input-change": {
+          "hypotheticalEvidenceAccepted": false,
+          "lookupAndVerificationMs": 33.696534,
+          "freshValidationStillExecutedMs": 742.292361,
+          "freshVerdict": "failed",
+          "characterizationMatchesPriorEvidence": false,
+          "wouldExposeFalseReuse": false,
+          "interpretation": "correct conservative miss: content boundary changed"
+        },
+        "new-corpus-element": {
+          "hypotheticalEvidenceAccepted": false,
+          "lookupAndVerificationMs": 33.965662,
+          "freshValidationStillExecutedMs": 658.538026,
+          "freshVerdict": "passed",
+          "characterizationMatchesPriorEvidence": false,
+          "wouldExposeFalseReuse": false,
+          "interpretation": "correct conservative miss: content boundary changed"
+        },
+        "validator-recipe-change": {
+          "hypotheticalEvidenceAccepted": false,
+          "lookupAndVerificationMs": 0.012986,
+          "freshValidationStillExecutedMs": 664.310649,
+          "freshVerdict": "passed",
+          "characterizationMatchesPriorEvidence": false,
+          "wouldExposeFalseReuse": false,
+          "interpretation": "correct conservative miss: execution recipe changed"
+        },
+        "environment-change": {
+          "hypotheticalEvidenceAccepted": false,
+          "lookupAndVerificationMs": 0.015009,
+          "freshValidationStillExecutedMs": 710.412478,
+          "freshVerdict": "passed",
+          "characterizationMatchesPriorEvidence": true,
+          "wouldExposeFalseReuse": false,
+          "interpretation": "correct conservative miss: execution recipe changed"
+        }
+      }
+    },
+    "postgres": {
+      "workload": "PostgreSQL integration",
+      "available": true,
+      "shape": {
+        "authors": 240,
+        "documents": 24000,
+        "repeat": 2,
+        "image": "postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d"
+      },
+      "baseline": {
+        "freshFullMs": {
+          "median": 1062.336701,
+          "min": 985.666754,
+          "max": 1139.006648
+        },
+        "freshPreparationMs": {
+          "median": 994.751495,
+          "min": 920.235023,
+          "max": 1069.267967
+        },
+        "freshValidationMs": {
+          "median": 67.585206,
+          "min": 65.431731,
+          "max": 69.738681
+        },
+        "referencePreparationMs": 825.9691,
+        "clonePreparationMs": {
+          "median": 48.029545,
+          "min": 36.151808,
+          "max": 59.907282
+        },
+        "clonedValidationMs": {
+          "median": 92.049282,
+          "min": 91.640308,
+          "max": 92.458256
+        },
+        "artifactVerificationMs": {
+          "median": 0.6483215,
+          "min": 0.102665,
+          "max": 1.193978
+        },
+        "evidenceProductionOverheadMs": 0.010717,
+        "evidenceVerificationMs": {
+          "median": 0.1151315,
+          "min": 0.090175,
+          "max": 0.140088
+        },
+        "verdict": "passed",
+        "characterization": "2d4f7657b30d78104cb8d8ece9b713e6f14a3f43ddf615f5edfd37da17cf8790"
+      },
+      "economics": {
+        "preparationShareOfFreshFull": 0.9363806164878041,
+        "clonePreparationSavingMs": 946.72195,
+        "clonePlusValidationSavingVsFreshFullMs": 922.2578739999999,
+        "hypotheticalVerdictReuseAdditionalSavingMs": 91.9341505,
+        "evidenceVerificationRatioOfValidation": 0.0012507593486715083
+      },
+      "shadowVerification": {
+        "unchanged-inputs": {
+          "hypotheticalEvidenceAccepted": true,
+          "lookupAndVerificationMs": 0.27615,
+          "freshValidationStillExecutedMs": 84.914512,
+          "freshVerdict": "passed",
+          "characterization": "2d4f7657b30d78104cb8d8ece9b713e6f14a3f43ddf615f5edfd37da17cf8790",
+          "decisionCorrect": true,
+          "interpretation": "correct reuse candidate when the protected recipe, artifact and validation recipe are compatible"
+        },
+        "fixture-change": {
+          "hypotheticalEvidenceAccepted": false,
+          "lookupAndVerificationMs": 0.003519,
+          "freshValidationStillExecutedMs": 68.342564,
+          "freshVerdict": "passed",
+          "characterization": "2d4f7657b30d78104cb8d8ece9b713e6f14a3f43ddf615f5edfd37da17cf8790",
+          "decisionCorrect": true,
+          "interpretation": "correct conservative miss because fixture identity is part of preparation"
+        },
+        "migration-change": {
+          "hypotheticalEvidenceAccepted": false,
+          "lookupAndVerificationMs": 0.002985,
+          "freshValidationStillExecutedMs": 61.230489,
+          "freshVerdict": "passed",
+          "characterization": "2d4f7657b30d78104cb8d8ece9b713e6f14a3f43ddf615f5edfd37da17cf8790",
+          "decisionCorrect": true,
+          "interpretation": "correct conservative miss because migrations are part of preparation"
+        },
+        "validation-recipe-change": {
+          "hypotheticalEvidenceAccepted": false,
+          "lookupAndVerificationMs": 0.002961,
+          "freshValidationStillExecutedMs": 61.330357,
+          "freshVerdict": "failed",
+          "characterization": "2d4f7657b30d78104cb8d8ece9b713e6f14a3f43ddf615f5edfd37da17cf8790",
+          "decisionCorrect": true,
+          "interpretation": "correct conservative miss because the validation algorithm changed"
+        },
+        "environment-change": {
+          "hypotheticalEvidenceAccepted": false,
+          "lookupAndVerificationMs": 0.00269,
+          "freshValidationStillExecutedMs": 60.668325,
+          "freshVerdict": "passed",
+          "characterization": "2d4f7657b30d78104cb8d8ece9b713e6f14a3f43ddf615f5edfd37da17cf8790",
+          "decisionCorrect": true,
+          "interpretation": "correct conservative miss because the database image identity changed"
+        },
+        "mutable-shared-state-tamper": {
+          "naiveRecipeOnlyEvidenceAccepted": true,
+          "properArtifactEvidenceAccepted": false,
+          "freshValidationStillExecutedMs": 59.677742,
+          "freshVerdict": "failed",
+          "characterizationMatchesPriorEvidence": false,
+          "wouldExposeFalseReuse": true,
+          "interpretation": "the recipe stamp alone falsely accepts mutated state; the protected-artifact/isolated-clone boundary refuses it"
+        }
+      }
+    }
+  },
+  "durationMs": 15093.202338,
+  "note": "Corpus and PostgreSQL workloads were measured in separate process invocations on the same VM; PostgreSQL uses PDO over the container network."
+}
