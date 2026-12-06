@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.11.0 - 2026-12-06
+## 0.12.0 - 2026-12-06
 
 ### Added
 
@@ -8,11 +8,15 @@
   `Slowest cases` ranks executed cases by total measured duration with separate
   acquisition, test and cleanup timings, while `Resource costs` summarizes the
   costliest resources and their scopes from existing aggregate resource
-  statistics. The default
-  row count is five, `--slowest=N` configures it and `--slowest=0` disables both
-  compact sections. Validation-reused and never-executed cases are excluded,
-  ties use exact identity order, and the reporting has no effect on execution,
+  statistics. The default row count is five, `--slowest=N` configures it and
+  `--slowest=0` disables both compact sections. Validation-reused and
+  never-executed cases are excluded, ties use exact identity order, and the reporting has no effect on execution,
   reuse or exit codes.
+
+## 0.11.0 - 2026-12-06
+
+### Added
+
 - Experimental semantic web testing: an optional in-process PSR-15 `WebClient`,
   lazy strict `WebDocument` inspection and actual rendered `WebForm` submission.
   BrowserKit owns cookies, history, URL resolution and redirect state; Kaly adds
