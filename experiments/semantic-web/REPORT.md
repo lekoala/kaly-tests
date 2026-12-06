@@ -34,13 +34,14 @@ BrowserKit already owns the hard parts that must not be duplicated: cookie jar b
 - strict unambiguous document/link/form lookup;
 - stale document/form invalidation after navigation;
 - operational errors for unknown fields, disabled/readonly edits, implicit or ambiguous submitters and unsupported transport;
-- correction of GET form query replacement where DomCrawler otherwise merges action parameters.
+- correction of GET form query replacement where DomCrawler otherwise merges action parameters;
+- browser-oriented wire encoding from original HTML control names rather than lossy PHP-array reconstruction.
 
 The implementation is runner-independent. It is a resource composition contract and can be used from `Runtime` or another PHP test runner.
 
 ## Evaluation evidence
 
-The independent harness executes 94 checks with `zend.assertions=1` and does not use Kaly Tests to judge itself. It covers:
+The independent harness executes 122 checks with `zend.assertions=1` and does not use Kaly Tests to judge itself. It covers:
 
 - optional dependency footprint;
 - PSR-7 response compatibility;
@@ -56,7 +57,10 @@ The independent harness executes 94 checks with `zend.assertions=1` and does not
 - rejection of upload, multipart, unsupported method and mixed raw/structured bodies;
 - stale documents, responses and forms after failed or completed navigation;
 - automatic selection of one enabled submitter, explicit choice among several and disabled-fieldset enforcement;
-- wire encoding of supported successful controls, including empty-index multiple-select pairs;
+- enabled-choice selection with disabled placeholders and mixed radio groups;
+- wire encoding of supported successful controls from original HTML control names, including plain repeated and empty-index multiple-select pairs, plus CRLF textarea normalization;
+- scalar/nested control-name collision rejection plus explicit template/inert boundaries;
+- navigation/URL consistency, redirect-after-failure rejection and buffered non-seekable responses;
 - same-origin enforcement by default with explicit additional-origin configuration;
 - direct integration as an ordinary Kaly Tests resource.
 
@@ -100,12 +104,13 @@ It rejects rather than approximates:
 - multipart and text/plain encoding;
 - methods outside GET/POST;
 - repeated array controls other than multiple select;
+- empty `formaction` overrides until their exact document-address resolution is implemented;
 - duplicate non-radio controls;
 - unknown or compound-field misuse;
 - editing disabled or readonly controls;
 - ambiguous forms or submitters.
 
-This is deliberately not a simulation of every HTML/browser edge case. The supported wire representation preserves empty-index multiple-select pairs rather than rebuilding them as PHP numeric indexes; exotic name collisions remain rejected or outside the supported surface.
+This is deliberately not a simulation of every HTML/browser edge case. The supported wire representation preserves original HTML names rather than rebuilding them as PHP numeric indexes. In particular, `tags[]` produces empty-index pairs while plain multiple-select `tags` produces repeated plain pairs and therefore the same last-value PHP result as a browser. Scalar/nested name collisions remain rejected because DomCrawler can lose their information before encoding.
 
 ## Answer 1: is a WebClient necessary?
 
@@ -119,7 +124,7 @@ The answer would change if BrowserKit offered a native PSR-15 adapter and strict
 
 For now, yes as optional experimental package support; architecturally, no exclusive ownership is required.
 
-The implementation uses only PSR interfaces and Symfony components. It does not call runner internals, depend on Kaly framework, require `TestClient`, or impose web dependencies on pure-library consumers. It can therefore be extracted into a standalone package if adoption by PHPUnit, Pest or Crucible becomes a real requirement.
+The implementation uses only PSR interfaces and Symfony components. The optional Symfony constraint is `^7.4 || ^8.0`: 7.4 preserves PHP 8.3 installation, while 8.x is available to PHP 8.4+ applications such as Symfony 8 pilots. The harness passes with both component generations. It does not call runner internals, depend on Kaly framework, require `TestClient`, or impose web dependencies on pure-library consumers. It can therefore be extracted into a standalone package if adoption by PHPUnit, Pest or Crucible becomes a real requirement.
 
 Keeping it in `lekoala/kaly-tests` initially is justified because:
 

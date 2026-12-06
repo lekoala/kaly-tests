@@ -17,6 +17,7 @@ use Throwable;
 use TypeError;
 
 use function array_map;
+use function array_filter;
 use function count;
 use function implode;
 use function in_array;
@@ -24,8 +25,10 @@ use function is_array;
 use function is_bool;
 use function is_scalar;
 use function is_string;
+use function preg_replace;
 use function sprintf;
 use function strtolower;
+use function str_replace;
 use function trim;
 use function urlencode;
 
@@ -81,8 +84,20 @@ final class WebForm
     public function isDisabled(string $name): bool
     {
         $this->assertCurrent();
+        $controls = $this->controlsNamed($name);
+        if ($controls === []) {
+            throw new WebException(sprintf('Field %s does not identify an HTML control in form %s.', $name, $this->identifier));
+        }
 
-        return $this->field($name)->isDisabled() || $this->hasDisabledFieldset($name);
+        // For radio groups, the meaningful question is whether any choice can
+        // still be edited. One disabled radio must not disable the whole group.
+        foreach ($controls as $control) {
+            if (!$this->isEffectivelyDisabled($control)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public function attribute(string $name, string $attribute): ?string
@@ -119,6 +134,9 @@ final class WebForm
         $normalized = $this->normalizeValues($values);
 
         $submitterNode = $submitter === null ? $this->defaultSubmitterNode() : $this->submitterNode($submitter);
+        if ($submitterNode->hasAttribute('formaction') && $submitterNode->getAttribute('formaction') === '') {
+            throw new WebException(sprintf('Submitter %s in form %s uses an empty formaction; this override is not supported faithfully yet.', $submitterNode->getAttribute('name') ?: $submitterNode->getAttribute('id'), $this->identifier));
+        }
         $submittedForm = $this->formForSubmitterNode($submitterNode);
         $this->assertSupportedTransport($submittedForm->getMethod(), $this->submitterEnctype($submitterNode));
 
@@ -128,7 +146,7 @@ final class WebForm
             throw new WebException(sprintf('Unable to apply values to form %s: %s', $this->identifier, $exception->getMessage()), 0, $exception);
         }
 
-        $this->client->submitBrowserForm($submittedForm, $this->submissionUri($submittedForm), $this->encodedValues($submittedForm));
+        $this->client->submitBrowserForm($submittedForm, $this->submissionUri($submittedForm, $submitterNode), $this->encodedValues($submittedForm));
 
         return $this->client;
     }
@@ -171,14 +189,16 @@ final class WebForm
             return;
         }
 
-        if ($target->isDisabled() || $this->hasDisabledFieldset($name)) {
-            throw new WebException(sprintf('Field %s in form %s is disabled and cannot be submitted.', $name, $this->identifier));
+        if ($this->isFieldControlDisabled($target, $name)) {
+            throw new WebException(sprintf('Field %s in form %s is disabled and cannot be edited.', $name, $this->identifier));
         }
         if ($this->isReadonly($name)) {
             throw new WebException(sprintf('Field %s in form %s is readonly and cannot be edited by a web user.', $name, $this->identifier));
         }
 
-        $normalized[$name] = $this->normalizeValue($target, $name, $value);
+        $normalizedValue = $this->normalizeValue($target, $name, $value);
+        $this->assertSelectableValue($target, $name, $normalizedValue);
+        $normalized[$name] = $normalizedValue;
     }
 
     private function field(string $name): FormField
@@ -244,7 +264,14 @@ final class WebForm
     private function assertSupportedControlShapes(): void
     {
         $seen = [];
+        $plainNames = [];
+        $nestedRoots = [];
+
         foreach ($this->associatedControls() as $control) {
+            if ($inactiveReason = $this->inactiveControlReason($control)) {
+                throw new WebException(sprintf('Field %s in form %s is inside %s; inactive form controls are not supported.', $control->getAttribute('name'), $this->identifier, $inactiveReason));
+            }
+
             $name = $control->getAttribute('name');
             if ($name === '') {
                 continue;
@@ -254,6 +281,20 @@ final class WebForm
             $isMultipleSelect = $control->nodeName === 'select' && $control->hasAttribute('multiple');
             if (str_ends_with($name, '[]') && !$isMultipleSelect) {
                 throw new WebException(sprintf('Field %s in form %s uses repeated [] controls; only multiple selects are supported for array submission.', $name, $this->identifier));
+            }
+
+            if (str_contains($name, '[')) {
+                $bracketPosition = strpos($name, '[');
+                $root = $bracketPosition === false ? $name : substr($name, 0, $bracketPosition);
+                if (isset($plainNames[$root])) {
+                    throw new WebException(sprintf('Field %s collides with plain field %s in form %s; mixed scalar and nested controls are not supported.', $name, $root, $this->identifier));
+                }
+                $nestedRoots[$root] = true;
+            } else {
+                if (isset($nestedRoots[$name])) {
+                    throw new WebException(sprintf('Field %s collides with nested controls in form %s; mixed scalar and nested controls are not supported.', $name, $this->identifier));
+                }
+                $plainNames[$name] = true;
             }
 
             if ($control->nodeName === 'input' && in_array($type, ['submit', 'button', 'image', 'reset'], true)) {
@@ -290,11 +331,20 @@ final class WebForm
         return $controls;
     }
 
-    private function submissionUri(Form $form): string
+    private function submissionUri(Form $form, DOMElement $submitterNode): string
     {
         $uri = $form->getUri();
         if ($form->getMethod() !== 'GET') {
             return $uri;
+        }
+
+        $action = $submitterNode->hasAttribute('formaction')
+            ? $submitterNode->getAttribute('formaction')
+            : $this->form->getFormNode()->getAttribute('action');
+        $fragment = '';
+        $fragmentPosition = strpos($action, '#');
+        if ($fragmentPosition !== false) {
+            $fragment = substr($action, $fragmentPosition);
         }
 
         // HTML GET submission replaces the action query with the successful
@@ -307,7 +357,7 @@ final class WebForm
 
         $query = $this->encodedValues($form);
 
-        return $query === '' ? $base : $base . '?' . $query;
+        return ($query === '' ? $base : $base . '?' . $query) . $fragment;
     }
 
     private function encodedValues(Form $form): string
@@ -320,7 +370,7 @@ final class WebForm
                     if (!is_scalar($item) || is_bool($item)) {
                         throw new WebException(sprintf('Field %s in form %s cannot be encoded as a scalar form value.', $name, $this->identifier));
                     }
-                    $pairs[] = urlencode($name . '[]') . '=' . urlencode((string) $item);
+                    $pairs[] = urlencode($this->originalArrayControlName($name)) . '=' . urlencode((string) $item);
                 }
                 continue;
             }
@@ -328,10 +378,167 @@ final class WebForm
             if (!is_scalar($value) || is_bool($value)) {
                 throw new WebException(sprintf('Field %s in form %s cannot be encoded as a scalar form value.', $name, $this->identifier));
             }
-            $pairs[] = urlencode($name) . '=' . urlencode((string) $value);
+            $scalar = (string) $value;
+            if ($this->isTextareaControlName($name)) {
+                $scalar = str_replace("\r\n", "\n", $scalar);
+                $scalar = str_replace("\r", "\n", $scalar);
+                $scalar = str_replace("\n", "\r\n", $scalar);
+            }
+            $pairs[] = urlencode($name) . '=' . urlencode($scalar);
         }
 
         return implode('&', $pairs);
+    }
+
+    private function isTextareaControlName(string $name): bool
+    {
+        foreach ($this->associatedControls() as $control) {
+            if ($control->nodeName === 'textarea' && $control->getAttribute('name') === $name) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function originalArrayControlName(string $name): string
+    {
+        $matches = [];
+        foreach ($this->associatedControls() as $control) {
+            if ($control->nodeName !== 'select' || !$control->hasAttribute('multiple')) {
+                continue;
+            }
+
+            $original = $control->getAttribute('name');
+            if (str_replace('[]', '', $original) === $name) {
+                $matches[] = $original;
+            }
+        }
+
+        if (count($matches) !== 1) {
+            throw new WebException(sprintf('Unable to recover the original array control name for %s in form %s.', $name, $this->identifier));
+        }
+
+        return $matches[0];
+    }
+
+    private function isFieldControlDisabled(FormField $field, string $name): bool
+    {
+        if (!$field instanceof ChoiceFormField || $field->getType() === 'checkbox') {
+            return $field->isDisabled();
+        }
+
+        if ($field->getType() === 'radio') {
+            // Radio editability is decided for the requested choice, not from
+            // the currently checked input. This keeps mixed groups usable.
+            return false;
+        }
+
+        $controls = array_filter(
+            $this->controlsNamed($name),
+            static fn (DOMElement $control): bool => $control->nodeName === 'select',
+        );
+
+        foreach ($controls as $control) {
+            if ($this->isEffectivelyDisabled($control)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function assertSelectableValue(FormField $field, string $name, mixed $value): void
+    {
+        if (!$field instanceof ChoiceFormField || $value === null || is_bool($value)) {
+            return;
+        }
+
+        if ($field->getType() === 'radio') {
+            foreach ($this->controlsNamed($name) as $control) {
+                if ($control->nodeName !== 'input' || strtolower($control->getAttribute('type')) !== 'radio') {
+                    continue;
+                }
+
+                $optionValue = $control->hasAttribute('value') ? $control->getAttribute('value') : 'on';
+                if ($optionValue === (string) $value && $this->isEffectivelyDisabled($control)) {
+                    throw new WebException(sprintf('Choice %s for field %s in form %s is disabled and cannot be selected.', (string) $value, $name, $this->identifier));
+                }
+            }
+
+            return;
+        }
+
+        if ($field->getType() !== 'select') {
+            return;
+        }
+
+        $controls = array_filter(
+            $this->controlsNamed($name),
+            static fn (DOMElement $control): bool => $control->nodeName === 'select',
+        );
+        $control = reset($controls);
+        if (!$control instanceof DOMElement) {
+            return;
+        }
+
+        $requested = is_array($value) ? $value : [$value];
+        foreach ($requested as $item) {
+            foreach ($this->selectOptions($control) as [$option, $optionValue]) {
+                if ($optionValue === (string) $item && $this->isDisabledChoiceNode($option)) {
+                    throw new WebException(sprintf('Choice %s for field %s in form %s is disabled and cannot be selected.', (string) $item, $name, $this->identifier));
+                }
+            }
+        }
+    }
+
+    /** @return list<array{DOMElement, string}> */
+    private function selectOptions(DOMElement $select): array
+    {
+        $xpath = new DOMXPath($this->document());
+        $nodes = $xpath->query('descendant::option', $select);
+        if ($nodes === false) {
+            return [];
+        }
+
+        $options = [];
+        foreach ($nodes as $option) {
+            if (!$option instanceof DOMElement) {
+                continue;
+            }
+
+            if ($option->hasAttribute('value')) {
+                $value = $option->getAttribute('value');
+            } else {
+                $text = preg_replace('/[ \t\n\f\r]+/', ' ', $option->textContent);
+                $value = trim(is_string($text) ? $text : '');
+            }
+            $options[] = [$option, $value];
+        }
+
+        return $options;
+    }
+
+    private function isDisabledChoiceNode(DOMElement $option): bool
+    {
+        return $option->hasAttribute('disabled')
+            || ($option->parentNode instanceof DOMElement && $option->parentNode->nodeName === 'optgroup' && $option->parentNode->hasAttribute('disabled'));
+    }
+
+    private function inactiveControlReason(DOMElement $control): ?string
+    {
+        $node = $control;
+        while ($node instanceof DOMElement) {
+            if ($node->nodeName === 'template') {
+                return 'a template element';
+            }
+            if ($node->hasAttribute('inert')) {
+                return 'an inert subtree';
+            }
+            $node = $node->parentNode;
+        }
+
+        return null;
     }
 
     private function formForSubmitterNode(DOMElement $node): Form
@@ -373,7 +580,7 @@ final class WebForm
 
         $matches = [];
         foreach ($nodes as $node) {
-            if ($node instanceof DOMElement && $this->isAssociatedControl($node) && $this->isSubmitterType($node)) {
+            if ($node instanceof DOMElement && $this->isAssociatedControl($node) && $this->isSubmitterType($node) && !$this->inactiveControlReason($node)) {
                 $matches[] = $node;
             }
         }
@@ -392,7 +599,7 @@ final class WebForm
 
         $matches = [];
         foreach ($nodes as $node) {
-            if (!$node instanceof DOMElement || !$this->isAssociatedControl($node) || !$this->isSubmitterType($node)) {
+            if (!$node instanceof DOMElement || !$this->isAssociatedControl($node) || !$this->isSubmitterType($node) || $this->inactiveControlReason($node)) {
                 continue;
             }
             $matches[] = $node;
@@ -409,7 +616,6 @@ final class WebForm
         if ($this->isEffectivelyDisabled($node)) {
             throw new WebException(sprintf('Submitter %s in form %s is disabled.', $submitter, $this->identifier));
         }
-
         return $node;
     }
 
@@ -430,7 +636,7 @@ final class WebForm
 
     private function submitterEnctype(DOMElement $node): ?string
     {
-        return $node->getAttribute('formenctype') ?: null;
+        return $node->hasAttribute('formenctype') ? $node->getAttribute('formenctype') : null;
     }
 
     private function isEffectivelyDisabled(DOMElement $node): bool
@@ -474,17 +680,6 @@ final class WebForm
         return false;
     }
 
-    private function hasDisabledFieldset(string $name): bool
-    {
-        foreach ($this->controlsNamed($name) as $node) {
-            if ($this->isEffectivelyDisabled($node)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     private function isReadonly(string $name): bool
     {
         foreach ($this->controlsNamed($name) as $node) {
@@ -512,6 +707,23 @@ final class WebForm
         foreach ($nodes as $node) {
             if ($node instanceof DOMElement && $this->isAssociatedControl($node)) {
                 $controls[] = $node;
+            }
+        }
+
+        if ($controls !== []) {
+            return $controls;
+        }
+
+        // DomCrawler canonicalizes multiple-select names by removing empty
+        // indexes. Public leaf operations use that canonical field name, so map
+        // it back to the original HTML control without treating both names as
+        // distinct controls.
+        $nodes = $xpath->query('//select[@multiple]');
+        if ($nodes !== false) {
+            foreach ($nodes as $node) {
+                if ($node instanceof DOMElement && $this->isAssociatedControl($node) && str_replace('[]', '', $node->getAttribute('name')) === $name) {
+                    $controls[] = $node;
+                }
             }
         }
 

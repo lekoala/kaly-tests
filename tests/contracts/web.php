@@ -9,6 +9,7 @@ use Kaly\Tests\Web\WebClient;
 use Kaly\Tests\Web\WebException;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\Response;
+use Nyholm\Psr7\Stream;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
@@ -17,7 +18,7 @@ echo 'Web contract harness running with zend.assertions=' . ini_get('zend.assert
 
 final class WebFixtureHandler implements RequestHandlerInterface
 {
-    /** @var list<array{method: string, host: string, path: string, query: array<string, mixed>, parsed: mixed, cookies: array<string, mixed>, body: string, contentType: string}> */
+    /** @var list<array{method: string, host: string, path: string, query: array<string, mixed>, parsed: mixed, cookies: array<string, mixed>, body: string, contentType: string, fragment: string}> */
     public array $records = [];
 
     public function handle(ServerRequestInterface $request): ResponseInterface
@@ -32,6 +33,7 @@ final class WebFixtureHandler implements RequestHandlerInterface
             'cookies' => $request->getCookieParams(),
             'body' => (string) $request->getBody(),
             'contentType' => $request->getHeaderLine('content-type'),
+            'fragment' => $uri->getFragment(),
         ];
 
         return match ($uri->getPath()) {
@@ -52,8 +54,69 @@ final class WebFixtureHandler implements RequestHandlerInterface
                 'contentType' => $request->getHeaderLine('content-type'),
             ]) ?: '') . '</pre></body></html>'),
             '/delete' => new Response(200, ['content-type' => 'text/html'], '<html><main>deleted</main></html>'),
+            '/choices' => new Response(200, ['content-type' => 'text/html'], self::choicesHtml()),
+            '/broken' => throw new RuntimeException('handler failure'),
+            '/stream' => new Response(200, ['content-type' => 'text/html'], Stream::create(popen('printf %s "<html><main>streamed</main></html>"', 'r') ?: throw new RuntimeException('stream failure'))),
             default => new Response(404, ['content-type' => 'text/html'], '<html><main>missing</main></html>'),
         };
+    }
+
+    private static function choicesHtml(): string
+    {
+        return <<<'HTML'
+<html><body>
+<form name="choice" action="/echo" method="post">
+    <select name="country" required>
+        <option value="" disabled selected>Select a country</option>
+        <option value="BE">Belgium</option>
+        <option value="FR" disabled>France</option>
+    </select>
+    <input type="radio" name="planet" value="mercury" disabled checked>
+    <input type="radio" name="planet" value="venus">
+    <select name="nested[items][]" multiple>
+        <option value="x" selected>X</option>
+        <option value="y" selected>Y</option>
+        <option value="z" disabled>Z</option>
+    </select>
+    <textarea name="bio">line1
+line2</textarea>
+    <input type="submit" name="save" value="Save">
+</form>
+<form name="plain-multiple" action="/echo" method="post">
+    <select name="tags" multiple><option value="a" selected>A</option><option value="b" selected>B</option></select>
+    <input type="submit" value="Save">
+</form>
+<form name="collision" action="/echo" method="post">
+    <input name="settings" value="default">
+    <input name="settings[enabled]" value="1">
+    <input type="submit" value="Save">
+</form>
+<form name="template-submit" action="/echo" method="post">
+    <input name="title">
+    <template><button type="submit">Save</button></template>
+</form>
+<form name="inert-control" action="/echo" method="post">
+    <div inert><input name="title"></div>
+    <input type="submit" value="Save">
+</form>
+<form name="empty-enctype" action="/echo" method="post" enctype="multipart/form-data">
+    <input name="title" value="Draft">
+    <button type="submit" formenctype="">Save</button>
+</form>
+<form name="empty-formaction" action="/echo" method="post">
+    <input name="title" value="Draft">
+    <button type="submit" formaction="">Empty action</button>
+</form>
+<form name="legend-actions" action="/echo" method="post">
+    <input name="title" value="Draft">
+    <fieldset disabled>
+        <legend><button type="submit" name="legendAction" value="yes">Legend action</button></legend>
+        <button type="submit" name="blockedAction" value="blocked">Blocked</button>
+    </fieldset>
+    <button type="reset" id="not-form">Reset</button>
+</form>
+</body></html>
+HTML;
     }
 
     private function saveProfile(ServerRequestInterface $request): ResponseInterface
@@ -108,7 +171,7 @@ final class WebFixtureHandler implements RequestHandlerInterface
     <input type="submit" name="save" value="Save">
 </form>
 <input form="profile-form" name="external" value="outside">
-<form name="search" action="/search?existing=1" method="get"><input name="q" value="initial"><input type="submit" value="Search"></form>
+<form name="search" action="/search?existing=1#results" method="get"><input name="q" value="initial"><input type="submit" value="Search"></form>
 <form name="duplicate" action="/"></form><form id="duplicate" action="/"></form>
 <form name="upload" action="/upload" method="post" enctype="multipart/form-data"><input type="file" name="asset"><input type="submit" value="Upload"></form>
 <form name="put" action="/put" method="put"><input name="title"><input type="submit" value="Save"></form>
@@ -118,6 +181,7 @@ final class WebFixtureHandler implements RequestHandlerInterface
     <input name="title" value="Draft">
     <button type="submit" name="saveAction" value="save">Save</button>
     <button type="submit" name="deleteAction" value="delete" formaction="/delete" formmethod="post">Delete</button>
+    <button type="reset" id="not-form">Reset</button>
 </form>
 <form name="fieldset-actions" action="/default" method="post">
     <input name="title" value="Draft">
@@ -271,6 +335,8 @@ checkSame('/search', $search['path'], 'GET forms use their rendered action.');
 check(!isset($search['query']['existing']), 'GET form submission replaces the action query like a real browser.');
 checkSame('semantic web', $search['query']['q'] ?? null, 'GET form controls become query parameters.');
 checkSame('', $search['body'], 'GET forms do not receive a form body.');
+check(str_contains($getWeb->currentUrl(), '#results'), 'GET form submission preserves the action fragment while replacing its query.');
+checkSame('', $search['fragment'], 'The action fragment is not sent in the HTTP request target.');
 
 [$redirectHandler, $redirectWeb] = createWebFixture();
 $redirectWeb->request('POST', '/post-redirect', ['x' => '1']);
@@ -320,6 +386,79 @@ checkSame('/app/save', $baseHandler->records[1]['path'], 'Document base URLs res
 $baseWeb->visit('/based')->followLink('#based-link');
 checkSame('/app/next', $baseHandler->records[3]['path'], 'Document base URLs resolve relative links.');
 
+
+// Focused regressions for choice editability, original field names and inactive controls.
+[$choiceHandler, $choiceWeb] = createWebFixture();
+$choiceWeb->visit('/choices');
+$choiceForm = $choiceWeb->form('choice');
+$failure = webFailure(static fn () => $choiceForm->submit(['country' => 'FR', 'planet' => 'venus']));
+check(str_contains($failure->getMessage(), 'disabled'), 'A disabled select option cannot be selected by a test value.');
+$failure = webFailure(static fn () => $choiceForm->submit(['country' => 'BE', 'planet' => 'mercury']));
+check(str_contains($failure->getMessage(), 'disabled'), 'A disabled radio choice cannot be selected by a test value.');
+$failure = webFailure(static fn () => $choiceForm->submit(['country' => 'BE', 'planet' => 'venus', 'nested[items]' => ['z']]));
+check(str_contains($failure->getMessage(), 'disabled'), 'A disabled nested multiple-select choice cannot be selected by a canonical field name.');
+[$initialChoiceHandler, $initialChoiceWeb] = createWebFixture();
+$initialChoiceWeb->visit('/choices')->form('choice')->submit([]);
+$initialSubmission = $initialChoiceHandler->records[count($initialChoiceHandler->records) - 1];
+check(!isset($initialSubmission['parsed']['country']), 'An unchanged disabled placeholder is omitted like browser form transport.');
+check(!isset($initialSubmission['parsed']['planet']), 'A checked but disabled radio control is omitted.');
+$choiceForm->submit(['country' => 'BE', 'planet' => 'venus']);
+$choiceSubmission = $choiceHandler->records[count($choiceHandler->records) - 1];
+checkSame('BE', $choiceSubmission['parsed']['country'] ?? null, 'An enabled select control with a disabled placeholder accepts an enabled choice.');
+checkSame('venus', $choiceSubmission['parsed']['planet'] ?? null, 'A mixed disabled/enabled radio group remains usable.');
+check(str_contains($choiceSubmission['body'], 'nested%5Bitems%5D%5B%5D=x'), 'Nested multiple-select encoding preserves the original empty-index control name.');
+check(!str_contains($choiceSubmission['body'], 'nested%5Bitems%5D%5B0%5D='), 'Nested multiple-select encoding is not rebuilt as numeric PHP indexes.');
+check(str_contains($choiceSubmission['body'], 'bio=line1%0D%0Aline2'), 'Textarea wire values use browser CRLF newline normalization.');
+
+[$shapeHandler, $shapeWeb] = createWebFixture();
+$shapeWeb->visit('/choices');
+$failure = webFailure(static fn () => $shapeWeb->form('collision')->submit());
+check(str_contains($failure->getMessage(), 'collides'), 'Scalar and nested control-name collisions are rejected before DomCrawler can lose information.');
+$failure = webFailure(static fn () => $shapeWeb->form('template-submit')->submit());
+check(str_contains($failure->getMessage(), 'no enabled submitter') || str_contains($failure->getMessage(), 'template'), 'A submitter inside a template is not considered user-accessible.');
+$failure = webFailure(static fn () => $shapeWeb->form('inert-control')->submit());
+check(str_contains($failure->getMessage(), 'inert'), 'Controls inside an inert subtree are rejected explicitly.');
+[$plainHandler, $plainWeb] = createWebFixture();
+$plainWeb->visit('/choices')->form('plain-multiple')->submit();
+$plainSubmission = $plainHandler->records[count($plainHandler->records) - 1];
+check(str_contains($plainSubmission['body'], 'tags=a&tags=b'), 'A plain-name multiple select keeps browser repeated-pair wire semantics.');
+checkSame('b', $plainSubmission['parsed']['tags'] ?? null, 'PHP parsing of a plain-name multiple select exposes the same last-value result as a browser request.');
+[$enctypeHandler, $enctypeWeb] = createWebFixture();
+$enctypeWeb->visit('/choices')->form('empty-enctype')->submit();
+$enctypeSubmission = $enctypeHandler->records[count($enctypeHandler->records) - 1];
+checkSame('application/x-www-form-urlencoded', $enctypeSubmission['contentType'], 'An empty submitter formenctype override selects urlencoded transport.');
+$failure = webFailure(static fn () => (createWebFixture()[1])->visit('/choices')->form('empty-formaction')->submit());
+check(str_contains($failure->getMessage(), 'empty formaction'), 'An empty formaction override is rejected instead of falling back incorrectly to the form action.');
+[$legendHandler, $legendWeb] = createWebFixture();
+$legendWeb->visit('/choices');
+$failure = webFailure(static fn () => $legendWeb->formSelector('#not-form'));
+check(str_contains($failure->getMessage(), 'form element'), 'formSelector() rejects a unique non-form element even when DomCrawler could derive a form from it.');
+$legendWeb->form('legend-actions')->submit();
+checkSame('yes', $legendHandler->records[count($legendHandler->records) - 1]['parsed']['legendAction'] ?? null, 'A submitter in the first legend of a disabled fieldset remains activatable.');
+
+// Low-level structured GET parameters are normalized before BrowserKit records the URL.
+[$queryHandler, $queryWeb] = createWebFixture();
+$queryWeb->request('GET', '/search?lang=fr', ['q' => 'example']);
+checkSame('example', $queryHandler->records[0]['query']['q'] ?? null, 'Structured GET parameters reach the PSR-15 handler.');
+check(str_contains($queryWeb->currentUrl(), 'q=example'), 'BrowserKit navigation state contains the normalized structured query.');
+
+// A failed navigation cannot resurrect an earlier redirect destination.
+[$redirectFailureHandler, $redirectFailureWeb] = createWebFixture();
+$redirectFailureWeb->request('POST', '/post-redirect', ['x' => '1']);
+$countBeforeFailure = count($redirectFailureHandler->records);
+$failure = webFailure(static fn () => $redirectFailureWeb->visit('/broken'));
+check(str_contains($failure->getMessage(), 'handler failure'), 'Application handler failures surface as web operation failures.');
+$countAfterFailure = count($redirectFailureHandler->records);
+$failure = webFailure(static fn () => $redirectFailureWeb->followRedirect());
+check(str_contains($failure->getMessage(), 'No current web response'), 'A redirect cannot be followed after failed navigation.');
+checkSame($countAfterFailure, count($redirectFailureHandler->records), 'Following a redirect after failure does not dispatch the previous destination.');
+
+// Non-seekable response bodies are buffered once and exposed as a seekable PSR-7 response.
+[$streamHandler, $streamWeb] = createWebFixture();
+$streamWeb->visit('/stream');
+checkSame('streamed', $streamWeb->document()->text('main'), 'A non-seekable response body remains available to document parsing.');
+checkSame('streamed', strip_tags((string) $streamWeb->response()->getBody()), 'A non-seekable response is replaced by a readable buffered response.');
+
 // Runner integration: the web client is an ordinary typed resource, including parallel workers.
 $root = makeTempDir('kaly-web-runner-');
 mkdir($root . '/tests');
@@ -332,6 +471,7 @@ use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Web\WebClient;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\Response;
+use Nyholm\Psr7\Stream;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;

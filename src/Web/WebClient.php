@@ -9,7 +9,6 @@ use Psr\Http\Message\ServerRequestFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Symfony\Component\BrowserKit\Exception\BadMethodCallException;
-use Symfony\Component\BrowserKit\Exception\LogicException;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\DomCrawler\Form;
 use Throwable;
@@ -66,32 +65,26 @@ final class WebClient
         ?string $content = null,
         array $server = [],
     ): self {
-        $this->invalidate();
+        [$uri, $parameters] = $this->normalizeStructuredQuery($method, $uri, $parameters);
 
-        try {
-            $this->browser->request($method, $uri, $parameters, [], $server, $content);
-        } catch (WebException $exception) {
-            throw $exception;
-        } catch (Throwable $exception) {
-            throw new WebException('Unable to perform the web request: ' . $exception->getMessage(), 0, $exception);
-        }
-
-        $this->responseCurrent = true;
+        $this->navigate(
+            fn () => $this->browser->request($method, $uri, $parameters, [], $server, $content),
+            'Unable to perform the web request',
+        );
 
         return $this;
     }
 
     public function followRedirect(): self
     {
-        $this->invalidate();
+        // BrowserKit may retain an earlier redirect target after a failed
+        // navigation. A redirect is only meaningful for a successful current response.
+        $this->assertResponseCurrent();
 
-        try {
-            $this->browser->followRedirect();
-        } catch (LogicException $exception) {
-            throw new WebException('Unable to follow a redirect: ' . $exception->getMessage(), 0, $exception);
-        }
-
-        $this->responseCurrent = true;
+        $this->navigate(
+            fn () => $this->browser->followRedirect(),
+            'Unable to follow a redirect',
+        );
 
         return $this;
     }
@@ -99,15 +92,11 @@ final class WebClient
     public function followLink(string $selector): self
     {
         $link = $this->document()->link($selector);
-        $this->invalidate();
 
-        try {
-            $this->browser->click($link);
-        } catch (Throwable $exception) {
-            throw new WebException('Unable to follow link ' . $selector . ': ' . $exception->getMessage(), 0, $exception);
-        }
-
-        $this->responseCurrent = true;
+        $this->navigate(
+            fn () => $this->browser->click($link),
+            'Unable to follow link ' . $selector,
+        );
 
         return $this;
     }
@@ -174,24 +163,17 @@ final class WebClient
      */
     public function submitBrowserForm(Form $form, ?string $uri = null, ?string $encodedBody = null): void
     {
-        $this->invalidate();
-
-        try {
-            $this->browser->request(
-            $form->getMethod(),
-            $uri ?? $form->getUri(),
-            [],
-            [],
-            $form->getMethod() === 'POST' ? ['CONTENT_TYPE' => 'application/x-www-form-urlencoded'] : [],
-            $form->getMethod() === 'POST' ? $encodedBody : null,
+        $this->navigate(
+            fn () => $this->browser->request(
+                $form->getMethod(),
+                $uri ?? $form->getUri(),
+                [],
+                [],
+                $form->getMethod() === 'POST' ? ['CONTENT_TYPE' => 'application/x-www-form-urlencoded'] : [],
+                $form->getMethod() === 'POST' ? $encodedBody : null,
+            ),
+            'Unable to submit form',
         );
-        } catch (WebException $exception) {
-            throw $exception;
-        } catch (Throwable $exception) {
-            throw new WebException('Unable to submit form: ' . $exception->getMessage(), 0, $exception);
-        }
-
-        $this->responseCurrent = true;
     }
 
     /**
@@ -200,6 +182,53 @@ final class WebClient
     public function state(): WebClientState
     {
         return $this->state;
+    }
+
+    /** @param callable(): mixed $navigation */
+    private function navigate(callable $navigation, string $error): void
+    {
+        $this->invalidate();
+
+        try {
+            $navigation();
+        } catch (WebException $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            throw new WebException($error . ': ' . $exception->getMessage(), 0, $exception);
+        }
+
+        $this->responseCurrent = true;
+    }
+
+    /**
+     * @param array<string, mixed> $parameters
+     * @return array{string, array<string, mixed>}
+     */
+    private function normalizeStructuredQuery(string $method, string $uri, array $parameters): array
+    {
+        if ($parameters === [] || !in_array(strtoupper($method), ['GET', 'HEAD', 'OPTIONS', 'TRACE'], true)) {
+            return [$uri, $parameters];
+        }
+
+        $fragment = '';
+        $fragmentPosition = strpos($uri, '#');
+        if ($fragmentPosition !== false) {
+            $fragment = substr($uri, $fragmentPosition);
+            $uri = substr($uri, 0, $fragmentPosition);
+        }
+
+        $query = [];
+        $base = $uri;
+        $queryPosition = strpos($uri, '?');
+        if ($queryPosition !== false) {
+            $base = substr($uri, 0, $queryPosition);
+            parse_str(substr($uri, $queryPosition + 1), $query);
+        }
+
+        $query = array_replace_recursive($query, $parameters);
+        $queryString = http_build_query($query, '', '&');
+
+        return [$base . ($queryString === '' ? '' : '?' . $queryString) . $fragment, []];
     }
 
     private function invalidate(): void

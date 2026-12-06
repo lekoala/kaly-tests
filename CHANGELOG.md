@@ -10,7 +10,8 @@
   the PSR transport, explicit redirects, unambiguous lookups, stale snapshot
   protection and explicit errors for unsupported form semantics. Symfony
   BrowserKit, DomCrawler and CssSelector remain Composer suggestions rather than
-  mandatory dependencies.
+  mandatory dependencies, with `^7.4 || ^8.0` support so PHP 8.3 consumers can use
+  Symfony 7.4 while PHP 8.4+ applications can use Symfony 8.x.
 
 ## 0.10.0 - 2026-12-05
 

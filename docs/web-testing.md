@@ -14,10 +14,10 @@ The web client is optional. Projects testing only PHP libraries do not install i
 composer require --dev \
   psr/http-message psr/http-factory psr/http-server-handler \
   nyholm/psr7 \
-  "symfony/browser-kit:^7.4" "symfony/dom-crawler:^7.4" "symfony/css-selector:^7.4"
+  "symfony/browser-kit:^7.4 || ^8.0" "symfony/dom-crawler:^7.4 || ^8.0" "symfony/css-selector:^7.4 || ^8.0"
 ```
 
-`nyholm/psr7` is only a convenient PSR-7/PSR-17 implementation. Any correct implementation can be used. The implementation is validated with the Symfony 7.4 components because they support the same PHP 8.3 minimum as Kaly Tests.
+`nyholm/psr7` is only a convenient PSR-7/PSR-17 implementation. Any correct implementation can be used. The implementation supports Symfony `^7.4 || ^8.0`. Symfony 7.4 preserves installation on PHP 8.3; Symfony 8.x requires PHP 8.4 and is validated by the newer-PHP CI jobs. Kaly Tests keeps PHP 8.3 as its 0.x minimum without making that a 1.0 compatibility promise.
 
 ## Composition
 
@@ -29,6 +29,7 @@ use Kaly\Tests\Web\WebClient;
 use Nyholm\Psr7\Factory\Psr17Factory;
 
 return ResourceDefinitions::create()
+    ->factory(App::class, static fn (): App => App::bootForTests())
     ->factory(Psr17Factory::class, static fn (): Psr17Factory => new Psr17Factory())
     ->factory(
         WebClient::class,
@@ -145,7 +146,11 @@ expect($form->values())->toHaveKey('csrf');
 Submission derives behavior from the document. One enabled submitter is selected automatically; several enabled submitters require the explicit second argument, and a form with no enabled submitter is rejected rather than masquerading as a user-accessible operation:
 
 ```php
+// One submitter:
 $form->submit(['email' => 'new@example.test']);
+
+// Alternative when several enabled submitters exist; submission invalidates
+// this form snapshot, so these are not sequential calls on one $form object:
 $form->submit(['title' => 'Draft'], 'deleteAction');
 ```
 
@@ -154,6 +159,7 @@ The optional submitter argument is an exact `name` or `id` of one enabled submit
 Nested control names can be supplied either as leaf names or nested arrays:
 
 ```php
+// Equivalent alternatives, not sequential calls on one form snapshot:
 $form->submit(['form[email]' => 'ada@example.test']);
 $form->submit(['form' => ['email' => 'ada@example.test']]);
 ```
@@ -171,14 +177,17 @@ $form->submit(['form' => ['email' => 'ada@example.test']]);
 - readonly controls submitted with their initial value but not editable by the test;
 - checked and unchecked checkboxes;
 - radio groups;
-- single and multiple selects, including invalid-choice rejection;
+- single and multiple selects, including invalid-choice and disabled-choice rejection;
 - nested leaf names such as `form[email]`;
 - controls associated through the HTML `form` attribute;
 - submitters disabled directly or through a disabled `fieldset`;
 - multiple submit buttons through an exact explicit submitter;
-- submitter-specific `formaction` and `formmethod`.
+- submitter-specific `formaction`, `formmethod` and empty `formenctype` overrides;
+- GET action fragments in navigation state, while fragments are never sent in the HTTP request target.
 
-POST form bodies preserve the ordered successful-control shape closely enough for supported controls, including empty-index multiple-select pairs such as `tags%5B%5D=a`; PHP-parsed parameters remain available through PSR-7. Names and values are form-url-encoded rather than rebuilt through `http_build_query()` from already parsed PHP arrays.
+POST form bodies preserve the ordered successful-control shape closely enough for supported controls. Original HTML names are recovered from the document before encoding: `tags[]` produces empty-index pairs such as `tags%5B%5D=a`, while a plain multiple-select `tags` produces repeated plain pairs such as `tags=a&tags=b` and therefore the same last-value PHP parsing as a real browser. PHP-parsed parameters remain available through PSR-7. Names and values are form-url-encoded rather than rebuilt through `http_build_query()` from already parsed PHP arrays.
+
+A disabled option or radio requested explicitly by the test is rejected. An unchanged disabled selected option is omitted from the transport, matching browser control success rules. Browser constraint validation (`required`, `minlength`, input types and related UI blocking) is not implemented.
 
 GET form submission follows browser behavior: successful controls **replace** the query string of the action. DomCrawler merges the original action query instead; Kaly corrects that operation because preserving unrelated parameters would make the test claim browser behavior that a browser does not perform.
 
@@ -191,6 +200,9 @@ These operations throw `WebException` instead of being approximated:
 - methods other than GET and POST;
 - repeated `name[]` controls other than a multiple select;
 - duplicate non-radio controls with the same name;
+- collisions between plain and nested names such as `settings` plus `settings[enabled]`;
+- active-looking controls inside `template` or `inert` subtrees;
+- empty `formaction` overrides, until their document-address resolution is implemented deliberately;
 - editing a disabled or readonly control;
 - setting an unknown field;
 - setting a compound control without nested values;
@@ -209,7 +221,7 @@ expectResponse($web->response())->toHaveStatus(303);
 $web->followRedirect();
 ```
 
-BrowserKit implements the usual conversion to GET for 301/302/303 and preserves method plus request parameters for 307/308. Cookies are owned by BrowserKit's cookie jar and follow domain, path, secure and expiration semantics. Cross-origin navigation is refused by default even though every request remains in-process. Applications intentionally using several hosts can pass exact additional origins as the optional fifth `WebClient` constructor argument. Cookies still do not cross origins.
+BrowserKit implements the usual conversion to GET for 301/302/303 and preserves method plus request parameters for 307/308. Cookies are owned by BrowserKit's cookie jar and follow domain, path, secure and expiration semantics. This is not a full origin boundary: as in browser cookies, a port difference does not by itself isolate cookies. Cross-origin navigation is nevertheless refused by default because routing an accidental external URL to the same application can create false-positive validation. Applications intentionally using several hosts can pass exact additional origins as the optional fifth `WebClient` constructor argument.
 
 ## Assertions and diagnostics
 

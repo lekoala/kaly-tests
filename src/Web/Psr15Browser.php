@@ -83,7 +83,13 @@ final class Psr15Browser extends AbstractBrowser
         $parameters = $request->getParameters();
         $content = $request->getContent();
 
-        $serverRequest = $this->serverRequestFactory->createServerRequest($method, $request->getUri(), $server);
+        // Fragments are client-side navigation state and are never part of the
+        // HTTP request target, even though BrowserKit keeps them in currentUrl().
+        $transportUri = preg_replace('/#.*$/', '', $request->getUri());
+        if (!is_string($transportUri)) {
+            throw new WebException('Unable to remove the fragment from the request URI.');
+        }
+        $serverRequest = $this->serverRequestFactory->createServerRequest($method, $transportUri, $server);
 
         if ($parameters !== [] && in_array($method, ['GET', 'HEAD', 'OPTIONS', 'TRACE'], true)) {
             $query = [];
@@ -180,12 +186,18 @@ final class Psr15Browser extends AbstractBrowser
     protected function filterResponse(object $response): BrowserKitResponse
     {
         $body = $response->getBody();
-        $position = $body->isSeekable() ? $body->tell() : null;
+        if (!$body->isSeekable()) {
+            if ($body->tell() !== 0) {
+                throw new WebException('A non-seekable response body cannot be inspected faithfully after partial consumption.');
+            }
 
-        try {
             $content = (string) $body;
-        } finally {
-            if ($position !== null) {
+            $this->response = $response->withBody($this->streamFactory->createStream($content));
+        } else {
+            $position = $body->tell();
+            try {
+                $content = (string) $body;
+            } finally {
                 $body->seek($position);
             }
         }
