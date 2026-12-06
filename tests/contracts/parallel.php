@@ -323,6 +323,12 @@ try {
     $badTimeout = runCli($cliValidationDir, ['--worker-timeout=-5']);
     checkSame(2, $badTimeout['exit'], '--worker-timeout=-5 exits with code 2.');
 
+    $badSlowestNegative = runCli($cliValidationDir, ['--slowest=-1']);
+    checkSame(2, $badSlowestNegative['exit'], '--slowest=-1 exits with code 2.');
+
+    $badSlowestAlpha = runCli($cliValidationDir, ['--slowest=abc']);
+    checkSame(2, $badSlowestAlpha['exit'], '--slowest=abc exits with code 2.');
+
     // -----------------------------------------------------------------------
     // 3. Sequential vs parallel equivalence, worker reuse, stdout noise,
     //    JSON + JUnit XML reporting
@@ -471,6 +477,28 @@ PHP);
     check(count($workerIdsSeen) >= 1, 'Each parallel case records its workerId.');
     check(str_contains($par['stdout'], 'Worker #1'), 'Parallel text report displays per-worker summary.');
     check(!str_contains($seq['stdout'], 'Worker #1'), 'Sequential text report omits per-worker summary.');
+    check(str_contains($seq['stdout'], 'Slowest cases:'), 'Sequential text report displays slow cases.');
+    check(str_contains($par['stdout'], 'Slowest cases:'), 'Parallel text report displays slow cases.');
+    check(str_contains($seq['stdout'], 'Resource costs:'), 'Sequential text report displays resource costs.');
+    check(str_contains($par['stdout'], 'Resource costs:'), 'Parallel text report displays resource costs.');
+
+    $noPerformance = runCli($equivDir, ['--workers=1', '--no-failed-history', '--slowest=0']);
+    checkSame(1, $noPerformance['exit'], 'A run with --slowest=0 preserves the test outcome.');
+    check(!str_contains($noPerformance['stdout'], 'Slowest cases:'), '--slowest=0 omits slow cases.');
+    check(!str_contains($noPerformance['stdout'], 'Resource costs:'), '--slowest=0 omits resource costs.');
+
+    $oneSlow = runCli($equivDir, ['--workers=2', '--no-failed-history', '--slowest=1']);
+    checkSame(1, $oneSlow['exit'], 'A run with --slowest=1 preserves the test outcome.');
+    $slowMatches = [];
+    check(
+        preg_match('/Slowest cases:\n(?<section>.*?)(?:Resource costs:|Tests:)/s', $oneSlow['stdout'], $slowMatches) === 1,
+        'The CLI slow-case section can be isolated.',
+    );
+    checkSame(
+        1,
+        preg_match_all('/^  [0-9]/m', $slowMatches['section'] ?? ''),
+        '--slowest=1 limits the parallel text report to one slow case.',
+    );
 
     // Verify JUnit XML validity and logical stability between --workers=1 and --workers=2
     $seqXml = simplexml_load_file($seqJunit);

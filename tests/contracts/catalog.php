@@ -285,6 +285,7 @@ foreach ([
     '--incremental',
     '--progress',
     '--worker-timeout=600',
+    '--slowest=3',
 ] as $incompatibleOption) {
     $result = runCatalogCli($root, ['--catalog-check', $incompatibleOption]);
     checkSame(2, $result['exit'], 'Catalog inspection rejects meaningless execution option ' . $incompatibleOption . '.');

@@ -112,6 +112,7 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--junit=FILE` | none | Write a JUnit XML report grouped by composition and logical test file; ignored with `--plan` |
 | `--events=FILE` | none | Write incremental public NDJSON execution events |
 | `--progress` | off | Write throttled human-readable execution progress to stderr |
+| `--slowest=N` | `5` | Display up to `N` slowest executed cases and costliest resources in the final text report (`0` disables these sections) |
 | `--allow-risky` | off | Accept cases that executed no assertion |
 | `--bootstrap=FILE` | none | Load a project bootstrap after the package autoloader and before discovery |
 | `--id=ID` | none | Run one exact test or dataset case identity, or, with an active catalog, the definition implementing a catalog scenario (`--id=Q04`); no regex or substring matching |
@@ -185,6 +186,22 @@ The CLI writes the final report, the plan and an empty-selection outcome to
 stdout. Selection diagnostics, warnings, history pruning and configuration
 errors go to stderr. No diagnostic is printed to stdout before the tests run.
 
+The final text report includes compact current-run performance visibility. By
+default, `Slowest cases` lists up to five executed cases ranked by total
+measured duration and displays acquisition, test and cleanup durations
+separately. Exact case identities are preserved, including dataset suffixes;
+duration ties use identity order, so sequential and parallel reports remain
+deterministic. Validation-reused results and cases with no measured execution
+duration are excluded. `Resource costs` uses the existing aggregate
+`resourceStats` to list the resources with the highest acquisition plus cleanup
+time, including their scope and acquisition counts. Resource acquisition timings
+are inclusive of dependency acquisition, may overlap across cases or workers,
+and must not be interpreted as additive exclusive costs or total wall-clock
+time. `--slowest=N` changes the row limit for both sections and `--slowest=0` omits them. Each section is omitted when it
+has no eligible row. This reporting reuses measurements from the current run
+only and never changes selection, scheduling, assertions, validation reuse,
+statuses or exit codes.
+
 `--incremental` requires real execution of the resolved inventory and a usable Git worktree. It is rejected before project loading when combined with
 `--changed`, `--plan`, `--filter` or targeted execution. Reports identify this mode as `selection: "incremental"`. It records successful
 complete test-file validation in local JSON state, uses Git's tracked/non-ignored workspace inventory as the snapshot boundary and the ordinary selection
@@ -228,7 +245,9 @@ each one and the run exits with `1`.
 
 `workers` lists per-worker summaries (`id`, `pid`, `cases`, `durationMs`,
 `busyMs`, `idleMs`, `status`, `exitCode`, `started`). `started` means the worker completed its protocol hello; compare it with `workerCount` when diagnosing startup failures. `resourceStats` aggregates per
-resource (`scope`, `acquisitions`, `acquisitionMs`, `cleanupMs`). Each test
+resource (`scope`, `acquisitions`, `acquisitionMs`, `cleanupMs`). Resource
+`acquisitionMs` is inclusive of dependency acquisition; aggregated rows may
+overlap and are not additive exclusive costs or total wall-clock time. Each test
 exposes `id`, `status`, `message`, `location`, `failureKind` (`test-assertion`,
 `resource-assertion` or `null`), `assertions`, `durationMs`,
 `acquisitionMs`, `testMs`, `cleanupMs`, `resources`, `workerId`, `evidenceStatus`
