@@ -10,6 +10,7 @@ use Throwable;
 
 use function array_map;
 use function dirname;
+use function explode;
 use function file_put_contents;
 use function fwrite;
 use function implode;
@@ -201,8 +202,8 @@ final class MutationCommand
             $tests = $tests || str_starts_with($argument, '--tests=');
             $filter = $filter || str_starts_with($argument, '--filter=');
             $tagRestricted = $tagRestricted
-                || str_starts_with($argument, '--without=')
-                || str_starts_with($argument, '--requires=');
+                || $this->hasTagValues($argument, '--without=')
+                || $this->hasTagValues($argument, '--requires=');
         }
 
         if ($positional && $id) {
@@ -219,6 +220,21 @@ final class MutationCommand
         if ($targeted && $tagRestricted) {
             throw new InvalidArgumentException('A positional test target or --id cannot be combined with --without or --requires.');
         }
+    }
+
+    private function hasTagValues(string $argument, string $prefix): bool
+    {
+        if (!str_starts_with($argument, $prefix)) {
+            return false;
+        }
+
+        foreach (explode(',', substr($argument, strlen($prefix))) as $tag) {
+            if (trim($tag) !== '') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function assertAllowedRunnerArgument(string $argument): void
