@@ -127,7 +127,7 @@ important recurring invariant, add or extend the smallest regression test that
 protects it. The permanent regression may stay in the runner the project
 already uses; only the composition is reused.
 
-## Challenge a regression test (experimental)
+## Challenge a regression test
 
 When a new regression or boundary test protects an operator-sensitive line,
 use targeted mutation proof after the test passes:
@@ -152,7 +152,7 @@ workspace is not edited or served concurrently. See
 
 ## Web validation level
 
-When experimental semantic web testing is available, choose the cheapest truthful level: component when HTTP is irrelevant, HTTP contract when HTML is irrelevant, semantic web when forms, rendered documents, redirects or cookies matter, and a real browser when JavaScript, layout, visibility or browser input behavior matters. Do not use server-side web evidence as proof of browser-specific behavior.
+When semantic web testing is available, choose the cheapest truthful level: component when HTTP is irrelevant, HTTP contract when HTML is irrelevant, semantic web when forms, rendered documents, redirects or cookies matter, and a real browser when JavaScript, layout, visibility or browser input behavior matters. Do not use server-side web evidence as proof of browser-specific behavior.
 
 Submit forms extracted from the rendered page rather than duplicating actions, hidden CSRF tokens or default values. Prefer native HTML semantics, meaningful accessibility state and application effects over translated incidental text or presentation classes; exact text, URLs, CSS classes and direct HTTP remain valid when they are the contract. Read [Semantic web testing](web-testing.md) for the exact supported and explicitly unsupported semantics.
 

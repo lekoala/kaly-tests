@@ -2635,7 +2635,7 @@ Usage: kaly-tests [options] [FILE[:LINE]]
                         (rejects selection, targeting and execution options)
   --require-complete    Fail --catalog-check when documented scenarios are missing
   --plan                Print the plan without executing or acquiring resources
-  --mutate=FILE:LINE    Experimentally mutate supported operators on LINE while
+  --mutate=FILE:LINE    Mutate supported operators on LINE while
                         running the selected tests in isolated proof executions
   --mutate=FILE:START-END
                         Mutate supported operators in a targeted line range
