@@ -1,4 +1,4 @@
-# Targeted mutation proof (experimental)
+# Targeted mutation proof
 
 Kaly Tests provides targeted mutation testing as a lightweight development
 tool, not as a comprehensive mutation-testing framework. It automates the
@@ -10,8 +10,6 @@ project-wide mutation scores, use a dedicated tool such as Infection.
 
 **Kaly Tests focuses on the sensitivity of a specific test to a specific piece
 of code.**
-
-The feature is experimental. Its exact report shape may evolve during `0.x`.
 
 ## Run a targeted proof
 

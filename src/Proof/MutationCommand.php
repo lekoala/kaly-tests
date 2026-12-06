@@ -41,7 +41,7 @@ use const STDOUT;
 /**
  * CLI adapter for targeted lexical mutation challenges.
  *
- * @internal Experimental implementation, not part of the public engine surface.
+ * @internal Implementation detail, not part of the public engine surface.
  */
 final class MutationCommand
 {

@@ -1,10 +1,10 @@
-# Semantic web testing (experimental)
+# Semantic web testing
 
 Kaly Tests can exercise server-rendered web behavior in the same PHP process as the application: documents, links, forms, redirects, cookies and application state. This is the **Web** level between HTTP contract tests and real-browser tests.
 
 Use it when JavaScript, CSS rendering, layout and browser-computed visibility are irrelevant. Use Playwright or another real browser when browser behavior itself is the subject.
 
-The API is experimental. Its supported form semantics are deliberately narrower than HTML and unsupported operations fail explicitly.
+Its supported form semantics are deliberately narrower than HTML and unsupported operations fail explicitly.
 
 ## Installation
 

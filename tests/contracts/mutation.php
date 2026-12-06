@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Independent CLI contract for experimental targeted mutation proofs.
+ * Independent CLI contract for targeted mutation proofs.
  */
 
 require __DIR__ . '/Harness.php';

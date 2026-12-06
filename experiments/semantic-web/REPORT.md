@@ -1,7 +1,7 @@
 # Semantic web spike report
 
 Date: 2026-12-05
-Status: experimental implementation evidence
+Status: validated implementation evidence
 
 ## Goal
 
@@ -16,6 +16,12 @@ Validate a server-rendered web test layer for common forms and navigation withou
 - no new runner, inheritance hierarchy or assertion language.
 
 The implementation lives under `src/Web/`; the independent contract harness is `tests/contracts/web.php`; the product-facing semantics are in `docs/web-testing.md`.
+
+## Post-pilot validation (2026-12-06)
+
+The `kaly-demo-app` pilot exercised rendered navigation, form extraction, hidden CSRF values, browser-empty optional controls, explicit redirect behavior, cookie persistence, stale form protection and contact/outbox/worker/mailer side effects. It exposed one application boundary bug: a browser submits an enabled empty optional text control as `""`, while the JSON API contract treats that explicit empty string as invalid. The application fix belongs at the HTML controller boundary, not in the web client or shared input validator.
+
+The public web method names survived this pilot unchanged. JavaScript, layout, visibility and browser input behavior remain outside the supported surface and were not validated.
 
 ## Architecture decision
 
@@ -122,7 +128,7 @@ The answer would change if BrowserKit offered a native PSR-15 adapter and strict
 
 ## Answer 2: should web support belong to Kaly Tests?
 
-For now, yes as optional experimental package support; architecturally, no exclusive ownership is required.
+Yes as optional package support; architecturally, no exclusive ownership is required.
 
 The implementation uses only PSR interfaces and Symfony components. The optional Symfony constraint is `^7.4 || ^8.0`: 7.4 preserves PHP 8.3 installation, while 8.x is available to PHP 8.4+ applications such as Symfony 8 pilots. The harness passes with both component generations. It does not call runner internals, depend on Kaly framework, require `TestClient`, or impose web dependencies on pure-library consumers. It can therefore be extracted into a standalone package if adoption by PHPUnit, Pest or Crucible becomes a real requirement.
 
@@ -160,10 +166,9 @@ A `WebClient` should normally be `Scope::Test` because cookies, history and curr
 
 - HTML5 parsing fidelity is inherited from DomCrawler/PHP, not independently reimplemented.
 - Cookie serialization uses both PSR-7 cookie parameters and a `Cookie` header; unusual malformed values are outside the supported surface.
-- No real application pilot has yet measured ergonomics or maintenance cost.
 - Multipart uploads are a common application feature, but correct implementation needs a deliberate representation design rather than ad-hoc string concatenation.
-- Exact public method names remain experimental until pilot use.
+- Broader extraction demand outside Kaly Tests remains unproven.
 
 ## Recommendation
 
-Keep the narrow implementation as experimental optional support in Kaly Tests. Do not expand it into a browser framework. Validate it next against one real application flow with authentication, CSRF, redirects and a meaningful side effect. Decide standalone extraction only after that pilot demonstrates either stable value or cross-runner demand.
+Keep the narrow implementation as optional support in Kaly Tests. Do not expand it into a browser framework. The application pilot supports removing the feature-level experimental label while preserving the documented server-rendered boundary. Decide standalone extraction only after cross-runner demand is demonstrated.

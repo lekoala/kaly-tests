@@ -149,7 +149,7 @@ process. Structured events are incremental NDJSON for tooling; `--progress` is
 human-readable stderr output. The final text report lists the slowest executed
 cases and costliest resources by default; `--slowest=0` disables those sections.
 
-## Test server-rendered web behavior without a browser (experimental)
+## Test server-rendered web behavior without a browser
 
 Optional PSR-15 web resources can navigate documents, follow links, submit the actual rendered form and preserve cookies in the same PHP process. Redirects remain explicit, responses stay PSR-7 for `expectResponse()`, and unsupported form behavior fails rather than being approximated:
 
@@ -163,7 +163,7 @@ expectResponse($web->response())->toHaveStatus(303);
 
 Use this for server-rendered documents, forms, authentication and navigation; use a real browser when JavaScript, rendering or layout matters. See [Semantic web testing](docs/web-testing.md).
 
-## Torture a regression test with targeted mutations (experimental)
+## Torture a regression test with targeted mutations
 
 When a boundary or regression test matters, ask whether it would notice small
 operator changes in the implementation line it protects:
@@ -291,9 +291,9 @@ once.
 - [Exploration](docs/exploration.md) — temporary verification with `Runtime`
 - [Test catalogs](docs/catalog.md) — optional lightweight specifications and implementation completeness
 - [Incremental validation](docs/incremental-validation.md) — experimental local validation reuse
-- [Targeted mutation proof](docs/mutation-proof.md) — experimental operator challenges for focused tests
+- [Targeted mutation proof](docs/mutation-proof.md) — operator challenges for focused tests
 - [PSR-7 assertions](docs/http-assertions.md) — optional response expectations
-- [Semantic web testing](docs/web-testing.md) — experimental in-process documents, forms and navigation
+- [Semantic web testing](docs/web-testing.md) — in-process documents, forms and navigation
 - [Public API](docs/public-api.md) — exact compatibility surface
 - [Agent guide](docs/agent-guide.md) — validation policy for coding agents
 - [Design](docs/design.md) — architecture and explicit boundaries
