@@ -20,9 +20,6 @@
         "php": "^8.3",
         "lekoala/kaly-di": "^0.6"
     },
-    "conflict": {
-        "masterminds/html5": "<2.8"
-    },
     "suggest": {
         "psr/http-factory": "Required only when using the semantic web client",
         "psr/http-message": "Required only when using expectResponse() with PSR-7 responses or the semantic web client",
@@ -33,6 +30,7 @@
     },
     "require-dev": {
         "carthage-software/mago": "1.63.2",
+        "masterminds/html5": "^2.8",
         "nyholm/psr7": "^1.8",
         "psr/http-factory": "^1.1",
         "psr/http-message": "^2.0",

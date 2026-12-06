@@ -29,6 +29,21 @@ jobs:
       - run: composer test
       - run: composer test:no-assertions
 
+  lowest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    name: PHP 8.3 / lowest dependencies
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          tools: composer:v2
+          coverage: none
+      - run: composer update --prefer-lowest --prefer-dist --no-interaction
+      - run: composer test
+      - run: composer test:no-assertions
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 15

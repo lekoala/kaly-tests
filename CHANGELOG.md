@@ -12,8 +12,13 @@
   BrowserKit, DomCrawler and CssSelector remain Composer suggestions rather than
   mandatory dependencies, with `^7.4 || ^8.0` support so PHP 8.3 consumers can use
   Symfony 7.4 while PHP 8.4+ applications can use Symfony 8.x. The optional
-  Symfony 7.4 stack conflicts with `masterminds/html5` before 2.8 because those
+  Symfony 7.4 installation floors `masterminds/html5` at 2.8 because earlier
   parser releases trigger a PHP 8.3 deprecation in lowest-dependency installs.
+
+### Changed
+
+- CI now includes a PHP 8.3 `--prefer-lowest` job covering the minimum declared
+  dependency set, including the optional Symfony 7.4 web-client stack.
 
 ## 0.10.0 - 2026-12-05
 

@@ -76,9 +76,22 @@ success as evidence for browser-specific behavior.
 For a web test, submit forms extracted from the rendered page rather than
 reconstructing their action, hidden CSRF values or default controls manually.
 Prefer native HTML semantics, accessibility state and application effects over
-translated incidental text or presentation classes. Read `web-testing.md` for
-the exact supported and explicitly unsupported form semantics before using the
-feature.
+translated incidental text or presentation classes:
+
+| Fragile default | Preferred semantic proof |
+| --- | --- |
+| `text('main')->toContain('Product saved.')` | Verify the business effect and feedback channel |
+| `count('.field-error')` | `document()->attribute('input[name="sku"]', 'aria-invalid')` |
+| `formSelector('form.stack')` | `form('login')` when a stable native form name exists |
+| Ordered field-name comparison | Unordered presence unless order is the contract |
+| Manual valid POST reconstruction | Submission of the rendered form |
+| Mandatory client construction in every fixture | `WebClient` as an ordinary dependent resource |
+
+Text, CSS, translations and ordering are still correct assertions when they are
+the explicit contract. Keep missing-CSRF, malformed constraint-violating,
+mass-assignment and replayed submissions below the form API as explicit HTTP
+contracts. Read `web-testing.md` for the exact supported and explicitly
+unsupported form semantics before using the feature.
 
 ## Select and verify
 

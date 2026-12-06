@@ -14,18 +14,13 @@ The web client is optional. Projects testing only PHP libraries do not install i
 composer require --dev \
   psr/http-message psr/http-factory psr/http-server-handler \
   nyholm/psr7 \
-  "symfony/browser-kit:^7.4 || ^8.0" "symfony/dom-crawler:^7.4 || ^8.0" "symfony/css-selector:^7.4 || ^8.0"
+  "symfony/browser-kit:^7.4 || ^8.0" "symfony/dom-crawler:^7.4 || ^8.0" "symfony/css-selector:^7.4 || ^8.0" \
+  "masterminds/html5:^2.8"
 ```
 
 `nyholm/psr7` is only a convenient PSR-7/PSR-17 implementation. Any correct implementation can be used. The implementation supports Symfony `^7.4 || ^8.0`. Symfony 7.4 preserves installation on PHP 8.3; Symfony 8.x requires PHP 8.4 and is validated by the newer-PHP CI jobs. Kaly Tests keeps PHP 8.3 as its 0.x minimum without making that a 1.0 compatibility promise.
 
-Symfony 7.4's DomCrawler uses `masterminds/html5`. Versions before 2.8 pass `null` as the DOM document qualified name, which PHP 8.3 reports as a deprecation. Kaly Tests treats deprecations as failures, so projects resolving Symfony 7.4 with `--prefer-lowest` need at least `masterminds/html5` 2.8. The package declares that conflict; an application that maintains its own explicit floor can use:
-
-```sh
-composer require --dev "masterminds/html5:^2.8"
-```
-
-This parser floor is only relevant to the optional Symfony 7.4 web-client stack; Symfony 8.x does not use `masterminds/html5` for HTML5 parsing.
+Symfony 7.4's DomCrawler uses `masterminds/html5`. Versions before 2.8 pass `null` as the DOM document qualified name, which PHP 8.3 reports as a deprecation. Kaly Tests treats deprecations as failures, so the optional web installation floors the parser at `^2.8`. This parser floor is only relevant to the optional Symfony 7.4 web-client stack; Symfony 8.x does not use `masterminds/html5` for HTML5 parsing.
 
 ## Composition
 
@@ -78,6 +73,23 @@ return [
 ```
 
 The form object is extracted from the rendered response. The test does not duplicate the action URL, hidden CSRF value, method, default control values or successful control rules.
+
+## Semantic assertions
+
+A semantic web test should prove application behavior without becoming a second, fragile rendering engine. Prefer stable HTML semantics and observable application effects:
+
+| Fragile default | Preferred semantic proof |
+| --- | --- |
+| `text('main')->toContain('Product saved.')` | Verify the business effect and the feedback channel; reserve exact text for translation or copy contracts |
+| `count('.field-error')` | `document()->attribute('input[name="sku"]', 'aria-invalid')` plus the absence of that state on valid fields |
+| `formSelector('form.stack')` | `form('login')` when the form has a significant stable native name |
+| Ordered comparison of field names | Unordered presence/inventory unless field order is explicitly the contract |
+| Manual reconstruction of a valid POST | Submit the rendered form |
+| Constructing a client in every application fixture | Register `WebClient` as an ordinary dependent resource |
+
+Text, CSS classes, translation keys and field order remain legitimate assertions when they are precisely the contract under test. For example, an escaping test intentionally inspects output HTML, while a translation test intentionally inspects localized text.
+
+Native browser constraint validation is outside the current form abstraction. Submissions that a browser user could not necessarily perform — missing CSRF controls, malformed constraint-violating input, mass-assignment attempts or replayed POSTs — should remain explicit low-level HTTP contracts through `WebClient::request()` or the application's HTTP test client.
 
 ## Architecture and ownership
 
