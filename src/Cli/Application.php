@@ -125,6 +125,8 @@ use const STDOUT;
  *   requireComplete: bool,
  *   workersExplicit: bool,
  *   workerTimeoutExplicit: bool,
+ *   slowest: int,
+ *   slowestExplicit: bool,
  *   help: bool
  * }
  *
@@ -1010,7 +1012,7 @@ final class Application
         ];
 
         $reporter = new TextReporter();
-        fwrite(STDOUT, $reporter->report($result, $options['allowRisky'], $catalogCaseMetadata));
+        fwrite(STDOUT, $reporter->report($result, $options['allowRisky'], $catalogCaseMetadata, $options['slowest']));
         fwrite(STDOUT, $reporter->phasesLine($phases) . "\n");
 
         if ($options['json'] !== null) {
@@ -1094,6 +1096,8 @@ final class Application
      *   requireComplete: bool,
      *   workersExplicit: bool,
      *   workerTimeoutExplicit: bool,
+     *   slowest: int,
+     *   slowestExplicit: bool,
      *   help: bool
      * }
      */
@@ -1133,6 +1137,8 @@ final class Application
             'requireComplete' => false,
             'workersExplicit' => false,
             'workerTimeoutExplicit' => false,
+            'slowest' => 5,
+            'slowestExplicit' => false,
             'help' => false,
         ];
 
@@ -1281,6 +1287,12 @@ final class Application
                 continue;
             }
 
+            if (str_starts_with($argument, '--slowest=')) {
+                $options['slowest'] = $this->intValue($argument, 10, '--slowest', 0);
+                $options['slowestExplicit'] = true;
+                continue;
+            }
+
             if (str_starts_with($argument, '--workers=')) {
                 $options['workers'] = $this->intValue($argument, 10, '--workers', 1);
                 $options['workersExplicit'] = true;
@@ -1387,6 +1399,7 @@ final class Application
                 '--allow-risky' => $options['allowRisky'],
                 '--failed-history' => $options['failedHistory'] !== null,
                 '--worker-timeout' => $options['workerTimeoutExplicit'],
+                '--slowest' => $options['slowestExplicit'],
             ] as $option => $used) {
                 if ($used) {
                     $restrictions[] = $option;
@@ -2635,6 +2648,7 @@ Usage: kaly-tests [options] [FILE[:LINE]]
   --junit=FILE          Write a JUnit XML report (ignored with --plan)
   --events=FILE         Write incremental NDJSON execution events
   --progress            Write throttled progress to stderr
+  --slowest=N           Display the N slowest executed cases (default: 5, 0 disables)
   --allow-risky         Accept tests without assertions
   --bootstrap=FILE      Load a project bootstrap before discovery
   --help                Show this help

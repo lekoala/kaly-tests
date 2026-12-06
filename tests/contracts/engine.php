@@ -581,6 +581,153 @@ $surfaceText = (new TextReporter())->report($surfaceResult, true);
 checkContains('        at ', $surfaceText, 'The text report prints the location.');
 
 // ---------------------------------------------------------------------------
+// Slow-case and resource-cost reporting
+// ---------------------------------------------------------------------------
+
+$timingResult = new RunResult(
+    [
+        new TestResult(
+            'timing.test.php::rows::b tie',
+            TestStatus::Passed,
+            durationMs: 20.0,
+            acquisitionMs: 1.0,
+            testMs: 18.0,
+            cleanupMs: 1.0,
+            workerId: 2,
+        ),
+        new TestResult(
+            'timing.test.php::rows::large dataset',
+            TestStatus::Passed,
+            durationMs: 42.0,
+            acquisitionMs: 2.0,
+            testMs: 39.0,
+            cleanupMs: 1.0,
+            workerId: 1,
+        ),
+        new TestResult(
+            'timing.test.php::rows::a tie',
+            TestStatus::Passed,
+            durationMs: 20.0,
+            acquisitionMs: 1.0,
+            testMs: 18.0,
+            cleanupMs: 1.0,
+            workerId: 2,
+        ),
+        new TestResult(
+            'timing.test.php::medium case',
+            TestStatus::Passed,
+            durationMs: 10.0,
+            acquisitionMs: 1.0,
+            testMs: 8.0,
+            cleanupMs: 1.0,
+        ),
+        new TestResult(
+            'timing.test.php::small case',
+            TestStatus::Passed,
+            durationMs: 5.0,
+            acquisitionMs: 1.0,
+            testMs: 3.0,
+            cleanupMs: 1.0,
+        ),
+        new TestResult(
+            'timing.test.php::tiny case',
+            TestStatus::Passed,
+            durationMs: 1.0,
+            acquisitionMs: 0.2,
+            testMs: 0.6,
+            cleanupMs: 0.2,
+        ),
+        new TestResult(
+            'timing.test.php::reused case',
+            TestStatus::Passed,
+            durationMs: 999.0,
+            acquisitionMs: 100.0,
+            testMs: 899.0,
+            cleanupMs: 0.0,
+            evidenceReused: true,
+        ),
+        new TestResult(
+            'timing.test.php::never executed',
+            TestStatus::Error,
+            durationMs: 0.0,
+            acquisitionMs: 0.0,
+            testMs: 0.0,
+            cleanupMs: 0.0,
+        ),
+    ],
+    [],
+    100.0,
+    resourceStats: [
+        'ZetaResource' => ['scope' => 'test', 'acquisitions' => 2, 'acquisitionMs' => 7.0, 'cleanupMs' => 5.0],
+        'AlphaResource' => ['scope' => 'worker', 'acquisitions' => 1, 'acquisitionMs' => 8.0, 'cleanupMs' => 4.0],
+        'BetaResource' => ['scope' => 'test', 'acquisitions' => 3, 'acquisitionMs' => 1.0, 'cleanupMs' => 1.0],
+        'ZeroResource' => ['scope' => 'test', 'acquisitions' => 1, 'acquisitionMs' => 0.0, 'cleanupMs' => 0.0],
+    ],
+);
+
+$timingText = (new TextReporter())->report($timingResult, true);
+checkContains('Slowest cases:', $timingText, 'The text report contains a slow-case section.');
+$slowStart = strpos($timingText, "Slowest cases:\n");
+check(is_int($slowStart), 'The slow-case section start can be isolated.');
+$slowSection = substr($timingText, $slowStart + strlen("Slowest cases:\n"));
+$resourceStart = strpos($slowSection, 'Resource costs:');
+check(is_int($resourceStart), 'The resource-cost section separates slow cases.');
+$slowSection = substr($slowSection, 0, $resourceStart);
+checkSame(<<<'TEXT'
+  42.0 ms timing.test.php::rows::large dataset (acquisition 2.0 ms, test 39.0 ms, cleanup 1.0 ms)
+  20.0 ms timing.test.php::rows::a tie (acquisition 1.0 ms, test 18.0 ms, cleanup 1.0 ms)
+  20.0 ms timing.test.php::rows::b tie (acquisition 1.0 ms, test 18.0 ms, cleanup 1.0 ms)
+  10.0 ms timing.test.php::medium case (acquisition 1.0 ms, test 8.0 ms, cleanup 1.0 ms)
+  5.0 ms timing.test.php::small case (acquisition 1.0 ms, test 3.0 ms, cleanup 1.0 ms)
+TEXT, rtrim($slowSection, "\n"), 'Slow cases use exact deterministic ordering, identities and phase durations.');
+
+$resourceSection = substr($timingText, (int) strpos($timingText, "Resource costs:\n") + strlen("Resource costs:\n"));
+$summaryStart = strpos($resourceSection, 'Tests:');
+check(is_int($summaryStart), 'The summary terminates the resource-cost section.');
+$resourceSection = substr($resourceSection, 0, $summaryStart);
+checkSame(<<<'TEXT'
+  12.0 ms AlphaResource (1 acquisition, acquisition 8.0 ms, cleanup 4.0 ms)
+  12.0 ms ZetaResource (2 acquisitions, acquisition 7.0 ms, cleanup 5.0 ms)
+  2.0 ms BetaResource (3 acquisitions, acquisition 1.0 ms, cleanup 1.0 ms)
+TEXT, rtrim($resourceSection, "\n"), 'Resource costs use deterministic ordering and compact aggregate durations.');
+
+$limitedText = (new TextReporter())->report($timingResult, true, slowest: 2);
+checkContains('  20.0 ms timing.test.php::rows::a tie', $limitedText, 'The configured limit keeps the first tie.');
+check(!str_contains($limitedText, '  20.0 ms timing.test.php::rows::b tie'), 'The configured limit truncates slow cases.');
+check(!str_contains($limitedText, 'BetaResource'), 'The configured limit truncates resource costs.');
+
+$disabledText = (new TextReporter())->report($timingResult, true, slowest: 0);
+check(!str_contains($disabledText, 'Slowest cases:'), '--slowest=0 disables slow-case reporting.');
+check(!str_contains($disabledText, 'Resource costs:'), '--slowest=0 disables resource-cost reporting.');
+
+$noExecutedResult = new RunResult(
+    [
+        new TestResult(
+            'timing.test.php::reused only',
+            TestStatus::Passed,
+            durationMs: 999.0,
+            testMs: 999.0,
+            evidenceReused: true,
+        ),
+        new TestResult(
+            'timing.test.php::never executed only',
+            TestStatus::Error,
+            durationMs: 0.0,
+            acquisitionMs: 0.0,
+            testMs: 0.0,
+        ),
+    ],
+    [],
+    100.0,
+    resourceStats: [
+        'ZeroResource' => ['scope' => 'test', 'acquisitions' => 1, 'acquisitionMs' => 0.0, 'cleanupMs' => 0.0],
+    ],
+);
+$noExecutedText = (new TextReporter())->report($noExecutedResult, true);
+check(!str_contains($noExecutedText, 'Slowest cases:'), 'Reused and never-executed cases do not create a slow-case section.');
+check(!str_contains($noExecutedText, 'Resource costs:'), 'Zero-cost resource statistics do not create a resource section.');
+
+// ---------------------------------------------------------------------------
 // External checks
 // ---------------------------------------------------------------------------
 

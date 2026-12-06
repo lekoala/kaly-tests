@@ -199,7 +199,7 @@ restrictions such as `--changed`, `--filter`, `--without`, `--requires`,
 `--id`, positional targets, `--plan`, `--workers`, `--junit`, `--events`,
 `--progress` and `--incremental`. Options that only affect execution,
 failure history or workers are likewise rejected: `--allow-risky`,
-`--failed-history` and `--worker-timeout`. An explicit `--tests`
+`--failed-history`, `--worker-timeout` and `--slowest`. An explicit `--tests`
 override is rejected in this version even when it names the same directory.
 
 A catalog may exist before any PHP test. If the inventory is valid but empty,

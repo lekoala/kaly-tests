@@ -98,7 +98,11 @@ Read the installed `selection.md` for fallback and failure-history behavior.
 
 When tooling needs structured output, use `--plan --json=FILE` for a plan and
 `--events=FILE` for live execution events where supported. Use distinct files
-for plans, run reports and events.
+for plans, run reports and events. Review the final text report's slowest-case
+and resource-cost sections before starting separate profiling; where supported,
+`--slowest=N` changes their row count and `--slowest=0` disables them. These
+current-run measurements are reporting signals, not thresholds or persistent
+performance history.
 
 Run the project's required integration checks across all required compositions.
 Safety nets such as the full fresh suite and the project's static analysis keep
