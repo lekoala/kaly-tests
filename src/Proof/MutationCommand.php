@@ -9,7 +9,6 @@ use RuntimeException;
 use Throwable;
 
 use function array_map;
-use function ctype_alpha;
 use function dirname;
 use function file_put_contents;
 use function fwrite;
@@ -499,7 +498,7 @@ final class MutationCommand
         }
 
         return strlen($path) >= 3
-            && ctype_alpha($path[0])
+            && (($path[0] >= 'A' && $path[0] <= 'Z') || ($path[0] >= 'a' && $path[0] <= 'z'))
             && $path[1] === ':'
             && in_array($path[2], ['/', '\\'], true);
     }
