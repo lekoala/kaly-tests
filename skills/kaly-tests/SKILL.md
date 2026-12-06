@@ -66,7 +66,7 @@ serves the same workspace. Read the installed `mutation-proof.md` when available
 
 ## Choose the web validation level
 
-When the installed version documents experimental semantic web testing, choose
+When the installed version documents semantic web testing, choose
 the cheapest truthful level: component test when HTTP is irrelevant, HTTP
 contract when HTML is irrelevant, semantic web test when forms, rendered
 documents, redirects or cookies matter, and a real browser when JavaScript,

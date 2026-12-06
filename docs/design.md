@@ -77,7 +77,7 @@ Current explicit non-goals are PHPUnit/Pest compatibility, native mocking,
 coverage instrumentation, automatic call-graph dependency analysis,
 project-wide mutation-testing campaigns or scores, distributed worker
 infrastructure, a plugin framework, editor or MCP integrations and a
-framework-specific core. Targeted lexical mutation proof is an experimental
+framework-specific core. Targeted lexical mutation proof is a narrowly scoped
 surgical validation feature rather than a mutation-testing framework. New
 behavior should follow demonstrated friction in applications.
 

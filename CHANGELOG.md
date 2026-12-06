@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Semantic web testing and targeted mutation proof are documented as supported,
+  narrowly scoped features rather than feature-level experiments. The project
+  remains `0.x`; incremental validation and portable validation evidence keep
+  their explicit experimental status.
+
 ## 0.12.0 - 2026-12-06
 
 ### Added
