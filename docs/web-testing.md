@@ -19,6 +19,14 @@ composer require --dev \
 
 `nyholm/psr7` is only a convenient PSR-7/PSR-17 implementation. Any correct implementation can be used. The implementation supports Symfony `^7.4 || ^8.0`. Symfony 7.4 preserves installation on PHP 8.3; Symfony 8.x requires PHP 8.4 and is validated by the newer-PHP CI jobs. Kaly Tests keeps PHP 8.3 as its 0.x minimum without making that a 1.0 compatibility promise.
 
+Symfony 7.4's DomCrawler uses `masterminds/html5`. Versions before 2.8 pass `null` as the DOM document qualified name, which PHP 8.3 reports as a deprecation. Kaly Tests treats deprecations as failures, so projects resolving Symfony 7.4 with `--prefer-lowest` need at least `masterminds/html5` 2.8. The package declares that conflict; an application that maintains its own explicit floor can use:
+
+```sh
+composer require --dev "masterminds/html5:^2.8"
+```
+
+This parser floor is only relevant to the optional Symfony 7.4 web-client stack; Symfony 8.x does not use `masterminds/html5` for HTML5 parsing.
+
 ## Composition
 
 A web client is an ordinary Test-scoped resource. The application owns its handler, bootstrapping and service replacement.

@@ -20,6 +20,9 @@
         "php": "^8.3",
         "lekoala/kaly-di": "^0.6"
     },
+    "conflict": {
+        "masterminds/html5": "<2.8"
+    },
     "suggest": {
         "psr/http-factory": "Required only when using the semantic web client",
         "psr/http-message": "Required only when using expectResponse() with PSR-7 responses or the semantic web client",
