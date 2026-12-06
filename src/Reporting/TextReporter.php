@@ -132,7 +132,7 @@ final class TextReporter
             }
         }
 
-        /** @var list<array{id: string, totalMs: float, acquisitions: int, acquisitionMs: float, cleanupMs: float}> $resources */
+        /** @var list<array{id: string, totalMs: float, scope: string, acquisitions: int, acquisitionMs: float, cleanupMs: float}> $resources */
         $resources = [];
 
         foreach ($result->resourceStats as $id => $stats) {
@@ -145,6 +145,7 @@ final class TextReporter
             $resources[] = [
                 'id' => $id,
                 'totalMs' => $totalMs,
+                'scope' => $stats['scope'],
                 'acquisitions' => $stats['acquisitions'],
                 'acquisitionMs' => $stats['acquisitionMs'],
                 'cleanupMs' => $stats['cleanupMs'],
@@ -163,9 +164,10 @@ final class TextReporter
 
             foreach ($costliestResources as $resource) {
                 $lines[] = sprintf(
-                    '  %.1f ms %s (%d acquisition%s, acquisition %.1f ms, cleanup %.1f ms)',
+                    '  %.1f ms %s (%s scope, %d acquisition%s, acquisition %.1f ms, cleanup %.1f ms)',
                     $resource['totalMs'],
                     $resource['id'],
+                    $resource['scope'],
                     $resource['acquisitions'],
                     $resource['acquisitions'] === 1 ? '' : 's',
                     $resource['acquisitionMs'],

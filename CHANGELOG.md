@@ -7,7 +7,8 @@
 - Automatic current-run performance visibility in the final text report:
   `Slowest cases` ranks executed cases by total measured duration with separate
   acquisition, test and cleanup timings, while `Resource costs` summarizes the
-  costliest resources from existing aggregate resource statistics. The default
+  costliest resources and their scopes from existing aggregate resource
+  statistics. The default
   row count is five, `--slowest=N` configures it and `--slowest=0` disables both
   compact sections. Validation-reused and never-executed cases are excluded,
   ties use exact identity order, and the reporting has no effect on execution,

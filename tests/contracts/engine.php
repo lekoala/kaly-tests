@@ -686,9 +686,9 @@ $summaryStart = strpos($resourceSection, 'Tests:');
 check(is_int($summaryStart), 'The summary terminates the resource-cost section.');
 $resourceSection = substr($resourceSection, 0, $summaryStart);
 checkSame(<<<'TEXT'
-  12.0 ms AlphaResource (1 acquisition, acquisition 8.0 ms, cleanup 4.0 ms)
-  12.0 ms ZetaResource (2 acquisitions, acquisition 7.0 ms, cleanup 5.0 ms)
-  2.0 ms BetaResource (3 acquisitions, acquisition 1.0 ms, cleanup 1.0 ms)
+  12.0 ms AlphaResource (worker scope, 1 acquisition, acquisition 8.0 ms, cleanup 4.0 ms)
+  12.0 ms ZetaResource (test scope, 2 acquisitions, acquisition 7.0 ms, cleanup 5.0 ms)
+  2.0 ms BetaResource (test scope, 3 acquisitions, acquisition 1.0 ms, cleanup 1.0 ms)
 TEXT, rtrim($resourceSection, "\n"), 'Resource costs use deterministic ordering and compact aggregate durations.');
 
 $limitedText = (new TextReporter())->report($timingResult, true, slowest: 2);

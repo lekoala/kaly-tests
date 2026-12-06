@@ -194,8 +194,10 @@ duration ties use identity order, so sequential and parallel reports remain
 deterministic. Validation-reused results and cases with no measured execution
 duration are excluded. `Resource costs` uses the existing aggregate
 `resourceStats` to list the resources with the highest acquisition plus cleanup
-time, including their acquisition counts. `--slowest=N` changes the row limit
-for both sections and `--slowest=0` omits them. Each section is omitted when it
+time, including their scope and acquisition counts. Resource acquisition timings
+are inclusive of dependency acquisition, may overlap across cases or workers,
+and must not be interpreted as additive exclusive costs or total wall-clock
+time. `--slowest=N` changes the row limit for both sections and `--slowest=0` omits them. Each section is omitted when it
 has no eligible row. This reporting reuses measurements from the current run
 only and never changes selection, scheduling, assertions, validation reuse,
 statuses or exit codes.
@@ -243,7 +245,9 @@ each one and the run exits with `1`.
 
 `workers` lists per-worker summaries (`id`, `pid`, `cases`, `durationMs`,
 `busyMs`, `idleMs`, `status`, `exitCode`, `started`). `started` means the worker completed its protocol hello; compare it with `workerCount` when diagnosing startup failures. `resourceStats` aggregates per
-resource (`scope`, `acquisitions`, `acquisitionMs`, `cleanupMs`). Each test
+resource (`scope`, `acquisitions`, `acquisitionMs`, `cleanupMs`). Resource
+`acquisitionMs` is inclusive of dependency acquisition; aggregated rows may
+overlap and are not additive exclusive costs or total wall-clock time. Each test
 exposes `id`, `status`, `message`, `location`, `failureKind` (`test-assertion`,
 `resource-assertion` or `null`), `assertions`, `durationMs`,
 `acquisitionMs`, `testMs`, `cleanupMs`, `resources`, `workerId`, `evidenceStatus`

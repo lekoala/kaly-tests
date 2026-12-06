@@ -102,7 +102,9 @@ for plans, run reports and events. Review the final text report's slowest-case
 and resource-cost sections before starting separate profiling; where supported,
 `--slowest=N` changes their row count and `--slowest=0` disables them. These
 current-run measurements are reporting signals, not thresholds or persistent
-performance history.
+performance history. Resource acquisition timings include dependency
+acquisition and may overlap; do not treat them as additive exclusive costs or
+total wall-clock time.
 
 Run the project's required integration checks across all required compositions.
 Safety nets such as the full fresh suite and the project's static analysis keep

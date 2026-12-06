@@ -344,6 +344,15 @@ Ownership rules:
 This pattern works with Kaly DI, Symfony DI and any PSR-11 container; there is
 no native bridge to maintain.
 
+## Timing interpretation
+
+Resource acquisition timings are inclusive of dependency acquisition: when a
+resource factory receives another resource, the dependency time is included in
+the dependent resource's measured acquisition time as well as in the
+dependency's own aggregate. Timings may also overlap across cases or workers.
+Use them as diagnostic signals, never as additive exclusive costs or total
+wall-clock time.
+
 ## Failure semantics
 
 Cleanup runs after success, assertion failure, exception and partial
