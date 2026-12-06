@@ -64,6 +64,22 @@ score. Mutation proof requires explicit targeting, executes sequentially with a
 bounded subprocess timeout and must not run while another process edits or
 serves the same workspace. Read the installed `mutation-proof.md` when available.
 
+## Choose the web validation level
+
+When the installed version documents experimental semantic web testing, choose
+the cheapest truthful level: component test when HTTP is irrelevant, HTTP
+contract when HTML is irrelevant, semantic web test when forms, rendered
+documents, redirects or cookies matter, and a real browser when JavaScript,
+layout, visibility or browser input behavior matters. Do not use a semantic web
+success as evidence for browser-specific behavior.
+
+For a web test, submit forms extracted from the rendered page rather than
+reconstructing their action, hidden CSRF values or default controls manually.
+Prefer native HTML semantics, accessibility state and application effects over
+translated incidental text or presentation classes. Read `web-testing.md` for
+the exact supported and explicitly unsupported form semantics before using the
+feature.
+
 ## Select and verify
 
 Use the project's scripts for focused diagnosis. When the installed runner

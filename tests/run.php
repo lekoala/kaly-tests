@@ -21,6 +21,7 @@ $scripts = [
     __DIR__ . '/contracts/validation.php',
     __DIR__ . '/contracts/catalog.php',
     __DIR__ . '/contracts/http.php',
+    __DIR__ . '/contracts/web.php',
     __DIR__ . '/contracts/mutation.php',
 ];
 

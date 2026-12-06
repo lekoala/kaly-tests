@@ -40,6 +40,11 @@ nature of a database, mailer, HTTP client or other resource.
   rather than narrows the run.
 - An independent contract harness: the runner should not be the sole judge of
   its own correctness.
+- Experimental web navigation as composition, not framework coupling: BrowserKit
+  remains the single owner of cookies, redirects, current URL and history; Kaly
+  adds only the in-process PSR-15 transport, strict document/form semantics and
+  stale-state protection. JavaScript, layout and browser visibility remain
+  outside this layer.
 - Optional supervisor-only specification metadata: a Markdown catalog can name
   important behavior and support an independent implementation inventory, but
   workers never parse it and execution order, callbacks, identities, resources,
