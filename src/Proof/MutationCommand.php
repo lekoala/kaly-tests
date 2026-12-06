@@ -10,9 +10,11 @@ use Throwable;
 
 use function array_map;
 use function dirname;
+use function explode;
 use function file_put_contents;
 use function fwrite;
 use function implode;
+use function in_array;
 use function is_dir;
 use function is_string;
 use function json_encode;
@@ -25,6 +27,7 @@ use function str_starts_with;
 use function strrpos;
 use function strtoupper;
 use function str_ends_with;
+use function strlen;
 use function substr;
 use function strtok;
 use function trim;
@@ -175,7 +178,63 @@ final class MutationCommand
             throw new InvalidArgumentException('Missing required --mutate=FILE:LINE target.');
         }
 
+        $this->assertRunnerArgumentCombinations($runnerArgs);
+
         return [$target, $runnerArgs, $jsonPath, false, $requireDetected, $timeoutSeconds];
+    }
+
+    /** @param list<string> $runnerArgs */
+    private function assertRunnerArgumentCombinations(array $runnerArgs): void
+    {
+        $positional = false;
+        $id = false;
+        $tests = false;
+        $filter = false;
+        $tagRestricted = false;
+
+        foreach ($runnerArgs as $argument) {
+            if (!str_starts_with($argument, '-')) {
+                $positional = true;
+                continue;
+            }
+
+            $id = $id || str_starts_with($argument, '--id=');
+            $tests = $tests || str_starts_with($argument, '--tests=');
+            $filter = $filter || str_starts_with($argument, '--filter=');
+            $tagRestricted = $tagRestricted
+                || $this->hasTagValues($argument, '--without=')
+                || $this->hasTagValues($argument, '--requires=');
+        }
+
+        if ($positional && $id) {
+            throw new InvalidArgumentException('A positional test target cannot be combined with --id.');
+        }
+
+        $targeted = $positional || $id;
+        if ($targeted && $tests) {
+            throw new InvalidArgumentException('A positional test target or --id cannot be combined with --tests.');
+        }
+        if ($targeted && $filter) {
+            throw new InvalidArgumentException('A positional test target or --id cannot be combined with --filter.');
+        }
+        if ($targeted && $tagRestricted) {
+            throw new InvalidArgumentException('A positional test target or --id cannot be combined with --without or --requires.');
+        }
+    }
+
+    private function hasTagValues(string $argument, string $prefix): bool
+    {
+        if (!str_starts_with($argument, $prefix)) {
+            return false;
+        }
+
+        foreach (explode(',', substr($argument, strlen($prefix))) as $tag) {
+            if (trim($tag) !== '') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function assertAllowedRunnerArgument(string $argument): void
@@ -441,11 +500,23 @@ final class MutationCommand
 
     private function absolute(string $path): string
     {
-        if (str_starts_with($path, '/') || preg_match('/^[A-Za-z]:[\\\/]/', $path) === 1) {
+        if ($this->isAbsolutePath($path)) {
             return $path;
         }
 
         return $this->root . '/' . $path;
+    }
+
+    private function isAbsolutePath(string $path): bool
+    {
+        if (str_starts_with($path, '/')) {
+            return true;
+        }
+
+        return strlen($path) >= 3
+            && (($path[0] >= 'A' && $path[0] <= 'Z') || ($path[0] >= 'a' && $path[0] <= 'z'))
+            && $path[1] === ':'
+            && in_array($path[2], ['/', '\\'], true);
     }
 
     private function usage(): string

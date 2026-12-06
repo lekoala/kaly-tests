@@ -74,6 +74,7 @@ $strong = mutationCli($strongRoot, [
 ]);
 
 checkSame(0, $strong['exit'], 'Detected mutations still produce a successful proof command.');
+checkSame('', $strong['stderr'], 'A successful mutation proof does not emit PHP warnings.');
 checkContains('Baseline · 1 tests', $strong['stdout'], 'The baseline test count is reported.');
 checkContains('3/3 mutations detected', $strong['stdout'], 'A strict boundary test detects every comparison mutation.');
 checkContains('VERIFIED', $strong['stdout'], 'Source restoration is verified.');
@@ -467,10 +468,29 @@ $outsideTarget = mutationCli($targetSafetyRoot, [
 $untargeted = mutationCli($targetSafetyRoot, [
     '--mutate=src/Price.php:7',
 ]);
+$invalidCombination = mutationCli($targetSafetyRoot, [
+    '--mutate=src/Price.php:7',
+    'tests/price.test.php',
+    '--filter=/boundary/',
+]);
+$emptyTags = mutationCli($targetSafetyRoot, [
+    '--mutate=src/Price.php:7',
+    'tests/price.test.php',
+    '--without=',
+    '--requires=,',
+]);
 
 checkSame(2, $selfTarget['exit'], 'A test cannot mutate itself.');
 checkSame(2, $outsideTarget['exit'], 'A target outside the workspace is rejected.');
 checkSame(2, $untargeted['exit'], 'Mutation proof requires explicit test targeting.');
+checkSame(2, $invalidCombination['exit'], 'Mutation proof rejects an invalid test selection combination before executing.');
+checkContains(
+    'A positional test target or --id cannot be combined with --filter.',
+    $invalidCombination['stderr'],
+    'Mutation proof explains the invalid test selection combination.',
+);
+checkSame(0, $emptyTags['exit'], 'Empty tag filters do not restrict a targeted mutation proof.');
+checkContains('Baseline · 1 tests · PASS', $emptyTags['stdout'], 'A targeted mutation proof with empty tag filters executes normally.');
 
 printf("Mutation contract harness passed (%d checks).\n", ContractHarnessState::$checks);
 exit(0);
