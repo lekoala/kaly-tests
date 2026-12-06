@@ -26,6 +26,7 @@ use function microtime;
 use function proc_close;
 use function proc_get_status;
 use function proc_terminate;
+use function preg_match;
 use function proc_open;
 use function random_bytes;
 use function restore_error_handler;
@@ -526,7 +527,13 @@ Mutation proof process exceeded the {$timeoutSeconds} second timeout.");
         }
 
         if (strlen($detail) > 800) {
-            return substr($detail, 0, 800) . '…';
+            $truncated = substr($detail, 0, 800);
+
+            while ($truncated !== '' && preg_match('//u', $truncated) !== 1) {
+                $truncated = substr($truncated, 0, -1);
+            }
+
+            return $truncated . '…';
         }
 
         return $detail;

@@ -309,6 +309,66 @@ checkSame(1, $technical['exit'], 'A technical mutation failure invalidates the p
 checkContains('INVALID · Line 7: >= → <', $technical['stdout'], 'The technical mutant is reported invalid.');
 check(!str_contains($technical['stdout'], 'DETECTED · Line 7: >= → <'), 'A runtime error is not positive proof evidence.');
 
+[$utf8BoundaryRoot] = mutationProject('kaly-mutation-utf8-boundary-', false);
+// Put the first two-byte character across the detail's 800-byte cut.
+$utf8OutputPrefixBytes = strlen("ERROR   tests/price.test.php::guard\n        RuntimeException: ");
+$utf8Padding = str_repeat('A', 799 - $utf8OutputPrefixBytes);
+$utf8Tail = str_repeat('é', 8);
+putFile($utf8BoundaryRoot, 'src/Price.php', <<<PHP
+    <?php
+
+    declare(strict_types=1);
+
+    function classify(int \$amount): bool
+    {
+        if (\$amount >= 100) {
+            throw new RuntimeException('{$utf8Padding}{$utf8Tail}');
+        }
+
+        return true;
+    }
+    PHP);
+putFile($utf8BoundaryRoot, 'tests/price.test.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    use function Kaly\Tests\expect;
+    use function Kaly\Tests\test;
+
+    require_once dirname(__DIR__) . '/src/Price.php';
+
+    return [
+        test('guard', function (): void {
+            expect(classify(99))->toBeTrue();
+        }),
+    ];
+    PHP);
+$utf8Boundary = mutationCli($utf8BoundaryRoot, [
+    '--mutate=src/Price.php:7',
+    'tests/price.test.php',
+    '--json=proof.json',
+]);
+
+checkSame(1, $utf8Boundary['exit'], 'A truncated UTF-8 mutation detail does not become a proof infrastructure error.');
+check(is_file($utf8BoundaryRoot . '/proof.json'), 'A truncated UTF-8 mutation detail still produces the JSON report.');
+$utf8Document = readJson($utf8BoundaryRoot . '/proof.json');
+$invalidUtf8Details = 0;
+
+foreach ($utf8Document['mutations'] ?? [] as $mutation) {
+    $detail = $mutation['detail'] ?? null;
+
+    if (!is_string($detail)) {
+        continue;
+    }
+
+    $invalidUtf8Details++;
+    checkSame(1, preg_match('//u', $detail), 'A truncated mutation detail remains valid UTF-8.');
+    checkContains('…', $detail, 'The UTF-8 mutation detail exercises output truncation.');
+}
+
+checkSame(2, $invalidUtf8Details, 'The UTF-8 truncation fixture reaches both invalid technical mutations.');
+
 [$skipDriftRoot] = mutationProject('kaly-mutation-skip-drift-', false);
 putFile($skipDriftRoot, 'src/Price.php', <<<'PHP'
     <?php
