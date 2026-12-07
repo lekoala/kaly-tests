@@ -1595,6 +1595,41 @@ $result = cli($root, ['--tests=tests', '--failed-history=var/custom.json']);
 checkSame(1, $result['exit'], 'The explicit history run fails on the same case.');
 check(is_file($root . '/var/custom.json'), 'An explicit --failed-history wins over the composition path.');
 
+[$preferencesRoot] = repository(true);
+put($preferencesRoot, 'tests/Failure.test.php', <<<'PHP'
+    <?php
+
+    return \Kaly\Tests\test('fails', static function (): void {
+        \Kaly\Tests\expect(false)->toBeTrue();
+    });
+    PHP);
+put($preferencesRoot, 'tests/config.php', '<?php return ["failedHistory" => false];');
+$result = cli($preferencesRoot, ['--tests=tests']);
+checkSame(1, $result['exit'], 'The configured run still executes and reports the failure.');
+check(!is_file($preferencesRoot . '/.kaly-tests/failed.json'), 'Project configuration disables the history store.');
+$result = cli($preferencesRoot, ['--failed-history']);
+checkSame(1, $result['exit'], 'Explicit history does not change the test result.');
+$preferencesHistory = $preferencesRoot . '/.kaly-tests/failed.json';
+check(is_file($preferencesHistory), 'A bare --failed-history enables the default store.');
+$result = cli($preferencesRoot, ['--failed-history=custom.json']);
+checkSame(1, $result['exit'], 'A custom history path does not change the test result.');
+check(is_file($preferencesRoot . '/custom.json'), 'A history path enables the custom store.');
+$result = cli($preferencesRoot, ['--failed-history=disabled.json', '--no-failed-history']);
+checkSame(1, $result['exit'], 'Disabling explicit history leaves the test result intact.');
+check(!is_file($preferencesRoot . '/disabled.json'), 'The disable flag still prevents writing an explicit path.');
+$result = cli($preferencesRoot, ['--json=tests/config.php']);
+checkSame(2, $result['exit'], 'A report cannot overwrite the preferences.');
+put($preferencesRoot, 'tests/config.php', '<?php return ["failedHistory" => null];');
+$result = cli($preferencesRoot, []);
+checkSame(2, $result['exit'], 'An invalid preference fails the invocation.');
+checkContains(
+    'failedHistory must be a boolean',
+    $result['stderr'],
+    'The configuration error identifies the preference.',
+);
+$result = cli($preferencesRoot, ['--help']);
+checkSame(0, $result['exit'], 'Help is available even with invalid preferences.');
+
 // The resolved file decides, not the way the command is typed.
 put($root, 'tests/resources.php', <<<'PHP'
 <?php

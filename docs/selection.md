@@ -193,7 +193,10 @@ clear it. `--plan` reads the marker but never writes it. The marker carries a
 generation, so a concurrent run cannot clear a marker written after it started.
 
 The default store is `.kaly-tests/failed.json`; change it with
-`--failed-history=FILE`, or disable it with `--no-failed-history`. The file is
+`--failed-history=FILE`. Disable it for one run with `--no-failed-history`
+or at the project level with `['failedHistory' => false]` in
+`tests/config.php`. Use `--failed-history` to enable it for one run.
+The file is
 read and rewritten under a lock, then replaced atomically, so concurrent
 supervisors preserve each other's entries.
 

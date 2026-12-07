@@ -45,6 +45,7 @@ use Throwable;
 use function array_diff;
 use function array_filter;
 use function array_intersect;
+use function array_keys;
 use function array_map;
 use function array_merge;
 use function array_pop;
@@ -60,6 +61,8 @@ use function fwrite;
 use function getmypid;
 use function hrtime;
 use function implode;
+use function is_array;
+use function is_bool;
 use function is_dir;
 use function is_file;
 use function json_encode;
@@ -102,7 +105,7 @@ use const STDOUT;
  *   changed: bool,
  *   changedRef: ?string,
  *   failedHistory: ?string,
- *   noFailedHistory: bool,
+ *   noFailedHistory: ?bool,
  *   filter: ?string,
  *   without: list<string>,
  *   requires: list<string>,
@@ -260,6 +263,8 @@ final class Application
             $this->loadBootstrap($bootstrapPath);
         }
 
+        $historyEnabled = $this->loadFailedHistoryPreference($this->absolute('tests/config.php'));
+
         $definitionContext = $this->definitionContext($options);
         $resourcesPath = $this->resolveDefinitionFile(
             $options['resources'],
@@ -277,7 +282,7 @@ final class Application
 
         // A changed definition file must invalidate the selection even when it
         // was passed explicitly or lives above the test directory.
-        $selectionConfig = $selectionConfig->invalidateOn(...$this->invalidationInputs(
+        $selectionConfig = $selectionConfig->invalidateOn('tests/config.php', ...$this->invalidationInputs(
             $bootstrapPath,
             $resourcesPath,
             $selectionPath,
@@ -334,7 +339,8 @@ final class Application
             ]);
         }
 
-        $history = $options['noFailedHistory'] || $options['catalogCheck']
+        $noFailedHistory = $options['noFailedHistory'] ?? ($options['failedHistory'] === null && !$historyEnabled);
+        $history = $noFailedHistory || $options['catalogCheck']
             ? null
             : new FailedHistory($historyPath);
         $history?->snapshot();
@@ -1073,7 +1079,7 @@ final class Application
      *   changed: bool,
      *   changedRef: ?string,
      *   failedHistory: ?string,
-     *   noFailedHistory: bool,
+     *   noFailedHistory: ?bool,
      *   filter: ?string,
      *   without: list<string>,
      *   requires: list<string>,
@@ -1114,7 +1120,7 @@ final class Application
             'changed' => false,
             'changedRef' => null,
             'failedHistory' => null,
-            'noFailedHistory' => false,
+            'noFailedHistory' => null,
             'filter' => null,
             'without' => [],
             'requires' => [],
@@ -1162,6 +1168,11 @@ final class Application
             if (str_starts_with($argument, '--changed=')) {
                 $options['changed'] = true;
                 $options['changedRef'] = substr($argument, 10);
+                continue;
+            }
+
+            if ($argument === '--failed-history') {
+                $options['noFailedHistory'] = false;
                 continue;
             }
 
@@ -1397,7 +1408,7 @@ final class Application
                 '--progress' => $options['progress'],
                 '--incremental' => $options['incremental'],
                 '--allow-risky' => $options['allowRisky'],
-                '--failed-history' => $options['failedHistory'] !== null,
+                '--failed-history' => $options['failedHistory'] !== null || $options['noFailedHistory'] === false,
                 '--worker-timeout' => $options['workerTimeoutExplicit'],
                 '--slowest' => $options['slowestExplicit'],
             ] as $option => $used) {
@@ -1419,6 +1430,13 @@ final class Application
             '--junit' => $options['junit'],
             '--events' => $options['events'],
         ];
+        $configPath = $this->absolute('tests/config.php');
+        foreach ($reportOutputs + ['--failed-history' => $options['failedHistory']] as $option => $path) {
+            if ($path !== null && $this->samePath($this->absolute($path), $configPath)) {
+                throw new InvalidArgumentException($option . ' would overwrite tests/config.php. Choose another path.');
+            }
+        }
+
         $seenOutputs = [];
 
         foreach ($reportOutputs as $option => $path) {
@@ -1929,6 +1947,27 @@ final class Application
         }
 
         return $resources;
+    }
+
+    private function loadFailedHistoryPreference(string $absolute): bool
+    {
+        if (!is_file($absolute)) {
+            return true;
+        }
+
+        $config = (static fn(string $file): mixed => require $file)($absolute);
+        if (!is_array($config) || array_diff(array_keys($config), ['failedHistory']) !== []) {
+            throw new InvalidArgumentException(
+                'tests/config.php must return an array with only the optional failedHistory key.',
+            );
+        }
+
+        $config += ['failedHistory' => true];
+        if (!is_bool($config['failedHistory'])) {
+            throw new InvalidArgumentException('tests/config.php: failedHistory must be a boolean.');
+        }
+
+        return $config['failedHistory'];
     }
 
     private function loadSelection(?string $absolute): SelectionConfig
@@ -2623,7 +2662,8 @@ Usage: kaly-tests [options] [FILE[:LINE]]
   --resources=FILE      Resource definitions (default: <tests>/resources.php)
   --selection=FILE      Selection configuration (default: <tests>/selection.php)
   --changed[=REF]       Run tests affected by workspace changes (or changes since REF)
-  --failed-history=FILE Failure history (default: .kaly-tests/failed.json)
+  --failed-history      Enable failure history for this invocation
+  --failed-history=FILE Enable history and use FILE (default: .kaly-tests/failed.json)
   --no-failed-history   Do not read or write the failure history
   --incremental         Experimentally reuse complete file-level validation state
   --filter=REGEX        Run cases whose id matches

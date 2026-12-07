@@ -214,6 +214,17 @@ boundary. Do not make applications call `Assertions::increment()`.
 and does not run its callback. A skip is not a success signal: a skipped test
 that previously failed remains in the failure history.
 
+Use `skipIf()` to apply a precondition to multiple definitions in one file.
+For example, after defining the tests in `$tests`:
+
+```php
+return \Kaly\Tests\skipIf(!extension_loaded('pdo_sqlite'), 'Requires PDO SQLite', $tests);
+```
+
+Each definition keeps its own identity and datasets. Use a static skip for an
+optional prerequisite. If a resource is required, let an acquisition failure
+surface as an error.
+
 A decision that depends on an acquired resource uses the `skip()` function
 inside the test body:
 

@@ -990,12 +990,33 @@ check(str_contains($brokenWorkerCleanup->results[0]->message, 'broken worker fac
 checkSame(1, count($brokenWorkerCleanup->runtimeErrors), 'The deferred worker cleanup failure is a run-level error.');
 check(str_contains($brokenWorkerCleanup->runtimeErrors[0]['message'], 'worker cleanup failed'), 'The partial worker cleanup failure is not omitted.');
 
-WorkerResource::reset();
-[, $workerSkipped] = runCode(
-    'return [\Kaly\Tests\test("skipped", function (\Kaly\Tests\Smoke\WorkerResource $worker): void {})->skip("later")];',
-    workerResources(),
+$originalDefinition = \Kaly\Tests\test('original', static fn(): null => null);
+$definitions = [$originalDefinition];
+checkSame(
+    $definitions,
+    \Kaly\Tests\skipIf(false, 'unused', $definitions),
+    'A false skip condition preserves the definitions.',
 );
+[$skippedDefinition] = \Kaly\Tests\skipIf(true, 'later', $definitions);
+checkSame(null, $originalDefinition->skipReason(), 'Conditional skips leave the input definitions untouched.');
+checkSame('later', $skippedDefinition->skipReason(), 'The copied definition uses the supplied reason.');
+
+WorkerResource::reset();
+[, $workerSkipped] = runCode(<<<'PHP'
+    return \Kaly\Tests\skipIf(true, 'later', [
+        \Kaly\Tests\test('skipped resource', static function (\Kaly\Tests\Smoke\WorkerResource $worker): void {}),
+        \Kaly\Tests\test('skipped dataset', static function (int $value): void {
+            \Kaly\Tests\expect($value)->toBe(1);
+        })->withNamed('one', [1]),
+    ]);
+    PHP, workerResources());
 checkSame(TestStatus::Skipped, $workerSkipped->results[0]->status, 'A skipped worker-backed test is skipped.');
+checkSame(TestStatus::Skipped, $workerSkipped->results[1]->status, 'The composed skip reaches each definition.');
+checkSame(
+    'test.test.php::skipped dataset::one',
+    $workerSkipped->results[1]->id,
+    'A skipped dataset keeps its case identity.',
+);
 checkSame(0, WorkerResource::$constructed, 'A skipped test never acquires a worker resource.');
 
 $workerDocument = (new JsonReporter())->document($sharedResult, [], null);

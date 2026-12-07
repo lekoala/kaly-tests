@@ -21,6 +21,16 @@ If your tests use application classes, make sure the project already autoloads
 them (for example through an `App\` PSR-4 mapping) and run
 `composer dump-autoload` after changing that mapping.
 
+## Analyze tests with Mago
+
+Add the package sources to `[source].includes` in `mago.toml` so Mago can
+resolve the test functions and resource types. Keep any existing include entries.
+
+```toml
+[source]
+includes = ["vendor/lekoala/kaly-tests/**/*.php"]
+```
+
 ## First project
 
 1. Create a `tests/` directory and a file ending in `.test.php`.
@@ -114,6 +124,25 @@ runs as well as `--changed`; a nested path inherits the nearest selection and
 resource files. Without a selection file, the built-in `tests` root applies; a
 custom root must declare itself in `selection.php`. See
 [Workspace selection](selection.md).
+
+## Project preferences
+
+Create `tests/config.php` at the project root to turn off failure history by default.
+
+```php
+<?php
+
+declare(strict_types=1);
+
+return ['failedHistory' => false];
+```
+
+Failure history is enabled when the file or key is absent. Use
+`--failed-history` to enable it for one run or `--failed-history=FILE` to
+enable it with a custom store. `--no-failed-history` disables it for that run.
+The same project preferences apply when targeting a test subdirectory.
+Selection and execution modes such as `--changed` and `--incremental` are
+chosen at invocation time.
 
 ## Commands and exit codes
 

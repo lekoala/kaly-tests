@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Added
+
+- `skipIf()` applies a static skip to several test definitions while preserving
+  their individual identities and datasets.
+- Optional `tests/config.php` can disable failure history for a project.
+  `--failed-history` enables it for a single invocation.
+
+### Documentation
+
+- Documented how to include Kaly Tests in Mago analysis.
+
 ### Changed
 
 - Semantic web testing and targeted mutation proof are documented as supported,

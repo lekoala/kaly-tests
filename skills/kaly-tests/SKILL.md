@@ -93,6 +93,16 @@ mass-assignment and replayed submissions below the form API as explicit HTTP
 contracts. Read `web-testing.md` for the exact supported and explicitly
 unsupported form semantics before using the feature.
 
+## Analyze tests with Mago
+
+For a project that uses Mago, add the Kaly Tests package sources to the
+existing `[source].includes` in `mago.toml`.
+
+```toml
+[source]
+includes = ["vendor/lekoala/kaly-tests/**/*.php"]
+```
+
 ## Select and verify
 
 Use the project's scripts for focused diagnosis. When the installed runner

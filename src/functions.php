@@ -11,6 +11,7 @@ use Psr\Http\Message\ResponseInterface;
 use Kaly\Tests\Definition\TestDefinition;
 use Kaly\Tests\Execution\SkipSignal;
 
+use function array_map;
 use function debug_backtrace;
 use function is_int;
 use function is_string;
@@ -48,6 +49,21 @@ function expect(mixed $actual, string $context = ''): Expectation
 function expectResponse(ResponseInterface $response, string $context = ''): ResponseExpectation
 {
     return new ResponseExpectation($response, $context);
+}
+
+/**
+ * Apply a static skip to copies of the given definitions when requested.
+ *
+ * @param list<TestDefinition> $tests
+ * @return list<TestDefinition>
+ */
+function skipIf(bool $condition, string $reason, array $tests): array
+{
+    if (!$condition) {
+        return $tests;
+    }
+
+    return array_map(static fn(TestDefinition $test): TestDefinition => (clone $test)->skip($reason), $tests);
 }
 
 /**

@@ -282,6 +282,9 @@ investigations, and add focused Kaly definitions where dependency isolation is
 most valuable. There is no requirement to migrate an existing suite all at
 once.
 
+If the project uses Mago, add the Kaly Tests source files to its analysis
+includes when introducing the first tests. See [Analyze tests with Mago](docs/getting-started.md#analyze-tests-with-mago).
+
 ## Documentation
 
 - [Getting started](docs/getting-started.md) — installation and first project setup

@@ -14,6 +14,12 @@ function expect(mixed $actual, string $context = ''): Expectation;
 function expectResponse(\Psr\Http\Message\ResponseInterface $response, string $context = ''): ResponseExpectation;
 function check(string $description, Closure $callback): void;
 function skip(string $reason): never;
+
+/**
+ * @param list<TestDefinition> $tests
+ * @return list<TestDefinition>
+ */
+function skipIf(bool $condition, string $reason, array $tests): array;
 ```
 
 `src/functions.php` is loaded through Composer `autoload.files`.
@@ -50,6 +56,11 @@ are implementation details.
 `skip()` is only meaningful in the body of a scenario: it runs the normal
 cleanup and produces a `skipped` case. A resource factory that calls it is an
 error, and a cleanup failure takes precedence over the skip.
+
+`skipIf()` composes a list of definitions before acquisition. A false condition
+returns the original definitions. A true condition returns copies marked with
+the supplied reason. The source definitions, test identities and datasets are
+preserved.
 
 The assertion message is human text and may change between versions. The
 machine-readable parts are the case status, the context, and the caller file and
@@ -92,7 +103,8 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--resources=FILE` | `<tests>/resources.php` | Resource definitions |
 | `--selection=FILE` | `<tests>/selection.php` | Selection configuration |
 | `--changed[=REF]` | off | Select from working-tree changes, optionally since a Git reference |
-| `--failed-history=FILE` | per resolved resources file: `.kaly-tests/failed.json` for `tests/resources.php`, `.kaly-tests/compositions/<normalized-path>-<hash>.json` otherwise | Failure history store |
+| `--failed-history` | enabled unless disabled in `tests/config.php` | Enable failure history for this invocation |
+| `--failed-history=FILE` | per resolved resources file: `.kaly-tests/failed.json` for `tests/resources.php`, `.kaly-tests/compositions/<normalized-path>-<hash>.json` otherwise | Enable failure history and use the given store |
 | `--no-failed-history` | off | Do not read or write failure history |
 | `--incremental` | off | Experimentally reuse complete file-level validation state from a local store |
 | `--filter=REGEX` | none | Keep cases whose id matches; a bare value is a literal substring |
@@ -117,6 +129,13 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--bootstrap=FILE` | none | Load a project bootstrap after the package autoloader and before discovery |
 | `--id=ID` | none | Run one exact test or dataset case identity, or, with an active catalog, the definition implementing a catalog scenario (`--id=Q04`); no regex or substring matching |
 | `--help`, `-h` | | Print usage |
+
+The optional `tests/config.php` at the project root returns an array with one
+supported key, `failedHistory` (boolean, default `true`). Explicit history
+options override the project preference. The last of `--failed-history` and
+`--no-failed-history` determines whether history is enabled when both are given.
+`--failed-history=FILE` supplies a path and enables history unless
+`--no-failed-history` is in effect. Invalid configuration exits with `2`.
 
 Exit codes: `0` success, help, or an empty selection explained by a reason;
 `1` test failures, an incomplete run, `no_tests_found`, risky tests without
