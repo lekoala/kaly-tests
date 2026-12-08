@@ -79,6 +79,47 @@ final class GitChanges
         return $files;
     }
 
+    /**
+     * Lists only Git-tracked paths below the project root.
+     *
+     * @return list<string>
+     */
+    public function trackedFiles(string $root): array
+    {
+        $output = $this->git(['ls-files', '--cached', '-z'], $root);
+        $files = [];
+        $seen = [];
+
+        foreach (explode("\0", $output) as $path) {
+            $path = str_replace('\\', '/', $path);
+
+            if ($path === '' || isset($seen[$path])) {
+                continue;
+            }
+
+            $seen[$path] = true;
+            $files[] = $path;
+        }
+
+        usort($files, static fn (string $left, string $right): int => $left <=> $right);
+
+        return $files;
+    }
+
+    /**
+     * Whether the project root belongs to a Git worktree, without spawning Git.
+     */
+    public function isRepository(string $root): bool
+    {
+        try {
+            $this->repositoryPrefix($root);
+
+            return true;
+        } catch (SelectionError) {
+            return false;
+        }
+    }
+
     /** @return list<Change> */
     public function read(string $root, ?string $ref = null): array
     {

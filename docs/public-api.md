@@ -229,7 +229,10 @@ scopes before execution, serializes state updates and rechecks workspace inputs
 before publishing new records. Reused cases are explicit provenance, never fresh
 execution records, and a run containing them cannot clear the incomplete-run marker. The detailed experimental contract is in
 [Incremental validation](incremental-validation.md).
-`--json`, `--junit` and `--events` must use distinct files.
+`--json`, `--junit` and `--events` must use distinct files. Final JSON and
+JUnit reports are written through an exclusively created temporary file and then
+published; `--events` remains progressive because partial events are part of its
+contract.
 
 `tests/catalog.md` is loaded automatically when present, unless `--no-catalog`
 is used. `--catalog=FILE` overrides that conventional path and must be readable.
@@ -476,15 +479,18 @@ missing implementations in strict mode or invalid discovery/planning, and `2`
 for an invalid catalog, invalid references, duplicate implementations or
 invalid option combinations.
 
-A `--json`, `--junit` or `--events` path that resolves to the failure history is rejected
-before anything is read or written, and the CLI exits with `2`. A plan would
-otherwise replace the store with a planning document, and the next `--changed`
-run would silently lose the failures it should reselect. The comparison is
-canonical: dot and parent segments are collapsed, relative aliases are
-detected, and existing files or symlinked parent directories are resolved when
-possible. The active catalog is protected by the same canonical comparison:
-report/event outputs and the resolved failure-history path may not
-overwrite it.
+Report and event paths are validated canonically before the output is opened:
+dot and parent segments are collapsed, relative aliases are detected, and
+existing files or symlinked parent directories are resolved when possible. The
+CLI exits with `2` rather than overwriting the failure history, incremental
+validation state, `tests/config.php`, the active catalog, the resolved
+bootstrap/resource/selection definitions, a targeted test file, or a
+Git-tracked workspace file. This is protection against operator mistakes, not a
+security sandbox: a report path may still replace an existing untracked report
+from a previous run. The failure-history protection remains especially
+important because a plan would otherwise replace the store with a planning
+document, and the next `--changed` run would silently lose the failures it
+should reselect.
 
 ## Experimental incremental validation
 

@@ -19,6 +19,12 @@
   narrowly scoped features rather than feature-level experiments. The project
   remains `0.x`; incremental validation and portable validation evidence keep
   their explicit experimental status.
+- Hardened filesystem integrity for reports and mutation proofs: interrupted
+  mutation recovery uses a minimal versioned journal with runner-owned backup
+  locations and conservative workspace-canonical restoration, while report
+  outputs refuse known input files and Git-tracked workspace files through
+  canonical symlink-aware comparisons. Final JSON and JUnit reports are written
+  through exclusively created temporary files; event streams remain progressive.
 
 ## 0.12.0 - 2026-12-06
 

@@ -426,6 +426,34 @@ checkSame(2, $unwritable['exit'], 'An event file that cannot be opened fails exp
 check(str_contains($unwritable['stderr'], 'Cannot open event stream'), 'Event open failure is explicit.');
 check(!is_file($root . '/missing-dir/events.ndjson'), 'An unopened event path is not silently advertised.');
 
+// Reports refuse known inputs and Git-tracked files before any output is opened.
+$trackedRoot = makeTempDir('kaly-events-tracked-output-');
+writeBasicFixture($trackedRoot);
+putFile($trackedRoot, 'tests/resources.php', <<<'PHP_FIXTURE'
+<?php
+declare(strict_types=1);
+
+return Kaly\Tests\Resource\ResourceDefinitions::create();
+PHP_FIXTURE);
+runGit($trackedRoot, ['init', '-q']);
+runGit($trackedRoot, ['add', '--', 'tests/basic.test.php']);
+$trackedTestBefore = file_get_contents($trackedRoot . '/tests/basic.test.php');
+$trackedCollision = runCli($trackedRoot, ['--json=tests/basic.test.php', '--no-failed-history']);
+checkSame(2, $trackedCollision['exit'], 'A JSON report cannot overwrite a Git-tracked test file.');
+check(str_contains($trackedCollision['stderr'], 'Git-tracked file'), 'Tracked-file collision diagnostics are explicit.');
+checkSame($trackedTestBefore, file_get_contents($trackedRoot . '/tests/basic.test.php'), 'The tracked test file remains byte-for-byte unchanged.');
+$resourceBefore = file_get_contents($trackedRoot . '/tests/resources.php');
+$resourceCollision = runCli($trackedRoot, ['--events=tests/resources.php', '--no-failed-history']);
+checkSame(2, $resourceCollision['exit'], 'An event stream cannot overwrite the resource definitions.');
+check(str_contains($resourceCollision['stderr'], 'resource definitions'), 'Input collision diagnostics are explicit.');
+checkSame($resourceBefore, file_get_contents($trackedRoot . '/tests/resources.php'), 'The resource definitions remain byte-for-byte unchanged.');
+if (PHP_OS_FAMILY !== 'Windows') {
+    check(symlink($trackedRoot . '/tests/basic.test.php', $trackedRoot . '/report-alias.json'), 'Tracked output alias symlink can be created.');
+    $trackedAliasCollision = runCli($trackedRoot, ['--json=report-alias.json', '--no-failed-history']);
+    checkSame(2, $trackedAliasCollision['exit'], 'A symlinked report path cannot overwrite a Git-tracked file.');
+    checkSame($trackedTestBefore, file_get_contents($trackedRoot . '/tests/basic.test.php'), 'The symlinked tracked file remains unchanged.');
+}
+
 // Without opt-in flags, stdout/stderr contracts remain unchanged: no progress lines or event file.
 $default = runCli($root, ['--no-failed-history']);
 checkSame(1, $default['exit'], 'Default mixed run behavior is unchanged.');
