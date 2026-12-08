@@ -82,6 +82,10 @@ final class OutputPathGuard
     {
         $absolute = $this->absolute($path);
 
+        if (str_ends_with($absolute, '/')) {
+            throw new InvalidArgumentException($option . ' cannot write to a directory path: ' . $absolute);
+        }
+
         if (is_dir($absolute)) {
             throw new InvalidArgumentException($option . ' cannot write to a directory: ' . $absolute);
         }
@@ -123,6 +127,11 @@ final class OutputPathGuard
     public function writeAtomic(string $path, string $contents, string $label): void
     {
         $absolute = $this->absolute($path);
+
+        if (str_ends_with($absolute, '/')) {
+            throw new InvalidArgumentException('Cannot write ' . $label . ' to a directory path: ' . $absolute);
+        }
+
         $writePath = $this->canonicalExistingPath($absolute);
 
         if (is_dir($writePath)) {

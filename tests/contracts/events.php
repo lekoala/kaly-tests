@@ -460,6 +460,13 @@ checkSame(2, $submoduleCollision['exit'], 'A JSON report cannot overwrite a trac
 check(str_contains($submoduleCollision['stderr'], 'Git-tracked file'), 'Submodule tracked-file collision diagnostics are explicit.');
 checkSame($submoduleInputBefore, file_get_contents($trackedRoot . '/modules/sub/input.txt'), 'The tracked submodule file remains byte-for-byte unchanged.');
 
+putFile($trackedRoot, 'notes.txt', "notes\n");
+$notesBefore = file_get_contents($trackedRoot . '/notes.txt');
+$trailingSlash = runCli($trackedRoot, ['--json=notes.txt/', '--no-failed-history']);
+checkSame(2, $trailingSlash['exit'], 'A report path with a trailing slash is rejected as a directory path.');
+check(str_contains($trailingSlash['stderr'], 'directory path'), 'The trailing-slash report diagnostic is explicit.');
+checkSame($notesBefore, file_get_contents($trackedRoot . '/notes.txt'), 'A trailing-slash report path leaves the sibling file unchanged.');
+
 if (PHP_OS_FAMILY !== 'Windows') {
     check(symlink($trackedRoot . '/tests/basic.test.php', $trackedRoot . '/report-alias.json'), 'Tracked output alias symlink can be created.');
     $trackedAliasCollision = runCli($trackedRoot, ['--json=report-alias.json', '--no-failed-history']);
