@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Reporting;
 
+use FilesystemIterator;
 use InvalidArgumentException;
 use Kaly\Tests\Definition\TestSource;
 use Kaly\Tests\Selection\GitChanges;
 use Kaly\Tests\Selection\SelectionError;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use SplFileInfo;
 use Throwable;
 
 use function array_key_exists;
+use function array_unique;
+use function array_values;
 use function basename;
 use function bin2hex;
 use function chmod;
@@ -37,11 +43,13 @@ use function rtrim;
 use function set_error_handler;
 use function sprintf;
 use function str_replace;
+use function str_ends_with;
 use function str_starts_with;
 use function strlen;
 use function strtolower;
 use function substr;
 use function unlink;
+use function usort;
 
 use const PHP_OS_FAMILY;
 
@@ -184,6 +192,58 @@ final class OutputPathGuard
         } finally {
             restore_error_handler();
         }
+    }
+
+    /**
+     * Finds existing test definition files without loading them.
+     *
+     * This is deliberately a filesystem inventory, not discovery: it has no
+     * user-code side effects and invalid paths are left for discovery to report.
+     *
+     * @param list<string> $paths Files or directories
+     * @return list<string> Absolute test file paths
+     */
+    public function testInputFiles(array $paths): array
+    {
+        $files = [];
+
+        foreach ($paths as $path) {
+            $absolute = $this->absolute($path);
+
+            if (is_file($absolute)) {
+                if (str_ends_with($absolute, '.test.php')) {
+                    $files[] = $absolute;
+                }
+
+                continue;
+            }
+
+            if (!is_dir($absolute)) {
+                continue;
+            }
+
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($absolute, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::LEAVES_ONLY,
+            );
+
+            foreach ($iterator as $file) {
+                if (!$file instanceof SplFileInfo || !$file->isFile()) {
+                    continue;
+                }
+
+                $pathname = $this->normalizePath($file->getPathname());
+
+                if (str_ends_with($pathname, '.test.php')) {
+                    $files[] = $pathname;
+                }
+            }
+        }
+
+        $files = array_values(array_unique($files));
+        usort($files, static fn (string $left, string $right): int => $left <=> $right);
+
+        return $files;
     }
 
     public function samePath(string $left, string $right): bool

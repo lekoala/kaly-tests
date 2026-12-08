@@ -775,6 +775,12 @@ checkSame(
 );
 check(!is_file($scenarioRoot . '/acquired'), 'Resolving a scenario target acquires no resource of other definitions.');
 
+$scenarioTestBefore = file_get_contents($scenarioRoot . '/tests/one.test.php');
+$result = runCatalogCli($scenarioRoot, ['--id=Q04', '--json=tests/one.test.php', '--failed-history=history.json']);
+checkSame(2, $result['exit'], 'A report cannot overwrite the test file implementing a catalog scenario.');
+check(str_contains($result['stderr'], 'test input file'), 'The scenario input collision diagnostic is explicit.');
+checkSame($scenarioTestBefore, file_get_contents($scenarioRoot . '/tests/one.test.php'), 'The scenario implementation remains byte-for-byte unchanged.');
+
 $result = runCatalogCli($scenarioRoot, ['--id=Q05', '--plan']);
 checkSame(2, $result['exit'], 'A documented but unimplemented scenario is refused.');
 check(

@@ -349,6 +349,13 @@ final class Application
             }
         }
 
+        // Outputs are opened before discovery executes user definitions. A
+        // side-effect-free filesystem inventory is enough to protect catalog
+        // scenarios, exact identities and filtered tests alike.
+        foreach ($this->outputPathGuard->testInputFiles($inventoryDirectories) as $testInputFile) {
+            $protectedInputs['the test input file ' . $this->relativeToRoot($testInputFile)] = $testInputFile;
+        }
+
         foreach ([
             '--json' => $options['json'],
             '--junit' => $options['junit'],

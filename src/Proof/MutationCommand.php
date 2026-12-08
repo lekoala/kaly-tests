@@ -94,6 +94,17 @@ final class MutationCommand
             fwrite(STDOUT, $this->render($report, $file, $startLine, $endLine, $requireDetected));
 
             if ($jsonPath !== null) {
+                $executedInputs = [];
+
+                foreach ($report->baseline->caseStatuses as $id => $_status) {
+                    $testFile = explode('::', $id, 2)[0];
+
+                    if (str_ends_with($testFile, '.test.php')) {
+                        $executedInputs['the executed test file ' . $testFile] = $this->absolute($testFile);
+                    }
+                }
+
+                $this->assertSafeReportPath($jsonPath, $file, $runnerArgs, $executedInputs);
                 $this->writeJson($jsonPath, $this->document($report, $file, $startLine, $endLine, $requireDetected));
             }
 
@@ -448,16 +459,21 @@ final class MutationCommand
         }
     }
 
-    /** @param list<string> $runnerArgs */
-    private function assertSafeReportPath(string $path, string $target, array $runnerArgs): void
+    /**
+     * @param list<string> $runnerArgs
+     * @param array<string, string> $additionalInputs Input label => path
+     */
+    private function assertSafeReportPath(string $path, string $target, array $runnerArgs, array $additionalInputs = []): void
     {
         $proofState = $this->root . '/.kaly-tests/proof';
         $protectedInputs = [
             'the mutation target' => $target,
+            'tests/config.php' => $this->absolute('tests/config.php'),
             'proof recovery state' => $proofState . '/transaction.json',
             'the proof backup' => $proofState . '/original.bin',
             'the proof lock' => $proofState . '/proof.lock',
-        ];
+        ] + $additionalInputs;
+        $inventoryPaths = [];
 
         foreach ($runnerArgs as $argument) {
             if ($argument !== '' && !str_starts_with($argument, '-')) {
@@ -477,6 +493,18 @@ final class MutationCommand
                     $protectedInputs[$label] = $this->absolute(substr($argument, strlen($prefix)));
                 }
             }
+
+            if (str_starts_with($argument, '--tests=')) {
+                $inventoryPaths[] = substr($argument, strlen('--tests='));
+            }
+        }
+
+        // Exact identities and filters do not name their files lexically. Scan
+        // the explicit or conventional inventory without loading user code; the
+        // post-run validation below additionally uses the executed identities,
+        // which covers custom selection inventories before the report is opened.
+        foreach ($this->outputPathGuard->testInputFiles($inventoryPaths === [] ? ['tests'] : $inventoryPaths) as $testInputFile) {
+            $protectedInputs['the test input file ' . $testInputFile] = $testInputFile;
         }
 
         $this->outputPathGuard->validate($path, '--json', $protectedInputs);

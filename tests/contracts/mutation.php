@@ -568,8 +568,16 @@ checkContains(
 checkSame(0, $emptyTags['exit'], 'Empty tag filters do not restrict a targeted mutation proof.');
 checkContains('Baseline · 1 tests · PASS', $emptyTags['stdout'], 'A targeted mutation proof with empty tag filters executes normally.');
 
+putFile($targetSafetyRoot, 'tests/config.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    return ['failedHistory' => false];
+    PHP);
 $mutationTargetBefore = file_get_contents($targetSafetyRoot . '/src/Price.php');
 $mutationTestBefore = file_get_contents($targetSafetyRoot . '/tests/price.test.php');
+$mutationConfigBefore = file_get_contents($targetSafetyRoot . '/tests/config.php');
 $overwriteTarget = mutationCli($targetSafetyRoot, [
     '--mutate=src/Price.php:7',
     'tests/price.test.php',
@@ -580,13 +588,35 @@ $overwriteSelectedTest = mutationCli($targetSafetyRoot, [
     'tests/price.test.php',
     '--json=tests/price.test.php',
 ]);
+$overwriteConfig = mutationCli($targetSafetyRoot, [
+    '--mutate=src/Price.php:7',
+    'tests/price.test.php',
+    '--json=tests/config.php',
+]);
+$overwriteIdentityTest = mutationCli($targetSafetyRoot, [
+    '--mutate=src/Price.php:7',
+    '--id=tests/price.test.php::boundary',
+    '--json=tests/price.test.php',
+]);
+$overwriteFilteredTest = mutationCli($targetSafetyRoot, [
+    '--mutate=src/Price.php:7',
+    '--filter=/boundary/',
+    '--json=tests/price.test.php',
+]);
 
 checkSame(2, $overwriteTarget['exit'], 'The mutation report cannot overwrite the mutation target.');
 checkContains('mutation target', $overwriteTarget['stderr'], 'The mutation target report collision is explicit.');
 checkSame(2, $overwriteSelectedTest['exit'], 'The mutation report cannot overwrite the selected test file.');
 checkContains('selected test file', $overwriteSelectedTest['stderr'], 'The selected test report collision is explicit.');
+checkSame(2, $overwriteConfig['exit'], 'The mutation report cannot overwrite implicit test configuration.');
+checkContains('tests/config.php', $overwriteConfig['stderr'], 'The implicit configuration collision is explicit.');
+checkSame(2, $overwriteIdentityTest['exit'], 'The mutation report cannot overwrite a test resolved through --id.');
+checkContains('test input file', $overwriteIdentityTest['stderr'], 'The identity input collision is explicit.');
+checkSame(2, $overwriteFilteredTest['exit'], 'The mutation report cannot overwrite a test resolved through --filter.');
+checkContains('test input file', $overwriteFilteredTest['stderr'], 'The filtered input collision is explicit.');
 checkSame($mutationTargetBefore, file_get_contents($targetSafetyRoot . '/src/Price.php'), 'A rejected mutation report leaves the target unchanged.');
 checkSame($mutationTestBefore, file_get_contents($targetSafetyRoot . '/tests/price.test.php'), 'A rejected mutation report leaves the selected test unchanged.');
+checkSame($mutationConfigBefore, file_get_contents($targetSafetyRoot . '/tests/config.php'), 'A rejected mutation report leaves the implicit configuration unchanged.');
 
 printf("Mutation contract harness passed (%d checks).\n", ContractHarnessState::$checks);
 exit(0);
