@@ -484,6 +484,18 @@ if (PHP_OS_FAMILY !== 'Windows') {
     checkSame(0o600, fileperms($trackedRoot . '/linked-report.json') & 0o777, 'Atomic report publication preserves restrictive permissions.');
 
     $unreadableRoot = makeTempDir('kaly-events-unreadable-inventory-');
+    mkdir($unreadableRoot . '/tests/a-unreadable', 0o777, true);
+    putFile($unreadableRoot, 'tests/z-input.test.php', <<<'PHP_FIXTURE'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return test('unselected input', function (): void {
+    expect(1)->toBe(1);
+});
+PHP_FIXTURE);
     putFile($unreadableRoot, 'tests/passing.test.php', <<<'PHP_FIXTURE'
 <?php
 declare(strict_types=1);
@@ -495,14 +507,18 @@ return test('passing case', function (): void {
     expect(1)->toBe(1);
 });
 PHP_FIXTURE);
-    mkdir($unreadableRoot . '/tests/unreadable');
-    chmod($unreadableRoot . '/tests/unreadable', 0o000);
+    chmod($unreadableRoot . '/tests/a-unreadable', 0o000);
+    $zInputBefore = file_get_contents($unreadableRoot . '/tests/z-input.test.php');
     $targetedWithoutOutput = runCli($unreadableRoot, ['tests/passing.test.php', '--no-failed-history']);
     $targetedWithOutput = runCli($unreadableRoot, ['tests/passing.test.php', '--json=report.json', '--no-failed-history']);
-    chmod($unreadableRoot . '/tests/unreadable', 0o700);
+    $unselectedCollision = runCli($unreadableRoot, ['tests/passing.test.php', '--json=tests/z-input.test.php', '--no-failed-history']);
+    chmod($unreadableRoot . '/tests/a-unreadable', 0o700);
     checkSame(0, $targetedWithoutOutput['exit'], 'A targeted run without reports ignores an unreadable inventory sibling.');
     checkSame(0, $targetedWithOutput['exit'], 'A targeted report run ignores an unreadable inventory sibling.');
     check(is_file($unreadableRoot . '/report.json'), 'The targeted report is still written.');
+    checkSame(2, $unselectedCollision['exit'], 'Inventory protection continues after an unreadable sibling.');
+    check(str_contains($unselectedCollision['stderr'], 'test input file'), 'The unselected test input collision remains explicit.');
+    checkSame($zInputBefore, file_get_contents($unreadableRoot . '/tests/z-input.test.php'), 'The readable test input remains byte-for-byte unchanged.');
 }
 
 // Without opt-in flags, stdout/stderr contracts remain unchanged: no progress lines or event file.

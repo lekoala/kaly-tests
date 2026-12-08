@@ -235,6 +235,7 @@ final class OutputPathGuard
                 $iterator = new RecursiveIteratorIterator(
                     new RecursiveDirectoryIterator($absolute, FilesystemIterator::SKIP_DOTS),
                     RecursiveIteratorIterator::LEAVES_ONLY,
+                    RecursiveIteratorIterator::CATCH_GET_CHILD,
                 );
 
                 foreach ($iterator as $file) {
