@@ -484,13 +484,13 @@ dot and parent segments are collapsed, relative aliases are detected, and
 existing files or symlinked parent directories are resolved when possible. The
 CLI exits with `2` rather than overwriting the failure history, incremental
 validation state, `tests/config.php`, the active catalog, the resolved
-bootstrap/resource/selection definitions, a targeted test file, or a
-Git-tracked workspace file. This is protection against operator mistakes, not a
-security sandbox: a report path may still replace an existing untracked report
-from a previous run. The failure-history protection remains especially
-important because a plan would otherwise replace the store with a planning
-document, and the next `--changed` run would silently lose the failures it
-should reselect.
+bootstrap/resource/selection definitions, an existing test definition file in
+the inventory, or a Git-tracked workspace file. This is protection against
+operator mistakes, not a security sandbox: a report path may still replace an
+existing untracked report from a previous run. The failure-history protection
+remains especially important because a plan would otherwise replace the store
+with a planning document, and the next `--changed` run would silently lose the
+failures it should reselect.
 
 ## Experimental incremental validation
 
