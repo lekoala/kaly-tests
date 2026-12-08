@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Selection;
 
+use Kaly\Tests\Definition\TestSource;
+
 use function array_values;
 use function in_array;
-use function rtrim;
-use function str_replace;
 use function trim;
 
 final class SelectionConfig
@@ -36,9 +36,11 @@ final class SelectionConfig
         foreach ($directories as $directory) {
             $directory = $this->normalize($directory);
 
-            if ($directory !== '') {
-                $this->testDirectories[] = $directory;
+            if ($directory === '') {
+                throw new SelectionError('A test directory path cannot be empty.');
             }
+
+            $this->testDirectories[] = $directory;
         }
 
         return $this;
@@ -74,9 +76,11 @@ final class SelectionConfig
         foreach ($paths as $path) {
             $path = $this->normalize($path);
 
-            if ($path !== '') {
-                $this->invalidationPaths[] = $path;
+            if ($path === '') {
+                throw new SelectionError('An invalidation path cannot be empty.');
             }
+
+            $this->invalidationPaths[] = $path;
         }
 
         return $this;
@@ -177,6 +181,6 @@ final class SelectionConfig
 
     private function normalize(string $path): string
     {
-        return trim(str_replace('\\', '/', $path), '/');
+        return trim(TestSource::canonicalPath($path), '/');
     }
 }

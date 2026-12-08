@@ -340,15 +340,42 @@ final class FailedHistory
         $decoded = json_decode($contents, true);
 
         if (!is_array($decoded) || !is_array($decoded['failed'] ?? null)) {
-            $this->warning = 'Ignoring invalid failure history: ' . $this->path;
+            $this->warning = 'Invalid failure history: ' . $this->path;
+
+            return $state;
+        }
+
+        $version = $decoded['version'] ?? 1;
+        $planning = $decoded['planning'] ?? [];
+        $generation = $decoded['generation'] ?? 0;
+        $marker = $decoded['marker'] ?? null;
+        $valid = ($version === 1 || $version === 2)
+            && is_array($planning)
+            && is_int($generation)
+            && ($marker === null || $this->markerFrom($marker) !== null);
+
+        foreach ([$decoded['failed'], $planning] as $list) {
+            if (!is_array($list)) {
+                continue;
+            }
+
+            foreach ($list as $id) {
+                if (!is_string($id)) {
+                    $valid = false;
+                }
+            }
+        }
+
+        if (!$valid) {
+            $this->warning = 'Invalid failure history: ' . $this->path;
 
             return $state;
         }
 
         $state['failed'] = $this->stringList($decoded['failed']);
-        $state['planning'] = $this->stringList($decoded['planning'] ?? null);
-        $state['generation'] = is_int($decoded['generation'] ?? null) ? $decoded['generation'] : 0;
-        $state['marker'] = $this->markerFrom($decoded['marker'] ?? null);
+        $state['planning'] = $this->stringList($planning);
+        $state['generation'] = is_int($generation) ? $generation : 0;
+        $state['marker'] = $this->markerFrom($marker);
 
         return $state;
     }

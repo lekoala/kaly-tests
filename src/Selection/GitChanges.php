@@ -16,21 +16,24 @@ use function implode;
 use function is_dir;
 use function is_file;
 use function is_resource;
+use function microtime;
 use function proc_close;
+use function proc_get_status;
 use function proc_open;
+use function proc_terminate;
 use function realpath;
 use function rtrim;
 use function sprintf;
 use function str_contains;
 use function str_replace;
 use function str_starts_with;
-use function stream_get_contents;
 use function strlen;
 use function substr;
 use function sys_get_temp_dir;
 use function tempnam;
 use function trim;
 use function unlink;
+use function usleep;
 use function usort;
 
 /**
@@ -334,9 +337,12 @@ final class GitChanges
     {
         $environment = getenv();
 
-        foreach (['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GIT_PREFIX'] as $name) {
+        foreach (['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GIT_PREFIX', 'GIT_EXTERNAL_DIFF'] as $name) {
             unset($environment[$name]);
         }
+
+        $environment['PAGER'] = 'cat';
+        $environment['GIT_PAGER'] = 'cat';
 
         return $environment;
     }
@@ -344,40 +350,85 @@ final class GitChanges
     /** @param list<string> $arguments */
     private function git(array $arguments, string $root): string
     {
-        $command = array_merge(['git', '-C', rtrim($root, '/\\')], $arguments);
+        $command = array_merge(
+            [
+                'git',
+                '-c', 'core.fsmonitor=false',
+                '-c', 'core.pager=cat',
+                '-c', 'pager.diff=false',
+                '-c', 'diff.external=',
+                '-C', rtrim($root, '/\\'),
+            ],
+            $arguments,
+        );
+        $stdoutFile = tempnam(sys_get_temp_dir(), 'kaly-git-out-');
         $errorFile = tempnam(sys_get_temp_dir(), 'kaly-git-');
 
-        if ($errorFile === false || $errorFile === '') {
+        if ($stdoutFile === false || $stdoutFile === '' || $errorFile === false || $errorFile === '') {
             throw new SelectionError('Cannot create a temporary file for Git.');
         }
 
+        /** @var non-empty-string $stdoutFile */
         /** @var non-empty-string $errorFile */
 
         $process = proc_open(
             $command,
-            [1 => ['pipe', 'w'], 2 => ['file', $errorFile, 'w']],
+            [1 => ['file', $stdoutFile, 'w'], 2 => ['file', $errorFile, 'w']],
             $pipes,
             null,
             $this->repositoryIsolatedEnvironment(),
         );
 
         if (!is_resource($process)) {
+            unlink($stdoutFile);
             unlink($errorFile);
 
             throw new SelectionError('Cannot start Git. Is Git installed and on PATH?');
         }
 
-        if (!isset($pipes[1]) || !is_resource($pipes[1])) {
-            unlink($errorFile);
+        $deadline = microtime(true) + 30.0;
+        $timedOut = false;
 
-            throw new SelectionError('Cannot read the Git output stream.');
+        while (true) {
+            $status = proc_get_status($process);
+
+            if (!$status['running']) {
+                break;
+            }
+
+            if (microtime(true) >= $deadline) {
+                $timedOut = true;
+                proc_terminate($process);
+                $terminateDeadline = microtime(true) + 1.0;
+
+                while (microtime(true) < $terminateDeadline) {
+                    usleep(20_000);
+                    $status = proc_get_status($process);
+
+                    if (!$status['running']) {
+                        break;
+                    }
+                }
+
+                if ($status['running']) {
+                    proc_terminate($process, 9);
+                }
+
+                break;
+            }
+
+            usleep(20_000);
         }
 
-        $stdout = (string) stream_get_contents($pipes[1]);
-        fclose($pipes[1]);
         $exitCode = proc_close($process);
+        $stdout = (string) file_get_contents($stdoutFile);
         $stderr = (string) file_get_contents($errorFile);
+        unlink($stdoutFile);
         unlink($errorFile);
+
+        if ($timedOut) {
+            throw new SelectionError('Git command timed out after 30 seconds: ' . implode(' ', $command));
+        }
 
         if ($exitCode !== 0) {
             throw new SelectionError(sprintf(
@@ -388,6 +439,6 @@ final class GitChanges
             ));
         }
 
-        return (string) $stdout;
+        return $stdout;
     }
 }
