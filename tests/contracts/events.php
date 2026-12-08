@@ -482,6 +482,27 @@ if (PHP_OS_FAMILY !== 'Windows') {
     $linkedReportJson = json_decode((string) file_get_contents($trackedRoot . '/linked-report.json'), true);
     check(is_array($linkedReportJson) && ($linkedReportJson['kind'] ?? null) === 'run', 'The symlink target receives the new JSON report.');
     checkSame(0o600, fileperms($trackedRoot . '/linked-report.json') & 0o777, 'Atomic report publication preserves restrictive permissions.');
+
+    $unreadableRoot = makeTempDir('kaly-events-unreadable-inventory-');
+    putFile($unreadableRoot, 'tests/passing.test.php', <<<'PHP_FIXTURE'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return test('passing case', function (): void {
+    expect(1)->toBe(1);
+});
+PHP_FIXTURE);
+    mkdir($unreadableRoot . '/tests/unreadable');
+    chmod($unreadableRoot . '/tests/unreadable', 0o000);
+    $targetedWithoutOutput = runCli($unreadableRoot, ['tests/passing.test.php', '--no-failed-history']);
+    $targetedWithOutput = runCli($unreadableRoot, ['tests/passing.test.php', '--json=report.json', '--no-failed-history']);
+    chmod($unreadableRoot . '/tests/unreadable', 0o700);
+    checkSame(0, $targetedWithoutOutput['exit'], 'A targeted run without reports ignores an unreadable inventory sibling.');
+    checkSame(0, $targetedWithOutput['exit'], 'A targeted report run ignores an unreadable inventory sibling.');
+    check(is_file($unreadableRoot . '/report.json'), 'The targeted report is still written.');
 }
 
 // Without opt-in flags, stdout/stderr contracts remain unchanged: no progress lines or event file.

@@ -231,21 +231,27 @@ final class OutputPathGuard
                 continue;
             }
 
-            $iterator = new RecursiveIteratorIterator(
-                new RecursiveDirectoryIterator($absolute, FilesystemIterator::SKIP_DOTS),
-                RecursiveIteratorIterator::LEAVES_ONLY,
-            );
+            try {
+                $iterator = new RecursiveIteratorIterator(
+                    new RecursiveDirectoryIterator($absolute, FilesystemIterator::SKIP_DOTS),
+                    RecursiveIteratorIterator::LEAVES_ONLY,
+                );
 
-            foreach ($iterator as $file) {
-                if (!$file instanceof SplFileInfo || !$file->isFile()) {
-                    continue;
+                foreach ($iterator as $file) {
+                    if (!$file instanceof SplFileInfo || !$file->isFile()) {
+                        continue;
+                    }
+
+                    $pathname = $this->normalizePath($file->getPathname());
+
+                    if (str_ends_with($pathname, '.test.php')) {
+                        $files[] = $pathname;
+                    }
                 }
-
-                $pathname = $this->normalizePath($file->getPathname());
-
-                if (str_ends_with($pathname, '.test.php')) {
-                    $files[] = $pathname;
-                }
+            } catch (Throwable) {
+                // Output protection is best-effort for unreadable inventory
+                // siblings; discovery remains responsible for the paths it reads.
+                continue;
             }
         }
 
