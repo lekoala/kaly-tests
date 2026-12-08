@@ -105,6 +105,10 @@ final class ResourceContainer implements ContainerInterface
             return false;
         }
 
+        if ($this->invalidated) {
+            return false;
+        }
+
         return isset($this->allowed[$id]);
     }
 

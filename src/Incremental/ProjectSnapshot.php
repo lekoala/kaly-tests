@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Incremental;
 
+use Kaly\Tests\Definition\TestSource;
 use Kaly\Tests\Selection\GitChanges;
 
 /** @internal */
@@ -43,7 +44,8 @@ final class ProjectSnapshot
             if (is_link($path)) {
                 $target = readlink($path);
                 if (is_string($target)) {
-                    $snapshot['./' . $relative] = 'link:' . hash('sha256', $target);
+                    $kind = self::isExternalLinkTarget($root, $path, $target) ? 'external-link' : 'link';
+                    $snapshot['./' . $relative] = $kind . ':' . hash('sha256', $target);
                 }
             } elseif (is_file($path)) {
                 $digest = hash_file('sha256', $path);
@@ -60,6 +62,42 @@ final class ProjectSnapshot
         ksort($snapshot);
 
         return $snapshot;
+    }
+
+    /**
+     * @param array<array-key, string> $snapshot
+     * @return list<string>
+     */
+    public static function externalLinks(array $snapshot): array
+    {
+        $links = [];
+
+        foreach ($snapshot as $path => $digest) {
+            if (is_string($digest) && str_starts_with($digest, 'external-link:')) {
+                $path = (string) $path;
+                $links[] = str_starts_with($path, './') ? substr($path, 2) : $path;
+            }
+        }
+
+        sort($links);
+
+        return $links;
+    }
+
+    private static function isExternalLinkTarget(string $root, string $linkPath, string $target): bool
+    {
+        $absolute = preg_match('#^(?:[A-Za-z]:[\\\\/]|[\\\\/])#', $target) === 1
+            ? $target
+            : dirname($linkPath) . '/' . $target;
+        $absolute = TestSource::canonicalPath($absolute);
+        $root = TestSource::canonicalPath($root);
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            $absolute = strtolower($absolute);
+            $root = strtolower($root);
+        }
+
+        return $absolute !== $root && !str_starts_with($absolute, $root . '/');
     }
 
     /**
