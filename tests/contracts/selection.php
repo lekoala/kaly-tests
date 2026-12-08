@@ -11,6 +11,7 @@ use Kaly\Tests\Selection\GitChanges;
 use Kaly\Tests\Selection\RunOutcome;
 use Kaly\Tests\Selection\Selection;
 use Kaly\Tests\Selection\SelectionConfig;
+use Kaly\Tests\Selection\SelectionError;
 use Kaly\Tests\Smoke\SmokeState;
 
 $expectedAssertions = getenv('KALY_TEST_EXPECT_ASSERTIONS');
@@ -333,6 +334,10 @@ check(
     'A relative Git diff still yields project-relative monorepo changes.',
 );
 
+git($monorepo, ['config', 'core.fsmonitor', 'sh -c "echo called > fsmonitor-called"']);
+(new GitChanges())->read($monorepo . '/sub');
+check(!is_file($monorepo . '/fsmonitor-called'), 'Selection disables Git filesystem-monitor hooks.');
+
 put($root, 'src/Booking/Service.php', "<?php // changed\n");
 $selection = select($root, $config);
 checkSame(['tests/Booking/Other.test.php', 'tests/Booking/Service.test.php'], $selection->files, 'A Booking source change selects Booking tests.');
@@ -404,6 +409,33 @@ put($root, 'templates/list.php', "<?php // changed\n");
 $selection = select($root, $config);
 checkSame(['tests/View/List.test.php'], $selection->files, 'A mapped template selects the mapped tests.');
 check(!$selection->fullRun, 'A mapped template does not force a full run.');
+
+[$root] = repository();
+$config = SelectionConfig::create()
+    ->tests('./tests//')
+    ->map('.\\templates\\\\', 'tests//View/')
+    ->invalidateOn('./config//app.php');
+put($root, 'templates/list.php', "<?php // canonical alias changed\n");
+$selection = select($root, $config);
+checkSame(['tests/View/List.test.php'], $selection->files, 'Canonical map aliases select the same tests as canonical paths.');
+check(!$selection->fullRun, 'A canonical mapped alias does not widen the run.');
+put($root, 'config/app.php', "<?php // invalidated\n");
+$selection = select($root, $config);
+check($selection->fullRun, 'A canonical invalidation-path alias still forces a full run.');
+
+try {
+    SelectionConfig::create()->tests('');
+    check(false, 'An empty test directory is rejected.');
+} catch (SelectionError $exception) {
+    check(str_contains($exception->getMessage(), 'test directory path cannot be empty'), 'The empty test-directory error is explicit.');
+}
+
+try {
+    SelectionConfig::create()->invalidateOn('');
+    check(false, 'An empty invalidation path is rejected.');
+} catch (SelectionError $exception) {
+    check(str_contains($exception->getMessage(), 'invalidation path cannot be empty'), 'The empty invalidation-path error is explicit.');
+}
 
 [$root] = repository();
 $config = SelectionConfig::create()
@@ -1227,6 +1259,21 @@ checkContains('previous run was incomplete', $result['stderr'], 'The marker reas
 checkContains('Worker.test.php', $result['stdout'], 'The full selection includes the unexecuted test.');
 checkSame($historyBefore, (string) file_get_contents($root . '/.kaly-tests/failed.json'), '--plan keeps the incomplete marker.');
 
+file_put_contents($root . '/.kaly-tests/failed.json', '{corrupt');
+$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+checkSame(0, $result['exit'], 'Corrupt failure history widens --changed --plan rather than selecting nothing.');
+checkContains('Full run: yes', $result['stderr'], 'Corrupt failure history forces a full selection.');
+checkContains('failure history is unreadable or invalid', $result['stderr'], 'The corrupt-history widening reason is explicit.');
+checkContains('Invalid failure history:', $result['stderr'], 'The corrupt-history diagnostic names the store.');
+checkContains('Worker.test.php', $result['stdout'], 'Corrupt history cannot hide previously unexecuted tests.');
+checkSame('{corrupt', (string) file_get_contents($root . '/.kaly-tests/failed.json'), '--plan does not rewrite corrupt failure history.');
+
+file_put_contents($root . '/.kaly-tests/failed.json', '{"version":2,"failed":[1],"planning":[]}');
+$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+checkSame(0, $result['exit'], 'Structurally corrupt failure history still widens --changed --plan.');
+checkContains('failure history is unreadable or invalid', $result['stderr'], 'Structural history corruption cannot narrow selection silently.');
+file_put_contents($root . '/.kaly-tests/failed.json', $historyBefore);
+
 git($root, ['rm', 'tests/Booking/Worker.test.php']);
 git($root, ['rm', 'tests/resources.php']);
 git($root, ['commit', '-m', 'remove failing worker']);
@@ -1773,4 +1820,4 @@ $result = cli($root, ['--tests=tests', '--no-failed-history']);
 check($result['exit'] !== 0, 'A successful exit inside a test cannot mask a failed run.');
 checkContains('exited before completion', $result['stderr'], 'The incomplete sequential run is explicit.');
 
-echo 'OK: ' . \ContractHarnessState::$checks . " selection checks passed.\n";
+completeContractHarness('selection');

@@ -94,6 +94,12 @@ A file target selects exactly that test file; a directory target selects every
 test below it. A flat source file is therefore mappable without a module: the
 alternative is an unclassified change and a full run.
 
+Selection paths are canonicalized lexically before matching: `./src/Store`,
+`src//Store` and `src\\Store` denote the same configured path as `src/Store`.
+This canonical identity does not require the file to exist, so a deleted source
+or test remains selectable by its logical workspace path. Empty test-directory
+or invalidation paths are configuration errors rather than ignored entries.
+
 Module names are matched against `<moduleRoot>/<module>/`; the root is `src`
 unless `moduleRoot()` configures another convention such as `modules`. A change
 to `src/Booking/...` (or `modules/Booking/...` with that configuration) selects
@@ -198,7 +204,9 @@ or at the project level with `['failedHistory' => false]` in
 `tests/config.php`. Use `--failed-history` to enable it for one run.
 The file is
 read and rewritten under a lock, then replaced atomically, so concurrent
-supervisors preserve each other's entries.
+supervisors preserve each other's entries. An unreadable or corrupt store is
+never treated as proof that no failure exists: `--changed` widens to the full
+selection and reports the invalid store.
 
 ### One history per composition
 
@@ -240,12 +248,15 @@ guarantee.
 | Configuration invalid or missing test directory | `InvalidArgumentException`, exit `2` |
 | A selected test file disappeared before discovery | Error, exit `2` |
 | No changes but previous failures exist | Failed files are selected |
-| Filters remove every plan | `excluded_by_filters`, exit `0` |
+| `--filter` matches no case | `InvalidArgumentException`, exit `2` |
+| Tag filters remove every plan | `excluded_by_filters`, exit `0` |
 
-`--filter`, `--without` and `--requires` apply after planning and can reduce a
+`--filter`, `--without` and `--requires` apply after planning. Because
+`--filter` is a direct case query, a complete miss is an invocation error rather
+than a successful empty validation. Tag exclusions can still reduce a valid
 selection to zero; that is reported as `excluded_by_filters` with exit `0`.
-Every empty outcome prints `No tests selected (<reason>).`, and the JSON
-document carries the same token in `emptyReason`.
+Every non-error empty outcome prints `No tests selected (<reason>).`, and the
+JSON document carries the same token in `emptyReason`.
 
 ## Limits
 

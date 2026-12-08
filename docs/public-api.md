@@ -107,7 +107,7 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--failed-history=FILE` | per resolved resources file: `.kaly-tests/failed.json` for `tests/resources.php`, `.kaly-tests/compositions/<normalized-path>-<hash>.json` otherwise | Enable failure history and use the given store |
 | `--no-failed-history` | off | Do not read or write failure history |
 | `--incremental` | off | Experimentally reuse complete file-level validation state from a local store |
-| `--filter=REGEX` | none | Keep cases whose id matches; a bare value is a literal substring |
+| `--filter=REGEX` | none | Keep cases whose id matches; a bare value is a literal substring; no match is an invocation error |
 | `--without=TAG[,TAG]` | none | Skip plans using any listed resource tag; repeatable, values accumulate |
 | `--requires=TAG[,TAG]` | none | Keep only plans using all listed tags; repeatable, values accumulate |
 | `--catalog=FILE` | `tests/catalog.md` when present | Load a Markdown test catalog |

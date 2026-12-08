@@ -351,6 +351,60 @@ $noGit = runCli($noGitRoot, $baseArgs);
 checkSame(2, $noGit['exit'], 'Incremental validation outside a Git worktree fails explicitly.');
 checkContains('--incremental requires a usable Git worktree', $noGit['stderr'], 'The no-Git diagnostic is explicit.');
 
+$externalTargetRoot = makeTempDir('kaly-validation-external-target-');
+putFile($externalTargetRoot, 'outside.php', '<?php // external input');
+$symlinkRoot = makeProject();
+set_error_handler(static fn (): bool => true);
+try {
+    $externalLinkCreated = symlink($externalTargetRoot . '/outside.php', $symlinkRoot . '/src/External.php');
+} finally {
+    restore_error_handler();
+}
+
+if ($externalLinkCreated) {
+    $externalLinkRun = runCli($symlinkRoot, $baseArgs);
+    checkSame(2, $externalLinkRun['exit'], 'Incremental validation refuses an external symlink.');
+    checkContains('symlinks leaving the workspace: src/External.php', $externalLinkRun['stderr'], 'The external-symlink refusal is explicit.');
+} else {
+    echo "External symlink incremental probe skipped: symbolic links are unavailable.\n";
+}
+
+$probeRoot = makeProject();
+putFile($probeRoot, '.env.local', '1');
+putFile($probeRoot, 'tests/incremental.php', <<<'PHP_FIXTURE'
+<?php
+declare(strict_types=1);
+
+return [
+    'php' => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
+    'epoch' => 'probe-fixture',
+    'services' => ['probe' => '1'],
+    'serviceProbes' => [
+        'probe' => static function (): ?string {
+            $value = @file_get_contents(dirname(__DIR__) . '/.env.local');
+
+            return is_string($value) ? trim($value) : null;
+        },
+    ],
+];
+PHP_FIXTURE);
+checkSame(0, runJson($probeRoot, $baseArgs)['exit'], 'The service-probe fixture starts from validated state.');
+putFile($probeRoot, 'tests/evidence.test.php', <<<'PHP_FIXTURE'
+<?php
+declare(strict_types=1);
+
+return [
+    \Kaly\Tests\test('validated subject', function (): void {
+        file_put_contents(dirname(__DIR__) . '/.env.local', '2');
+        \Kaly\Tests\expect(\CacheFixture\Subject::value())->toBe(42);
+    }),
+];
+PHP_FIXTURE);
+$probeChanged = runJson($probeRoot, $baseArgs);
+checkSame(1, $probeChanged['exit'], 'A service probe changed during execution prevents publication.');
+checkContains('validation inputs changed during execution', $probeChanged['stdout'], 'The service-probe publication failure is explicit.');
+checkSame([], readState($probeRoot)['scopes'], 'A changed service probe invalidates reusable state.');
+
 $historyRoot = makeProject();
 putFile($historyRoot, 'tests/evidence.test.php', <<<'PHP_FIXTURE'
 <?php
@@ -461,4 +515,4 @@ check(!isset($afterInterrupt['tests/evidence.test.php']), 'A killed supervisor d
 
 checkSame(2, runCli($root, ['--bootstrap=bootstrap.php', '--incremental', '--changed'])['exit'], '--incremental rejects --changed explicitly.');
 
-echo 'Validation contract harness passed (' . ContractHarnessState::$checks . " checks).\n";
+completeContractHarness('validation');

@@ -324,10 +324,8 @@ checkSame(false, eventsOfType($crashEvents, 'run:finish')[0]['successful'] ?? nu
 
 // Empty selections and planning errors are represented rather than omitted.
 $empty = runCli($root, ['--filter=/no-such-case/', '--events=empty.ndjson', '--no-failed-history']);
-checkSame(0, $empty['exit'], 'An empty filtered selection exits successfully.');
-$emptyEvents = readEvents($root . '/empty.ndjson');
-checkSame(0, eventsOfType($emptyEvents, 'plan:complete')[0]['cases'] ?? null, 'Empty selection plans zero cases.');
-checkSame('excluded_by_filters', eventsOfType($emptyEvents, 'run:finish')[0]['emptyReason'] ?? null, 'Empty selection finish carries its reason.');
+checkSame(2, $empty['exit'], 'An explicit filter matching no case is a configuration error.');
+checkContains('--filter did not match any test case.', $empty['stderr'], 'The unmatched filter error is explicit.');
 
 $planningRoot = makeTempDir('kaly-events-planning-');
 putFile($planningRoot, 'tests/broken.test.php', <<<'PHP_FIXTURE'
@@ -527,4 +525,4 @@ checkSame(1, $default['exit'], 'Default mixed run behavior is unchanged.');
 check(!str_contains($default['stderr'], 'passed,'), 'Progress is disabled by default.');
 check(!is_file($root . '/events.ndjson'), 'No implicit event stream is written.');
 
-fwrite(STDOUT, 'Events contract: ' . ContractHarnessState::$checks . " checks passed.\n");
+completeContractHarness('events');

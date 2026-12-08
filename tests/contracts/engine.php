@@ -16,6 +16,7 @@ use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Planning\PlanningResult;
 use Kaly\Tests\Reporting\JsonReporter;
 use Kaly\Tests\Reporting\TextReporter;
+use Kaly\Tests\Resource\ResourceContainer;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Resource\ResourceException;
 use Kaly\Tests\Resource\Scope;
@@ -981,6 +982,16 @@ checkSame(TestStatus::Error, $brokenWorker->results[1]->status, 'A later case re
 check(str_contains($brokenWorker->results[1]->message, 'invalidated'), 'The later case reports the invalidation.');
 checkSame(0, PerCaseResource::$constructed, 'The later case never builds a test resource on an invalidated scope.');
 
+$invalidationProbe = ResourceContainer::worker(workerResources());
+check($invalidationProbe->has(WorkerResource::class), 'An intact worker scope advertises an available worker resource.');
+try {
+    $invalidationProbe->get(BrokenWorker::class);
+    check(false, 'The direct invalidation probe fails worker acquisition.');
+} catch (\Throwable $exception) {
+    check(str_contains($exception->getMessage(), 'worker factory failed'), 'The direct invalidation probe preserves the acquisition failure.');
+}
+check(!$invalidationProbe->has(WorkerResource::class), 'An invalidated worker scope does not advertise unavailable resources.');
+
 [, $brokenWorkerCleanup] = runCode(
     'return [\Kaly\Tests\test("broken cleanup", function (\Kaly\Tests\Smoke\BrokenWorkerOnCleanup $worker): void {})];',
     workerResources(),
@@ -1337,4 +1348,4 @@ checkSame(2, $directoryReport['exit'], 'CLI refuses a directory as the JSON repo
 check(str_contains($directoryReport['stderr'], 'directory'), 'The JSON directory error is reported.');
 rmdir($reportDirectory);
 
-echo 'OK: ' . \ContractHarnessState::$checks . " engine checks passed.\n";
+completeContractHarness('engine');
