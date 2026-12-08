@@ -216,4 +216,4 @@ TEST);
 $plain = runProcess([PHP_BINARY, 'vendor/lekoala/kaly-tests/bin/kaly-tests', '--tests=tests'], $consumer);
 checkSame(0, $plain['exit'], 'A consumer without PSR-7 can execute ordinary tests.');
 
-echo 'HTTP contract harness completed (' . ContractHarnessState::$checks . " checks).\n";
+completeContractHarness('http');

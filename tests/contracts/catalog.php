@@ -813,5 +813,4 @@ check(
     'An ambiguous scenario target names its implementations.',
 );
 
-printf("Catalog contract harness passed (%d checks).\n", ContractHarnessState::$checks);
-exit(0);
+completeContractHarness('catalog');

@@ -618,5 +618,4 @@ checkSame($mutationTargetBefore, file_get_contents($targetSafetyRoot . '/src/Pri
 checkSame($mutationTestBefore, file_get_contents($targetSafetyRoot . '/tests/price.test.php'), 'A rejected mutation report leaves the selected test unchanged.');
 checkSame($mutationConfigBefore, file_get_contents($targetSafetyRoot . '/tests/config.php'), 'A rejected mutation report leaves the implicit configuration unchanged.');
 
-printf("Mutation contract harness passed (%d checks).\n", ContractHarnessState::$checks);
-exit(0);
+completeContractHarness('mutation');

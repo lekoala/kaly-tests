@@ -26,7 +26,11 @@ composer test:no-assertions
 
 `tests/run.php` forwards the current `zend.assertions` value explicitly to each
 contract child process, and the Composer no-assertions command forwards the
-same setting to the native runner.
+same setting to the native runner. Every contract harness must print exactly
+one `KALY_CONTRACT_COMPLETE name=<harness> checks=<count>` marker before a
+successful exit. The supervisor rejects a missing or duplicate marker and a
+zero-check harness unless the marker carries an explicitly authorized skip
+reason.
 
 ## Contract harness support
 

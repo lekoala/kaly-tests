@@ -55,6 +55,20 @@ function checkContains(string $needle, string $haystack, string $message): void
     check(str_contains($haystack, $needle), $message . ' (missing: ' . $needle . ')');
 }
 
+function completeContractHarness(string $name, string $skipReason = ''): void
+{
+    $checks = ContractHarnessState::$checks;
+    printf(
+        "%s contract harness %s (%d checks).\n",
+        ucfirst($name),
+        $skipReason === '' ? 'passed' : 'skipped',
+        $checks,
+    );
+    echo 'KALY_CONTRACT_COMPLETE name=' . $name . ' checks=' . $checks
+        . ($skipReason === '' ? '' : ' skipped=' . $skipReason)
+        . "\n";
+}
+
 function makeTempDir(string $prefix): string
 {
     try {

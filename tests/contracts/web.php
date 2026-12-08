@@ -534,4 +534,4 @@ $report = readJson($root . '/report.json');
 checkSame(2, count($report['tests'] ?? []), 'Both web resource tests execute.');
 checkSame(5, $report['totals']['assertions'] ?? null, 'Web runner assertions keep exact accounting.');
 
-echo 'Web contract harness completed (' . ContractHarnessState::$checks . " checks).\n";
+completeContractHarness('web');
