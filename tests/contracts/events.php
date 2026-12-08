@@ -447,6 +447,19 @@ $resourceCollision = runCli($trackedRoot, ['--events=tests/resources.php', '--no
 checkSame(2, $resourceCollision['exit'], 'An event stream cannot overwrite the resource definitions.');
 check(str_contains($resourceCollision['stderr'], 'resource definitions'), 'Input collision diagnostics are explicit.');
 checkSame($resourceBefore, file_get_contents($trackedRoot . '/tests/resources.php'), 'The resource definitions remain byte-for-byte unchanged.');
+
+$submoduleSource = makeTempDir('kaly-events-submodule-source-');
+runGit($submoduleSource, ['init', '-q']);
+putFile($submoduleSource, 'input.txt', "submodule input\n");
+runGit($submoduleSource, ['add', '--', 'input.txt']);
+runGit($submoduleSource, ['commit', '-qm', 'submodule input']);
+runGit($trackedRoot, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', $submoduleSource, 'modules/sub']);
+$submoduleInputBefore = file_get_contents($trackedRoot . '/modules/sub/input.txt');
+$submoduleCollision = runCli($trackedRoot, ['--json=modules/sub/input.txt', '--no-failed-history']);
+checkSame(2, $submoduleCollision['exit'], 'A JSON report cannot overwrite a tracked file inside an initialized submodule.');
+check(str_contains($submoduleCollision['stderr'], 'Git-tracked file'), 'Submodule tracked-file collision diagnostics are explicit.');
+checkSame($submoduleInputBefore, file_get_contents($trackedRoot . '/modules/sub/input.txt'), 'The tracked submodule file remains byte-for-byte unchanged.');
+
 if (PHP_OS_FAMILY !== 'Windows') {
     check(symlink($trackedRoot . '/tests/basic.test.php', $trackedRoot . '/report-alias.json'), 'Tracked output alias symlink can be created.');
     $trackedAliasCollision = runCli($trackedRoot, ['--json=report-alias.json', '--no-failed-history']);

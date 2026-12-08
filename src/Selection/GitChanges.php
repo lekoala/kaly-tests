@@ -80,13 +80,14 @@ final class GitChanges
     }
 
     /**
-     * Lists only Git-tracked paths below the project root.
+     * Lists only Git-tracked paths below the project root, including files in
+     * initialized submodules when Git can read their index.
      *
      * @return list<string>
      */
     public function trackedFiles(string $root): array
     {
-        $output = $this->git(['ls-files', '--cached', '-z'], $root);
+        $output = $this->git(['ls-files', '--cached', '--recurse-submodules', '-z'], $root);
         $files = [];
         $seen = [];
 
