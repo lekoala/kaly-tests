@@ -452,6 +452,16 @@ if (PHP_OS_FAMILY !== 'Windows') {
     $trackedAliasCollision = runCli($trackedRoot, ['--json=report-alias.json', '--no-failed-history']);
     checkSame(2, $trackedAliasCollision['exit'], 'A symlinked report path cannot overwrite a Git-tracked file.');
     checkSame($trackedTestBefore, file_get_contents($trackedRoot . '/tests/basic.test.php'), 'The symlinked tracked file remains unchanged.');
+
+    putFile($trackedRoot, 'linked-report.json', "{\"old\":true}\n");
+    check(chmod($trackedRoot . '/linked-report.json', 0o600), 'The linked report permissions can be restricted.');
+    check(symlink($trackedRoot . '/linked-report.json', $trackedRoot . '/report-link.json'), 'Untracked report alias symlink can be created.');
+    $linkedReport = runCli($trackedRoot, ['--json=report-link.json', '--no-failed-history']);
+    checkSame(1, $linkedReport['exit'], 'A report can be written through an untracked output symlink.');
+    check(is_link($trackedRoot . '/report-link.json'), 'Atomic report publication preserves the output symlink.');
+    $linkedReportJson = json_decode((string) file_get_contents($trackedRoot . '/linked-report.json'), true);
+    check(is_array($linkedReportJson) && ($linkedReportJson['kind'] ?? null) === 'run', 'The symlink target receives the new JSON report.');
+    checkSame(0o600, fileperms($trackedRoot . '/linked-report.json') & 0o777, 'Atomic report publication preserves restrictive permissions.');
 }
 
 // Without opt-in flags, stdout/stderr contracts remain unchanged: no progress lines or event file.

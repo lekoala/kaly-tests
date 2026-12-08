@@ -13,10 +13,12 @@ use Throwable;
 use function array_key_exists;
 use function basename;
 use function bin2hex;
+use function chmod;
 use function count;
 use function dirname;
 use function fclose;
 use function fflush;
+use function fileperms;
 use function fopen;
 use function fwrite;
 use function is_dir;
@@ -113,18 +115,26 @@ final class OutputPathGuard
     public function writeAtomic(string $path, string $contents, string $label): void
     {
         $absolute = $this->absolute($path);
+        $writePath = $this->canonicalExistingPath($absolute);
 
-        if (is_dir($absolute)) {
+        if (is_dir($writePath)) {
             throw new InvalidArgumentException('Cannot write ' . $label . ' to a directory: ' . $absolute);
         }
 
-        $directory = dirname($absolute);
+        $directory = dirname($writePath);
 
         if (!is_dir($directory) && !mkdir($directory, 0o777, true) && !is_dir($directory)) {
             throw new InvalidArgumentException('Cannot create report directory: ' . $directory);
         }
 
-        $temporary = $directory . '/.' . basename($absolute) . '.tmp-' . bin2hex(random_bytes(6));
+        $permissions = 0o600;
+        $existingPermissions = is_file($writePath) ? fileperms($writePath) : false;
+
+        if ($existingPermissions !== false) {
+            $permissions = $existingPermissions & 0o777;
+        }
+
+        $temporary = $directory . '/.' . basename($writePath) . '.tmp-' . bin2hex(random_bytes(6));
 
         set_error_handler(static function (int $severity, string $message): bool {
             throw new InvalidArgumentException($message);
@@ -135,6 +145,10 @@ final class OutputPathGuard
 
             if (!is_resource($handle)) {
                 throw new InvalidArgumentException('Cannot create an exclusive temporary report file: ' . $temporary);
+            }
+
+            if (PHP_OS_FAMILY !== 'Windows' && !chmod($temporary, $permissions)) {
+                throw new InvalidArgumentException('Cannot protect ' . $label . ' permissions: ' . $absolute);
             }
 
             try {
@@ -158,7 +172,7 @@ final class OutputPathGuard
                 fclose($handle);
             }
 
-            if (!rename($temporary, $absolute)) {
+            if (!rename($temporary, $writePath)) {
                 throw new InvalidArgumentException('Cannot publish ' . $label . ': ' . $absolute);
             }
         } catch (Throwable $exception) {
