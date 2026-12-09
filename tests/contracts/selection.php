@@ -1167,9 +1167,10 @@ checkSame('plan', $plan['kind'] ?? null, 'A filtered plan is still a plan docume
 checkSame([], $plan['tests'] ?? null, 'A filtered plan lists no test.');
 checkSame('excluded_by_filters', $plan['emptyReason'] ?? null, 'A filtered plan reports the exclusion.');
 
-$result = cli($root, ['plan', '--filter=booking', '--requires=missing']);
-checkSame(2, $result['exit'], 'A standalone --filter cannot be combined with tag filters.');
-checkContains('standalone scope', $result['stderr'], 'The --filter combination diagnostic is explicit.');
+$result = cli($root, ['plan', '--filter=booking', '--requires=missing', '--json=' . $planPath]);
+checkSame(0, $result['exit'], 'A standalone --filter composes with resource constraints.');
+$plan = json_decode((string) file_get_contents($planPath), true);
+checkSame('excluded_by_filters', $plan['emptyReason'] ?? null, 'A resource-constrained filter reports an explicit empty exclusion.');
 $result = cli($root, ['plan', '--filter=absent']);
 checkSame(2, $result['exit'], 'An unmatched --filter remains an invocation error.');
 checkContains('--filter did not match any test case.', $result['stderr'], 'The unmatched-filter error is explicit.');

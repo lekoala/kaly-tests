@@ -224,10 +224,6 @@ final class MutationCommand
         if ($filter && $tests) {
             throw new InvalidArgumentException('--filter is a standalone scope and cannot be combined with --tests.');
         }
-
-        if ($filter && $tagRestricted) {
-            throw new InvalidArgumentException('--filter is a standalone scope and cannot be combined with --without or --requires.');
-        }
     }
 
     private function hasTagValues(string $argument, string $prefix): bool

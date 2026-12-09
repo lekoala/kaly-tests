@@ -150,10 +150,12 @@ A targeted run is a restricted run. It never claims full inventory validation.
 Its `scope.selection` is `targeted` and `inventoryRestricted` is `true`.
 
 `--filter` is likewise a standalone scope over the normally configured
-inventory. It cannot be combined with `--changed`, `--tests`, targeted
-selection, `--without` or `--requires`. This avoids ambiguous intersections:
-the invocation either names one exact target, one changed impact selection or
-one case-id query.
+inventory. It cannot be combined with `--changed`, `--tests` or targeted
+selection. This avoids ambiguous intersections: the invocation either names
+one exact target, one changed impact selection or one case-id query.
+`--without` and `--requires` remain composable because they constrain the
+resource composition being validated rather than constructing another
+validation scope.
 
 ### Targeted mutation proof
 

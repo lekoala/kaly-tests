@@ -84,6 +84,15 @@ checkSame(3, $document['summary']['detected'] ?? null, 'The JSON summary counts 
 checkSame('verified', $document['restoration'] ?? null, 'The JSON report records verified restoration.');
 checkSame(true, $document['successful'] ?? null, 'The JSON report records strict proof success.');
 
+$filteredComposition = mutationCli($strongRoot, [
+    'mutate', 'src/Price.php:7',
+    '--filter=boundary',
+    '--without=missing',
+    '--require-detected',
+]);
+checkSame(0, $filteredComposition['exit'], 'A filtered mutation scope composes with resource constraints.');
+checkContains('3/3 mutations detected', $filteredComposition['stdout'], 'A resource-constrained filtered mutation proof executes normally.');
+
 [$weakRoot] = mutationProject('kaly-mutation-weak-', false);
 $weak = mutationCli($weakRoot, [
     'mutate', 'src/Price.php:7',

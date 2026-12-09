@@ -215,9 +215,11 @@ validation.
 | Tag filters remove every plan | `excluded_by_filters`, exit `0` |
 
 `--filter` is a standalone case-id scope over the normally configured
-inventory. It cannot be combined with `--changed`, `--tests`, positional or
-identity targets, `--without` or `--requires`; use the narrowest explicit scope
-instead of combining selection mechanisms. Because it is a direct case query, a
+inventory. It cannot be combined with `--changed`, `--tests`, or positional or
+identity targets; use the narrowest explicit scope instead of combining
+selection mechanisms. `--without` and `--requires` remain composable because
+they constrain the resource composition being validated rather than
+constructing another validation scope. Because it is a direct case query, a
 complete miss is an invocation error rather than a successful empty validation.
 
 `--without` and `--requires` apply after planning. Tag exclusions can reduce a

@@ -31,7 +31,9 @@
   `mutate` commands. Bare `kaly-tests` remains equivalent to `run`; the former
   `--plan`, `--catalog-check` and `--mutate` mode flags are removed. `plan`
   rejects execution-only reports, events, progress and worker configuration,
-  and `--filter` is a standalone scope rather than a composable restriction.
+  and `--filter` is a standalone validation scope. It cannot be intersected
+  with another validation scope, while resource-composition constraints remain
+  composable.
 - Semantic web testing and targeted mutation proof are documented as supported,
   narrowly scoped features rather than feature-level experiments. The project
   remains `0.x`.

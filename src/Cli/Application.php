@@ -1093,10 +1093,6 @@ final class Application
             throw new InvalidArgumentException('--filter is a standalone scope and cannot be combined with --tests.');
         }
 
-        if ($options['filter'] !== null && ($options['without'] !== [] || $options['requires'] !== [])) {
-            throw new InvalidArgumentException('--filter is a standalone scope and cannot be combined with --without or --requires.');
-        }
-
         if ($options['plan']) {
             $planOnlyOptions = [];
 
