@@ -515,10 +515,6 @@ final class Application
         $filterMatched = $options['filter'] !== null && $this->filterMatchesAny($planning->plans, $options['filter']);
         $plans = $this->filter($planning->plans, $options);
 
-        if ($targeted && $plans === [] && $planning->plans !== [] && ($options['without'] !== [] || $options['requires'] !== [])) {
-            throw new InvalidArgumentException('The exact target is not executable in the selected resource composition.');
-        }
-
         if ($targetLineDefinitionIds !== null) {
             $plans = array_values(array_filter(
                 $plans,
