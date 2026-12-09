@@ -165,10 +165,6 @@ final class Application
         $arguments = array_slice($argv, 1);
         $command = 'run';
 
-        if (($arguments[0] ?? null) === 'run' || ($arguments[0] ?? null) === 'plan' || ($arguments[0] ?? null) === 'catalog') {
-            $command = array_shift($arguments);
-        }
-
         if (($arguments[0] ?? null) === 'mutate') {
             array_shift($arguments);
 
@@ -176,6 +172,14 @@ final class Application
                 $this->root,
                 $this->resolveBinaryPath($argv[0] ?? null),
             ))->run($arguments);
+        }
+
+        if (($arguments[0] ?? null) === 'run' || ($arguments[0] ?? null) === 'plan' || ($arguments[0] ?? null) === 'catalog') {
+            $command = array_shift($arguments);
+        }
+
+        if (in_array($arguments[0] ?? null, ['run', 'plan', 'catalog', 'mutate'], true)) {
+            throw new InvalidArgumentException('Kaly Tests commands cannot be nested.');
         }
 
         if ($this->mutationModeRequested($arguments)) {

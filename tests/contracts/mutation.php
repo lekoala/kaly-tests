@@ -590,6 +590,14 @@ $nestedPlanCommand = mutationCli($targetSafetyRoot, [
     'tests/price.test.php',
     'plan',
 ]);
+$outerNestedPlan = mutationCli($targetSafetyRoot, [
+    'plan', 'mutate', 'src/Price.php:7',
+    'tests/price.test.php',
+]);
+$outerNestedCatalog = mutationCli($targetSafetyRoot, [
+    'catalog', 'mutate', 'src/Price.php:7',
+    'tests/price.test.php',
+]);
 $emptyTags = mutationCli($targetSafetyRoot, [
     'mutate', 'src/Price.php:7',
     'tests/price.test.php',
@@ -610,6 +618,10 @@ checkSame(2, $combinedFilterScopes['exit'], 'Mutation proof rejects a filtered s
 checkContains('standalone scope', $combinedFilterScopes['stderr'], 'The mutation filter-scope diagnostic is explicit.');
 checkSame(2, $nestedPlanCommand['exit'], 'Mutation proof rejects a nested plan command.');
 checkContains('cannot be nested', $nestedPlanCommand['stderr'], 'The nested-command diagnostic is explicit.');
+checkSame(2, $outerNestedPlan['exit'], 'Plan inspection rejects a nested mutation command.');
+checkContains('cannot be nested', $outerNestedPlan['stderr'], 'The plan nested-command diagnostic is explicit.');
+checkSame(2, $outerNestedCatalog['exit'], 'Catalog inspection rejects a nested mutation command.');
+checkContains('cannot be nested', $outerNestedCatalog['stderr'], 'The catalog nested-command diagnostic is explicit.');
 checkSame(0, $emptyTags['exit'], 'Empty tag filters do not restrict a targeted mutation proof.');
 checkContains('Baseline · 1 tests · PASS', $emptyTags['stdout'], 'A targeted mutation proof with empty tag filters executes normally.');
 
