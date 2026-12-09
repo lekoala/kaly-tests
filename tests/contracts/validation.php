@@ -374,6 +374,13 @@ if ($externalLinkCreated) {
     $nestedLinkRun = runCli($nestedLinkRoot, $baseArgs);
     checkSame(2, $nestedLinkRun['exit'], 'Incremental validation refuses an external symlink behind an ignored link.');
     checkContains('symlinks leaving the workspace: src/Chain.php', $nestedLinkRun['stderr'], 'The nested external-symlink refusal is explicit.');
+
+    $directoryAliasRoot = makeProject();
+    putFile($directoryAliasRoot, 'real/Inside.php', '<?php // owned target');
+    symlink('../real', $directoryAliasRoot . '/src/RealDir');
+    symlink('RealDir/Inside.php', $directoryAliasRoot . '/src/Alias.php');
+    $directoryAliasRun = runCli($directoryAliasRoot, $baseArgs);
+    checkSame(0, $directoryAliasRun['exit'], 'Incremental validation accepts a fully owned directory-alias chain.');
 } else {
     echo "External symlink incremental probe skipped: symbolic links are unavailable.\n";
 }

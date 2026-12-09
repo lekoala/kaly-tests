@@ -114,46 +114,78 @@ final class ProjectSnapshot
                 return true;
             }
 
-            $resolvedTarget = realpath($absolute);
-
-            if (is_string($resolvedTarget)) {
-                $resolvedTarget = TestSource::canonicalPath($resolvedTarget);
-                $resolvedForCompare = PHP_OS_FAMILY === 'Windows' ? strtolower($resolvedTarget) : $resolvedTarget;
-
-                if ($resolvedForCompare !== $physicalRootForCompare && !str_starts_with($resolvedForCompare, $physicalRootForCompare . '/')) {
-                    return true;
-                }
-            }
-
             $relative = str_starts_with($absolute, $root . '/') ? substr($absolute, strlen($root) + 1) : '';
 
-            // A target chain may only traverse Git-owned files. An ignored or
-            // otherwise unowned intermediate can change without changing the
-            // outer link fingerprint. Directories are not Git files; their
-            // owned children remain fingerprinted at their real paths.
-            if ($relative !== '' && !isset($inventory[$relative]) && !is_dir($absolute)) {
-                return true;
-            }
-
-            if (!is_link($absolute)) {
+            if ($relative === '') {
                 return false;
             }
 
-            if (isset($seen[$absolute])) {
+            $segments = explode('/', $relative);
+            $current = $root;
+            $rewritten = false;
+
+            foreach ($segments as $index => $segment) {
+                if ($segment === '') {
+                    continue;
+                }
+
+                $current .= '/' . $segment;
+
+                if (!is_link($current)) {
+                    continue;
+                }
+
+                $linkRelative = str_starts_with($current, $root . '/') ? substr($current, strlen($root) + 1) : '';
+
+                if ($linkRelative === '' || !isset($inventory[$linkRelative])) {
+                    return true;
+                }
+
+                if (isset($seen[$current])) {
+                    return true;
+                }
+
+                $seen[$current] = true;
+                $next = readlink($current);
+
+                if (!is_string($next)) {
+                    return true;
+                }
+
+                $rest = array_slice($segments, $index + 1);
+                $absolute = preg_match('#^(?:[A-Za-z]:[\\\\/]|[\\\\/])#', $next) === 1
+                    ? $next
+                    : dirname($current) . '/' . $next;
+                $absolute = TestSource::canonicalPath($absolute . ($rest === [] ? '' : '/' . implode('/', $rest)));
+                $rewritten = true;
+                break;
+            }
+
+            if ($rewritten) {
+                continue;
+            }
+
+            $resolvedTarget = realpath($absolute);
+
+            if (!is_string($resolvedTarget)) {
                 return true;
             }
 
-            $seen[$absolute] = true;
-            $next = readlink($absolute);
+            $resolvedTarget = TestSource::canonicalPath($resolvedTarget);
+            $resolvedForCompare = PHP_OS_FAMILY === 'Windows' ? strtolower($resolvedTarget) : $resolvedTarget;
 
-            if (!is_string($next)) {
+            if ($resolvedForCompare !== $physicalRootForCompare && !str_starts_with($resolvedForCompare, $physicalRootForCompare . '/')) {
                 return true;
             }
 
-            $absolute = preg_match('#^(?:[A-Za-z]:[\\\\/]|[\\\\/])#', $next) === 1
-                ? $next
-                : dirname($absolute) . '/' . $next;
-            $absolute = TestSource::canonicalPath($absolute);
+            if (is_dir($absolute)) {
+                return false;
+            }
+
+            // A target chain may only traverse Git-owned files. An ignored or
+            // otherwise unowned target can change without changing the outer
+            // link fingerprint.
+            return !is_file($absolute) || !isset($inventory[$relative]);
         }
     }
 
