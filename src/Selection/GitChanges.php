@@ -12,11 +12,12 @@ use function explode;
 use function fclose;
 use function file_get_contents;
 use function getenv;
+use function hrtime;
 use function implode;
 use function is_dir;
 use function is_file;
 use function is_resource;
-use function microtime;
+use function min;
 use function proc_close;
 use function proc_get_status;
 use function proc_open;
@@ -362,69 +363,85 @@ final class GitChanges
             $arguments,
         );
         $stdoutFile = tempnam(sys_get_temp_dir(), 'kaly-git-out-');
-        $errorFile = tempnam(sys_get_temp_dir(), 'kaly-git-');
 
-        if ($stdoutFile === false || $stdoutFile === '' || $errorFile === false || $errorFile === '') {
+        if ($stdoutFile === false || $stdoutFile === '') {
+            throw new SelectionError('Cannot create a temporary file for Git.');
+        }
+
+        $errorFile = tempnam(sys_get_temp_dir(), 'kaly-git-err-');
+
+        if ($errorFile === false || $errorFile === '') {
+            unlink($stdoutFile);
+
             throw new SelectionError('Cannot create a temporary file for Git.');
         }
 
         /** @var non-empty-string $stdoutFile */
         /** @var non-empty-string $errorFile */
 
-        $process = proc_open(
-            $command,
-            [1 => ['file', $stdoutFile, 'w'], 2 => ['file', $errorFile, 'w']],
-            $pipes,
-            null,
-            $this->repositoryIsolatedEnvironment(),
-        );
+        try {
+            $process = proc_open(
+                $command,
+                [1 => ['file', $stdoutFile, 'w'], 2 => ['file', $errorFile, 'w']],
+                $pipes,
+                null,
+                $this->repositoryIsolatedEnvironment(),
+            );
 
-        if (!is_resource($process)) {
-            unlink($stdoutFile);
-            unlink($errorFile);
-
-            throw new SelectionError('Cannot start Git. Is Git installed and on PATH?');
-        }
-
-        $deadline = microtime(true) + 30.0;
-        $timedOut = false;
-
-        while (true) {
-            $status = proc_get_status($process);
-
-            if (!$status['running']) {
-                break;
+            if (!is_resource($process)) {
+                throw new SelectionError('Cannot start Git. Is Git installed and on PATH?');
             }
 
-            if (microtime(true) >= $deadline) {
-                $timedOut = true;
-                proc_terminate($process);
-                $terminateDeadline = microtime(true) + 1.0;
+            $deadline = hrtime(true) + 30_000_000_000;
+            $timedOut = false;
+            $delayMicroseconds = 500;
 
-                while (microtime(true) < $terminateDeadline) {
-                    usleep(20_000);
-                    $status = proc_get_status($process);
+            while (true) {
+                $status = proc_get_status($process);
 
-                    if (!$status['running']) {
-                        break;
+                if (!$status['running']) {
+                    break;
+                }
+
+                if (hrtime(true) >= $deadline) {
+                    $timedOut = true;
+                    proc_terminate($process);
+                    $terminateDeadline = hrtime(true) + 1_000_000_000;
+                    $terminateDelayMicroseconds = 500;
+
+                    while (hrtime(true) < $terminateDeadline) {
+                        usleep($terminateDelayMicroseconds);
+                        $terminateDelayMicroseconds = min(20_000, $terminateDelayMicroseconds * 2);
+                        $status = proc_get_status($process);
+
+                        if (!$status['running']) {
+                            break;
+                        }
                     }
+
+                    if ($status['running']) {
+                        proc_terminate($process, 9);
+                    }
+
+                    break;
                 }
 
-                if ($status['running']) {
-                    proc_terminate($process, 9);
-                }
-
-                break;
+                usleep($delayMicroseconds);
+                $delayMicroseconds = min(20_000, $delayMicroseconds * 2);
             }
 
-            usleep(20_000);
-        }
+            $exitCode = proc_close($process);
+            $stdout = (string) file_get_contents($stdoutFile);
+            $stderr = (string) file_get_contents($errorFile);
+        } finally {
+            if (is_file($stdoutFile)) {
+                unlink($stdoutFile);
+            }
 
-        $exitCode = proc_close($process);
-        $stdout = (string) file_get_contents($stdoutFile);
-        $stderr = (string) file_get_contents($errorFile);
-        unlink($stdoutFile);
-        unlink($errorFile);
+            if (is_file($errorFile)) {
+                unlink($errorFile);
+            }
+        }
 
         if ($timedOut) {
             throw new SelectionError('Git command timed out after 30 seconds: ' . implode(' ', $command));
