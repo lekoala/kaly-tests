@@ -220,7 +220,9 @@ never treated as proof that no failure exists: `--changed` widens to the full
 selection and reports the invalid store. A partial or restricted run leaves the
 invalid store untouched. A complete, successful, unrestricted and unfiltered
 validation may rebuild it from the validated inventory under the same exclusive
-lock and atomic replacement; the reconstruction is reported explicitly.
+lock and atomic replacement; the reconstruction is reported explicitly. Skipped
+or validation-reused cases are not fresh evidence, so a run containing them
+cannot rebuild a corrupt store.
 
 ### One history per composition
 

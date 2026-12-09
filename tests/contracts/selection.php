@@ -1425,6 +1425,25 @@ checkSame([], $rebuiltHistory['failed'] ?? null, 'Rebuilt history contains only 
 checkSame([], glob($root . '/.kaly-tests/*tmp-*') ?: [], 'History reconstruction leaves no temporary file.');
 
 [$root] = repository(true);
+put($root, 'tests/Booking/Skipped.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\test;
+
+return [
+    test('platform-specific behavior', function (): void {})->skip('not this platform'),
+];
+PHP);
+mkdir($root . '/.kaly-tests');
+file_put_contents($root . '/.kaly-tests/failed.json', $structurallyCorruptHistory);
+$result = cli($root, ['--tests=tests']);
+checkSame(0, $result['exit'], 'A successful run containing skips still exits successfully.');
+checkContains('Invalid failure history:', $result['stderr'], 'The skipped run still reports corrupt history.');
+check(!str_contains($result['stderr'], 'rebuilt after a complete unrestricted validation'), 'A run containing skips does not rebuild corrupt history.');
+checkSame($structurallyCorruptHistory, (string) file_get_contents($root . '/.kaly-tests/failed.json'), 'Skipped cases cannot authorize replacing corrupt history.');
+
+[$root] = repository(true);
 unlink($root . '/tests/selection.php');
 git($root, ['add', '-A']);
 git($root, ['commit', '-m', 'drop selection file']);

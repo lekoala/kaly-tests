@@ -20,6 +20,7 @@ use function file_get_contents;
 use function flock;
 use function fopen;
 use function gmdate;
+use function in_array;
 use function is_array;
 use function is_dir;
 use function is_file;
@@ -126,7 +127,10 @@ final class FailedHistory
             $state = $this->readState();
             $unreadable = $this->warning !== null;
             $invalidDocument = $unreadable && str_starts_with($this->warning ?? '', 'Invalid failure history');
-            $mayRebuild = $invalidDocument && $outcome->mayClear && $outcome->incompleteReasons === [];
+            $mayRebuild = $invalidDocument
+                && $outcome->mayClear
+                && $outcome->incompleteReasons === []
+                && !in_array(TestStatus::Skipped, $statuses, true);
 
             if ($unreadable && !$mayRebuild) {
                 return;
