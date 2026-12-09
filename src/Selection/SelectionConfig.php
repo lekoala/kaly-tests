@@ -181,6 +181,12 @@ final class SelectionConfig
 
     private function normalize(string $path): string
     {
-        return trim(TestSource::canonicalPath($path), '/');
+        $canonical = TestSource::canonicalPath($path);
+
+        if ($canonical === '' && trim($path) !== '') {
+            return '.';
+        }
+
+        return trim($canonical, '/');
     }
 }

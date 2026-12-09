@@ -437,6 +437,21 @@ try {
     check(str_contains($exception->getMessage(), 'invalidation path cannot be empty'), 'The empty invalidation-path error is explicit.');
 }
 
+$workspaceInventoryRoot = makeTempDir('kaly-selection-root-');
+put($workspaceInventoryRoot, 'root.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+return [
+    \Kaly\Tests\test('works', function (): void {
+        \Kaly\Tests\expect(1)->toBe(1);
+    }),
+];
+PHP);
+$result = cli($workspaceInventoryRoot, ['--tests=.', '--no-failed-history']);
+checkSame(0, $result['exit'], 'A workspace-root test inventory runs successfully.');
+checkContains('root.test.php::works', $result['stdout'], 'The workspace-root inventory discovers root-level tests.');
+
 [$root] = repository();
 $config = SelectionConfig::create()
     ->tests('tests')
