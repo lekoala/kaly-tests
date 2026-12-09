@@ -133,7 +133,7 @@ Run the project's required integration checks across all required compositions.
 Safety nets such as the full fresh suite and the project's static analysis keep
 their normal scope even during work that uses changed-file selection locally.
 
-## Optional catalogs and validation memory
+## Optional catalogs and fresh evidence
 
 - If the project uses a supported test catalog, follow its scenario identifier
   conventions and name the implementing definition with the exact catalog ID.

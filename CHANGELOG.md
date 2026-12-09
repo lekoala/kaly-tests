@@ -20,6 +20,8 @@
 ### Documentation
 
 - Documented how to include Kaly Tests in Mago analysis.
+- Added a concise upgrade guide for the command-oriented CLI and removal of
+  validation memory.
 
 ### Changed
 

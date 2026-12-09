@@ -48,6 +48,7 @@ $gettingStarted = documentationFile($root . '/docs/getting-started.md');
 $publicApi = documentationFile($root . '/docs/public-api.md');
 $selection = documentationFile($root . '/docs/selection.md');
 $releaseProcess = documentationFile($root . '/docs/release-process.md');
+$upgrade = documentationFile($root . '/UPGRADE.md');
 $composerJson = documentationFile($root . '/composer.json');
 $ciWorkflow = documentationFile($root . '/.github/workflows/ci.yml');
 
@@ -116,6 +117,19 @@ foreach ([$readme, $agentGuide, $gettingStarted, $publicApi, $selection] as $doc
 }
 documentationCheck(str_contains(documentationFile($root . '/docs/mutation-proof.md'), 'vendor/bin/kaly-tests mutate src/Price.php:42'), 'Mutation documentation uses the mutate command.');
 documentationCheck(!file_exists($root . '/docs/incremental-validation.md'), 'The removed incremental-validation document is absent.');
+foreach ([
+    '`kaly-tests --plan ...`',
+    '`kaly-tests --catalog-check ...`',
+    '`kaly-tests --mutate=src/Price.php:42 tests/Price.test.php`',
+    '`--incremental` and incremental validation state',
+    'automatic failure-history selection',
+    '`--allow-risky`',
+    '`complete` and `successful`',
+    'full fresh `kaly-tests run`',
+] as $required) {
+    documentationCheck(str_contains($upgrade, $required), 'Upgrade guide documents migration: ' . $required);
+}
+
 foreach ([$readme, $agentGuide, $gettingStarted, $publicApi, $selection] as $document) {
     foreach (['--incremental', '--failed-history', '--no-failed-history', '--allow-risky', 'validation-reuse'] as $removed) {
         documentationCheck(!str_contains($document, $removed), 'Removed validation-memory option is undocumented: ' . $removed);

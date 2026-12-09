@@ -280,6 +280,7 @@ includes when introducing the first tests. See [Analyze tests with Mago](docs/ge
 - [PSR-7 assertions](docs/http-assertions.md) — optional response expectations
 - [Semantic web testing](docs/web-testing.md) — in-process documents, forms and navigation
 - [Public API](docs/public-api.md) — exact compatibility surface
+- [Upgrade guide](UPGRADE.md) — breaking-change migration notes
 - [Agent guide](docs/agent-guide.md) — validation policy for coding agents
 - [Design](docs/design.md) — architecture and explicit boundaries
 

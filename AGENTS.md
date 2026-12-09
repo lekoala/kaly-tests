@@ -21,7 +21,7 @@ This repository is a clean product repository. The historical spike is the sourc
 - `Scope::Test` is the default. A Worker resource is lazily acquired, reused within that worker and released at the end. A Worker resource must not depend on a Test resource. Keep resources agnostic to framework, DB, HTTP or other implementation details.
 - Cleanup is required on success, assertion failure, exceptions and partial acquisition. Preserve the primary error and report secondary cleanup errors. An explicit Test cleanup failure invalidates Worker resources; subsequent worker-dependent cases must be refused. Independent pure cases may continue. Never claim to detect silent corruption.
 - Keep `Runtime` independent of test reporting and CLI. It must use the same composition and cleanup rules outside the runner.
-- Selection happens before test-file discovery. Combine mappings with module dependency propagation. Unknown or ambiguous changes widen selection; never silently discard tests because static information is absent. Preserve failure history without treating skipped, excluded or interrupted cases as successful. Full runs remain the CI safety net.
+- Selection happens before test-file discovery. Combine mappings with module dependency propagation. Unknown or ambiguous changes widen selection; never silently discard tests because static information is absent. A run verdict is fresh evidence for its explicit scope only; there is no failure history or validation memory. Full runs remain the CI safety net.
 
 ## 4. Testing policy for this repository
 
@@ -40,7 +40,7 @@ composer test:postgres   # opt-in, needs KALY_TEST_POSTGRES_DSN
 php bin/kaly-tests --tests=examples/resources
 ```
 
-Run the contract suite and relevant checks before committing; run the complete fresh suite before integration. Do not use changed-only selection or evidence reuse for this repository's own verification. Benchmark changes only when they address an actual performance hypothesis. Never claim that fewer selected tests, more assertions, or a green partial run proves correctness.
+Run the contract suite and relevant checks before committing; run the complete fresh suite before integration. Do not use changed-only selection for this repository's own verification. Benchmark changes only when they address an actual performance hypothesis. Never claim that fewer selected tests, more assertions, or a green partial run proves correctness.
 
 ## 5. API and documentation
 
@@ -50,7 +50,7 @@ Update the relevant topical documentation and changelog when a public contract c
 
 ## 6. Explicit non-goals
 
-No PHPUnit compatibility layer, native mocking, coverage engine, automatic call-graph dependency analysis, project-wide mutation-testing campaigns or scores, distributed worker infrastructure, plugin architecture, editor or MCP integration, mandatory external analyzer or Doctrine-specific core. Targeted lexical mutation proof is a narrowly scoped operator challenge; do not expand it into a general mutation framework. Portable validation evidence is implemented but remains experimental; do not present it as production-proven. A new feature requires explicit maintainer approval and a demonstrated application need. Correctness fixes are not speculative scope expansion.
+No PHPUnit compatibility layer, native mocking, coverage engine, automatic call-graph dependency analysis, project-wide mutation-testing campaigns or scores, distributed worker infrastructure, plugin architecture, editor or MCP integration, mandatory external analyzer or Doctrine-specific core. Targeted lexical mutation proof is a narrowly scoped operator challenge; do not expand it into a general mutation framework. Portable validation evidence, incremental validation and failure-history selection are removed non-goals; do not reintroduce validation memory without explicit maintainer direction. A new feature requires explicit maintainer approval and a demonstrated application need. Correctness fixes are not speculative scope expansion.
 
 ## 7. Delivery and reporting
 

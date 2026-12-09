@@ -4,6 +4,8 @@ Kaly Tests is experimental (`0.x`). Keep the public surface deliberately small.
 Everything not listed here is an implementation detail, even when PHP
 visibility must be `public`; implementation classes carry an `@internal` marker.
 
+Breaking-change migration notes live in the [upgrade guide](../UPGRADE.md).
+
 ## Functions
 
 ```php
