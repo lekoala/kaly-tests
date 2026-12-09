@@ -206,7 +206,8 @@ The file is
 read and rewritten under a lock, then replaced atomically, so concurrent
 supervisors preserve each other's entries. An unreadable or corrupt store is
 never treated as proof that no failure exists: `--changed` widens to the full
-selection and reports the invalid store.
+selection and reports the invalid store. The invalid store is left untouched
+rather than rewritten from a restricted run; repair or remove it explicitly.
 
 ### One history per composition
 

@@ -128,6 +128,11 @@ final class FailedHistory
 
         try {
             $state = $this->readState();
+
+            if ($this->warning !== null) {
+                return;
+            }
+
             $failed = array_fill_keys($state['failed'], true);
 
             foreach ($statuses as $id => $status) {
@@ -318,6 +323,8 @@ final class FailedHistory
      */
     private function readState(): array
     {
+        $this->warning = null;
+
         $state = [
             'generation' => 0,
             'marker' => null,

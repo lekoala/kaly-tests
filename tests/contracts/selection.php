@@ -1283,10 +1283,15 @@ checkContains('Invalid failure history:', $result['stderr'], 'The corrupt-histor
 checkContains('Worker.test.php', $result['stdout'], 'Corrupt history cannot hide previously unexecuted tests.');
 checkSame('{corrupt', (string) file_get_contents($root . '/.kaly-tests/failed.json'), '--plan does not rewrite corrupt failure history.');
 
-file_put_contents($root . '/.kaly-tests/failed.json', '{"version":2,"failed":[1],"planning":[]}');
+$structurallyCorruptHistory = '{"version":2,"failed":[1],"planning":[]}';
+file_put_contents($root . '/.kaly-tests/failed.json', $structurallyCorruptHistory);
 $result = cli($root, ['--tests=tests', '--changed', '--plan']);
 checkSame(0, $result['exit'], 'Structurally corrupt failure history still widens --changed --plan.');
 checkContains('failure history is unreadable or invalid', $result['stderr'], 'Structural history corruption cannot narrow selection silently.');
+$result = cli($root, ['tests/Booking/Worker.test.php']);
+checkSame(1, $result['exit'], 'A restricted run still reports its own failure with corrupt history.');
+checkContains('Invalid failure history:', $result['stderr'], 'The restricted run reports the corrupt history.');
+checkSame($structurallyCorruptHistory, (string) file_get_contents($root . '/.kaly-tests/failed.json'), 'A restricted run cannot erase unreadable failure history.');
 file_put_contents($root . '/.kaly-tests/failed.json', $historyBefore);
 
 git($root, ['rm', 'tests/Booking/Worker.test.php']);
