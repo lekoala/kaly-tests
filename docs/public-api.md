@@ -46,6 +46,9 @@ function skipIf(bool $condition, string $reason, array $tests): array;
 `TestDefinition` is returned by a test file. `ResponseExpectation` is optional PSR-7 support: `psr/http-message` is a Composer suggestion rather than a mandatory dependency, and its exact semantics are documented in [PSR-7 response expectations](http-assertions.md). `Expectation` accepts the exact
 method list above; there is no `__call()` and no generated assertion. `map()`
 takes directories or exact files on both sides, matched on a path boundary.
+A `ResourceDefinitions` factory declares dependencies through typed parameters
+resolved as other resources; it does not receive the application container as an
+implicit argument.
 
 The `Kaly\Tests\Web` types are optional support. They require the
 PSR-7/PSR-15/PSR-17 interfaces plus Symfony BrowserKit, DomCrawler and

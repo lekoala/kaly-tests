@@ -18,17 +18,44 @@ use function trim;
  * when the resource owns state that must be cleaned up. The scope decides the
  * lifetime: Test (default, one instance per case) or Worker (one instance for
  * the whole run).
+ *
+ * Resource factories do not receive a container implicitly. Unlike a factory
+ * registered with kaly-di's Definitions::set(), whose first argument is the
+ * application container, a resource factory declares its dependencies as typed
+ * parameters. Each such parameter is resolved recursively as another resource
+ * or as a built-in run/worker context.
  */
 final class ResourceDefinitions
 {
     /** @var array<string, array{factory: Closure, release: ?Closure, tags: array<string, true>, scope: Scope}> */
     private array $definitions = [];
 
+    /**
+     * Create an empty resource catalogue.
+     */
     public static function create(): self
     {
         return new self();
     }
 
+    /**
+     * Register the factory for one object type.
+     *
+     * The factory is invoked lazily when a planned case needs the resource. Its
+     * typed parameters are resolved recursively as resources declared in this
+     * catalogue, or as the built-in RunContext and WorkerContext types. It is
+     * never invoked with the application container as an implicit argument;
+     * that is the contract of kaly-di's Definitions::set(), not of this
+     * catalogue.
+     *
+     * The factory must return an instance of `$id`. The optional release
+     * callback receives that instance during scope cleanup and cannot declare
+     * additional dependencies.
+     *
+     * @param class-string|interface-string $id Object type requested by tests or other factories
+     * @param Closure $factory Factory returning an instance of `$id`
+     * @param null|Closure $release Cleanup callback receiving the released instance
+     */
     public function factory(
         string $id,
         Closure $factory,
@@ -60,6 +87,11 @@ final class ResourceDefinitions
         return $this;
     }
 
+    /**
+     * Tag a registered resource for `--without` and `--requires` composition filters.
+     *
+     * @param class-string|interface-string $id Registered object type
+     */
     public function tag(string $id, string ...$tags): self
     {
         if (!isset($this->definitions[$id])) {

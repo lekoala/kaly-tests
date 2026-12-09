@@ -46,7 +46,9 @@ $agentGuide = documentationFile($root . '/docs/agent-guide.md');
 $design = documentationFile($root . '/docs/design.md');
 $gettingStarted = documentationFile($root . '/docs/getting-started.md');
 $publicApi = documentationFile($root . '/docs/public-api.md');
+$resources = documentationFile($root . '/docs/resources.md');
 $selection = documentationFile($root . '/docs/selection.md');
+$webTesting = documentationFile($root . '/docs/web-testing.md');
 $releaseProcess = documentationFile($root . '/docs/release-process.md');
 $upgrade = documentationFile($root . '/UPGRADE.md');
 $composerJson = documentationFile($root . '/composer.json');
@@ -110,6 +112,11 @@ documentationCheck(str_contains($selection, '## No validation memory'), 'Selecti
 foreach (['| `run` or no command |', '| `plan` |', '| `catalog` |', '| `mutate FILE:LINE` / `mutate FILE:START-END` |'] as $required) {
     documentationCheck(str_contains($publicApi, $required), 'Public API documents CLI command: ' . $required);
 }
+documentationCheck(str_contains($resources, 'Definitions::set()'), 'Resources documentation contrasts kaly-di factory invocation.');
+documentationCheck(str_contains($publicApi, 'does not receive the application container'), 'Public API documents resource factory invocation.');
+documentationCheck(!str_contains($webTesting, 'bootForTests'), 'Web testing documentation does not use a hypothetical bootForTests method.');
+documentationCheck(!str_contains($webTesting, 'requestHandler()'), 'Web testing documentation does not use a hypothetical requestHandler method.');
+documentationCheck(str_contains($webTesting, 'use Kaly\\Core\\App;'), 'Web testing composition uses a real Kaly application example.');
 foreach ([$readme, $agentGuide, $gettingStarted, $publicApi, $selection] as $document) {
     foreach (['--catalog-check', '--mutate=', '--plan'] as $removedCommand) {
         documentationCheck(!str_contains($document, $removedCommand), 'Removed command mode is undocumented: ' . $removedCommand);
