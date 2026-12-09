@@ -409,16 +409,20 @@ if ($externalLinkCreated) {
         echo "Self-referential symlink probe skipped: Windows cannot create this dangling fixture.\n";
     }
 
-    $dotDotAliasRoot = makeProject();
-    $externalAliasBase = makeTempDir('kaly-validation-alias-target-');
-    mkdir($externalAliasBase . '/sub');
-    putFile($externalAliasBase, 'Outside.php', '<?php // external through dot-dot');
-    putFile($dotDotAliasRoot, 'src/Outside.php', '<?php // lexical decoy');
-    symlink($externalAliasBase . '/sub', $dotDotAliasRoot . '/src/Alias');
-    symlink($dotDotAliasRoot . '/src/Alias/../Outside.php', $dotDotAliasRoot . '/src/Chain.php');
-    $dotDotAliasRun = runCli($dotDotAliasRoot, $baseArgs);
-    checkSame(2, $dotDotAliasRun['exit'], 'Incremental validation refuses a symlink hop hidden before a dot-dot segment.');
-    checkContains('src/Chain.php', $dotDotAliasRun['stderr'], 'The dot-dot symlink refusal is explicit.');
+    if (PHP_OS_FAMILY !== 'Windows') {
+        $dotDotAliasRoot = makeProject();
+        $externalAliasBase = makeTempDir('kaly-validation-alias-target-');
+        mkdir($externalAliasBase . '/sub');
+        putFile($externalAliasBase, 'Outside.php', '<?php // external through dot-dot');
+        putFile($dotDotAliasRoot, 'src/Outside.php', '<?php // lexical decoy');
+        symlink($externalAliasBase . '/sub', $dotDotAliasRoot . '/src/Alias');
+        symlink($dotDotAliasRoot . '/src/Alias/../Outside.php', $dotDotAliasRoot . '/src/Chain.php');
+        $dotDotAliasRun = runCli($dotDotAliasRoot, $baseArgs);
+        checkSame(2, $dotDotAliasRun['exit'], 'Incremental validation refuses a symlink hop hidden before a dot-dot segment.');
+        checkContains('src/Chain.php', $dotDotAliasRun['stderr'], 'The dot-dot symlink refusal is explicit.');
+    } else {
+        echo "Dot-dot symlink probe skipped: Windows resolves parent segments lexically.\n";
+    }
 } else {
     echo "External symlink incremental probe skipped: symbolic links are unavailable.\n";
 }
