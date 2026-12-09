@@ -680,6 +680,16 @@ $selection = select($root, $config);
 checkContains('tests/Booking/Service.test.php', implode(',', $selection->files), 'A deleted test selects its surviving module siblings rather than its own mapped path.');
 check(!$selection->fullRun, 'A deleted mapped test file does not require a full run when siblings remain.');
 
+[$root] = repository();
+$config = SelectionConfig::create()
+    ->tests('tests')
+    ->map($moduleMapSource, 'tests/Missing')
+    ->module('Booking', 'Shared');
+put($root, 'src/Shared/Util.php', "<?php // missing consumer target\n");
+$selection = select($root, $config);
+check($selection->fullRun, 'A missing explicit consumer test target widens the selection.');
+checkContains('consumer module target has no tests: tests/Missing', implode(' ', $selection->fullReasons), 'The missing consumer target is explicit.');
+
 [$root, $config] = mappedRepository();
 put($root, 'src/Knowledge/Scanner.php', "<?php // changed\n");
 $selection = select($root, $config);

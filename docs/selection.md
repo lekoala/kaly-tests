@@ -176,7 +176,9 @@ incomplete full-run marker and never counts as full inventory validation.
 - A change to a source module with no selected tests and no consumers forces a
   full run and is listed as unclassified. Likewise, a documentation-like source
   explicitly mapped to a target that contains no test in the current inventory
-  widens to a full run: an empty mapping is not proof that the change is irrelevant.
+  widens to a full run: an empty mapping is not proof that the change is
+  irrelevant. The same conservative widening applies when dependency propagation
+  reaches a consumer whose explicit module map target contains no test.
 - Unclassified changes outside known conventions force a full run.
 - Markdown files and `docs/` are ignored, unless the same change also touches a
   non-documentation path. An explicit `invalidateOn()` path wins over this

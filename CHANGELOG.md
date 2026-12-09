@@ -35,7 +35,8 @@
   are rechecked before incremental publication, incremental symlinks are limited
   conservatively to direct links to Git-owned files, Git selection commands are
   bounded and insensitive to pager, filesystem-monitor and external-diff
-  configuration, and independent contract harnesses must complete with an
+  configuration, explicit consumer module targets without tests widen
+  conservatively, and independent contract harnesses must complete with an
   explicit positive-check marker or an explicitly authorized skip.
 
 ## 0.12.0 - 2026-12-06

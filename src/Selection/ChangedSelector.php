@@ -176,7 +176,7 @@ final class ChangedSelector
                         if ($mapped['missing'] !== []) {
                             $markFull('mapped target has no tests: ' . implode(', ', $mapped['missing']) . ' (' . $path . ')');
                         } elseif (($module = $this->moduleOfSourcePath($path)) !== null) {
-                            $this->selectConsumers($module, $dependencies, $maps, $selectPrefix);
+                            $this->selectConsumers($module, $dependencies, $maps, $selectPrefix, $markFull);
                         }
                     }
                 }
@@ -200,7 +200,7 @@ final class ChangedSelector
 
             if ($mapped['selected']) {
                 if (($module = $this->moduleOfSourcePath($path)) !== null) {
-                    $this->selectConsumers($module, $dependencies, $maps, $selectPrefix);
+                    $this->selectConsumers($module, $dependencies, $maps, $selectPrefix, $markFull);
                 }
 
                 continue;
@@ -209,14 +209,25 @@ final class ChangedSelector
             if (($module = $this->moduleOfSourcePath($path)) !== null) {
                 $selectedModule = false;
 
-                foreach ($this->testPrefixesForModule($module, $maps) as $prefix) {
-                    $selectedModule = $selectPrefix(
-                        $prefix,
+                $missingModuleTargets = [];
+
+                foreach ($this->testPrefixEntriesForModule($module, $maps) as $entry) {
+                    $found = $selectPrefix(
+                        $entry['prefix'],
                         'module ' . $module . ' (' . $path . ')',
-                    ) || $selectedModule;
+                    );
+                    $selectedModule = $found || $selectedModule;
+
+                    if (!$found && $entry['explicit']) {
+                        $missingModuleTargets[] = $entry['prefix'];
+                    }
                 }
 
-                $selectedConsumers = $this->selectConsumers($module, $dependencies, $maps, $selectPrefix);
+                if ($missingModuleTargets !== []) {
+                    $markFull('mapped target has no tests: ' . implode(', ', array_unique($missingModuleTargets)));
+                }
+
+                $selectedConsumers = $this->selectConsumers($module, $dependencies, $maps, $selectPrefix, $markFull);
 
                 if (!$selectedModule && !$selectedConsumers) {
                     $markFull('source module has no tests or consumers: ' . $module);
@@ -455,9 +466,9 @@ final class ChangedSelector
      * explicit map for src/<module> replaces those default prefixes.
      *
      * @param list<array{source: string, target: string}> $maps
-     * @return list<string>
+     * @return list<array{prefix: string, explicit: bool}>
      */
-    private function testPrefixesForModule(string $module, array $maps): array
+    private function testPrefixEntriesForModule(string $module, array $maps): array
     {
         $source = $this->moduleRootPrefix() . $module . '/';
         $prefixes = [];
@@ -468,20 +479,28 @@ final class ChangedSelector
                 ? strcasecmp($mapSource, $source) === 0
                 : $mapSource === $source;
 
-            if ($sameSource) {
+            if ($sameSource && !in_array($map['target'], $prefixes, true)) {
                 $prefixes[] = $map['target'];
             }
         }
 
         if ($prefixes !== []) {
-            return array_values(array_unique($prefixes));
+            $entries = [];
+
+            foreach ($prefixes as $prefix) {
+                $entries[] = ['prefix' => $prefix, 'explicit' => true];
+            }
+
+            return $entries;
         }
 
-        foreach ($this->conventions as $directory) {
-            $prefixes[] = $this->pathPrefix($directory) . $module . '/';
+        $entries = [];
+
+        foreach ($this->defaultTestPrefixesForModule($module) as $prefix) {
+            $entries[] = ['prefix' => $prefix, 'explicit' => false];
         }
 
-        return array_values(array_unique($prefixes));
+        return $entries;
     }
 
     /** @return list<string> */
@@ -500,18 +519,29 @@ final class ChangedSelector
      * @param array<array-key, list<string>> $dependencies
      * @param list<array{source: string, target: string}> $maps
      * @param callable(string, string): bool $selectPrefix
+     * @param callable(string): void $markFull
      */
-    private function selectConsumers(string $module, array $dependencies, array $maps, callable $selectPrefix): bool
+    private function selectConsumers(string $module, array $dependencies, array $maps, callable $selectPrefix, callable $markFull): bool
     {
         $selected = false;
+        $missingTargets = [];
 
         foreach ($this->modulesDependingOn($module, $dependencies) as $consumer) {
-            foreach ($this->testPrefixesForModule($consumer, $maps) as $prefix) {
-                $selected = $selectPrefix(
-                    $prefix,
+            foreach ($this->testPrefixEntriesForModule($consumer, $maps) as $entry) {
+                $found = $selectPrefix(
+                    $entry['prefix'],
                     'module dependency ' . $consumer . ' -> ' . $module,
-                ) || $selected;
+                );
+                $selected = $found || $selected;
+
+                if (!$found && $entry['explicit']) {
+                    $missingTargets[] = $entry['prefix'];
+                }
             }
+        }
+
+        if ($missingTargets !== []) {
+            $markFull('consumer module target has no tests: ' . implode(', ', array_unique($missingTargets)));
         }
 
         return $selected;
