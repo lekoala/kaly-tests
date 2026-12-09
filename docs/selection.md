@@ -154,9 +154,13 @@ with `2`. With an active catalog, `--id=Q04` targets the definition that
 implements scenario `Q04`, wherever it lives
 ([catalog.md](catalog.md#targeting-a-scenario)).
 
-Explicit targets are mutually exclusive with `--changed`, `--tests`, `--filter`,
-`--without`, `--requires` and each other. A targeted run is restricted: it never
-counts as full inventory validation.
+Explicit targets are mutually exclusive with `--changed`, `--filter` and each
+other. `--tests` may restrict the inventory around an exact target, and
+`--without`/`--requires` may constrain its composition. Because an exact target
+is a mandatory proof obligation, it is an invocation error if those resource
+constraints remove it; the run never degrades that case to a successful empty
+scope. A targeted run is restricted: it never counts as full inventory
+validation.
 
 ## Built-in rules
 
@@ -222,13 +226,14 @@ validation.
 | `--filter` matches no case | `InvalidArgumentException`, exit `2` |
 | Tag filters remove every plan | `excluded_by_filters`, exit `0` |
 
-`--filter` is a standalone case-id scope over the normally configured
-inventory. It cannot be combined with `--changed`, `--tests`, or positional or
-identity targets; use the narrowest explicit scope instead of combining
-selection mechanisms. `--without` and `--requires` remain composable because
-they constrain the resource composition being validated rather than
-constructing another validation scope. Because it is a direct case query, a
-complete miss is an invocation error rather than a successful empty validation.
+`--filter` is the case-id scope constructor over the selected inventory. It
+may be combined with `--tests` because inventory restriction is a separate
+dimension, but not with `--changed` or positional/identity targets because
+those are competing scope constructors. `--without` and `--requires` remain
+composable because they constrain the resource composition being validated
+rather than constructing another validation scope. Because it is a direct case
+query, a complete miss is an invocation error rather than a successful empty
+validation.
 
 `--without` and `--requires` apply after planning. Tag exclusions can reduce a
 valid selection to zero; that is reported as `excluded_by_filters` with exit

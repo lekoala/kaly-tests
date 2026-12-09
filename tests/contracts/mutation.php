@@ -601,7 +601,7 @@ $outerNestedCatalog = mutationCli($targetSafetyRoot, [
 $emptyTags = mutationCli($targetSafetyRoot, [
     'mutate', 'src/Price.php:7',
     'tests/price.test.php',
-    '--without=',
+    '--without=missing',
     '--requires=,',
 ]);
 
@@ -614,16 +614,16 @@ checkContains(
     $invalidCombination['stderr'],
     'Mutation proof explains the invalid test selection combination.',
 );
-checkSame(2, $combinedFilterScopes['exit'], 'Mutation proof rejects a filtered scope combined with --tests.');
-checkContains('standalone scope', $combinedFilterScopes['stderr'], 'The mutation filter-scope diagnostic is explicit.');
+checkSame(0, $combinedFilterScopes['exit'], 'Mutation proof composes a filtered scope with an explicit inventory.');
+checkContains('Baseline · 1 tests · PASS', $combinedFilterScopes['stdout'], 'The filtered mutation inventory executes its matching baseline.');
 checkSame(2, $nestedPlanCommand['exit'], 'Mutation proof rejects a nested plan command.');
 checkContains('cannot be nested', $nestedPlanCommand['stderr'], 'The nested-command diagnostic is explicit.');
 checkSame(2, $outerNestedPlan['exit'], 'Plan inspection rejects a nested mutation command.');
 checkContains('cannot be nested', $outerNestedPlan['stderr'], 'The plan nested-command diagnostic is explicit.');
 checkSame(2, $outerNestedCatalog['exit'], 'Catalog inspection rejects a nested mutation command.');
 checkContains('cannot be nested', $outerNestedCatalog['stderr'], 'The catalog nested-command diagnostic is explicit.');
-checkSame(0, $emptyTags['exit'], 'Empty tag filters do not restrict a targeted mutation proof.');
-checkContains('Baseline · 1 tests · PASS', $emptyTags['stdout'], 'A targeted mutation proof with empty tag filters executes normally.');
+checkSame(0, $emptyTags['exit'], 'A targeted mutation proof composes with resource constraints.');
+checkContains('Baseline · 1 tests · PASS', $emptyTags['stdout'], 'A targeted mutation proof with non-matching resource constraints executes normally.');
 
 $mutationTargetBefore = file_get_contents($targetSafetyRoot . '/src/Price.php');
 $mutationTestBefore = file_get_contents($targetSafetyRoot . '/tests/price.test.php');

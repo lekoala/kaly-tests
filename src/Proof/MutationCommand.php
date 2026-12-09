@@ -188,9 +188,7 @@ final class MutationCommand
     {
         $positional = false;
         $id = false;
-        $tests = false;
         $filter = false;
-        $tagRestricted = false;
 
         foreach ($runnerArgs as $argument) {
             if (!str_starts_with($argument, '-')) {
@@ -199,11 +197,7 @@ final class MutationCommand
             }
 
             $id = $id || str_starts_with($argument, '--id=');
-            $tests = $tests || str_starts_with($argument, '--tests=');
             $filter = $filter || str_starts_with($argument, '--filter=');
-            $tagRestricted = $tagRestricted
-                || $this->hasTagValues($argument, '--without=')
-                || $this->hasTagValues($argument, '--requires=');
         }
 
         if ($positional && $id) {
@@ -211,34 +205,9 @@ final class MutationCommand
         }
 
         $targeted = $positional || $id;
-        if ($targeted && $tests) {
-            throw new InvalidArgumentException('A positional test target or --id cannot be combined with --tests.');
-        }
         if ($targeted && $filter) {
             throw new InvalidArgumentException('A positional test target or --id cannot be combined with --filter.');
         }
-        if ($targeted && $tagRestricted) {
-            throw new InvalidArgumentException('A positional test target or --id cannot be combined with --without or --requires.');
-        }
-
-        if ($filter && $tests) {
-            throw new InvalidArgumentException('--filter is a standalone scope and cannot be combined with --tests.');
-        }
-    }
-
-    private function hasTagValues(string $argument, string $prefix): bool
-    {
-        if (!str_starts_with($argument, $prefix)) {
-            return false;
-        }
-
-        foreach (explode(',', substr($argument, strlen($prefix))) as $tag) {
-            if (trim($tag) !== '') {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private function assertAllowedRunnerArgument(string $argument): void

@@ -1228,8 +1228,9 @@ checkSame(0, $filtered['exit'], 'CLI --filter exits successfully.');
 check(str_contains($filtered['stdout'], 'matching case'), 'CLI --filter keeps the matching test.');
 check(!str_contains($filtered['stdout'], 'other case'), 'CLI --filter drops other tests.');
 $restrictedFilter = cli(['--filter=matching', '--tests=tests'], $filterRoot);
-checkSame(2, $restrictedFilter['exit'], 'CLI --filter rejects combination with --tests.');
-check(str_contains($restrictedFilter['stderr'], 'standalone scope'), 'The --filter combination diagnostic is explicit.');
+checkSame(0, $restrictedFilter['exit'], 'CLI --filter composes with an explicit inventory.');
+check(str_contains($restrictedFilter['stdout'], 'matching case'), 'CLI --filter applies inside the explicit inventory.');
+check(!str_contains($restrictedFilter['stdout'], 'other case'), 'CLI --filter still drops other tests inside the explicit inventory.');
 
 $required = cli(['plan', '--tests=examples/resources', '--requires=database']);
 checkSame(0, $required['exit'], 'CLI --requires exits successfully.');

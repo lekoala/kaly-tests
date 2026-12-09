@@ -61,9 +61,10 @@ recovery still uses runner-owned operational state there.
 
 ### Selection behavior
 
-`--filter` is a standalone validation scope. It cannot be combined with
-`--changed`, `--tests`, a positional target or `--id`. Resource-composition
-constraints are not validation scopes and may still be combined with it:
+`--filter` is the case-id validation scope. It cannot be combined with
+`--changed`, a positional target or `--id`, because those are competing scope
+constructors. It may be combined with `--tests` inventory restriction and with
+resource-composition constraints:
 
 ```sh
 kaly-tests run --filter='invoice total' --without=external-service
@@ -93,8 +94,9 @@ reported case belongs to the current invocation.
    `tests/config.php` and `--allow-risky` usage.
 3. Keep `--bootstrap`, `--resources` and `tests/selection.php`; they are
    composition and inventory inputs, not removed validation memory.
-4. Update any use of `--filter` that intersected it with another scope. Choose
-   one scope and use `--without`/`--requires` only for resource composition.
+4. Update any use of `--filter` that intersected it with `--changed` or exact
+   targeting. Choose one scope constructor; `--tests` remains an inventory input
+   and `--without`/`--requires` remain resource-composition inputs.
 5. Run `kaly-tests plan --changed` before relying on a changed selection in a
    project with deletions, renames or newly mapped support files.
 6. Finish with a full fresh `kaly-tests run` before integration or release.

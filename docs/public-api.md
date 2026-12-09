@@ -144,20 +144,22 @@ test identity selects all its dataset cases, while an exact case identity select
 only that case. With an active catalog, a bare scenario identifier such as `Q04`
 resolves to the identity of its one implementing definition; see
 [catalog.md](catalog.md#targeting-a-scenario). Neither form is a substring or regular-expression match. Targeted
-selection cannot be combined with `--changed`, `--tests`, `--filter`, `--without`,
-`--requires`, or each other. Explicit unknown targets, lines and identities exit
-with `2` rather than widening to the full suite.
+selection cannot be combined with `--changed`, `--filter` or each other. It may
+be combined with `--tests` inventory restriction and `--without`/`--requires`
+composition constraints; if those constraints remove the exact target, the
+invocation fails explicitly instead of becoming a successful empty run. Explicit
+unknown targets, lines and identities exit with `2` rather than widening to the
+full suite.
 
 A targeted run is a restricted run. It never claims full inventory validation.
 Its `scope.selection` is `targeted` and `inventoryRestricted` is `true`.
 
-`--filter` is likewise a standalone scope over the normally configured
-inventory. It cannot be combined with `--changed`, `--tests` or targeted
-selection. This avoids ambiguous intersections: the invocation either names
-one exact target, one changed impact selection or one case-id query.
-`--without` and `--requires` remain composable because they constrain the
-resource composition being validated rather than constructing another
-validation scope.
+`--filter` is the case-id scope constructor over the selected inventory. It may
+be combined with `--tests` because inventory restriction is a separate dimension,
+but not with `--changed` or targeted selection because those are competing scope
+constructors. `--without` and `--requires` remain composable because they
+constrain the resource composition being validated rather than constructing
+another validation scope.
 
 ### Targeted mutation proof
 

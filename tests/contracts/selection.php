@@ -1351,6 +1351,15 @@ return [
 ];
 PHP);
 
+$targetedInventory = cli($planRoot, ['plan', 'tests/Plan/Marker.test.php', '--tests=tests']);
+checkSame(0, $targetedInventory['exit'], 'An exact target composes with its explicit inventory.');
+$excludedExactTarget = cli($planRoot, [
+    'tests/Plan/Marker.test.php:8',
+    '--without=storage',
+]);
+checkSame(2, $excludedExactTarget['exit'], 'A resource-constrained exact target cannot become an empty success.');
+checkContains('not executable in the selected resource composition', $excludedExactTarget['stderr'], 'The excluded exact-target diagnostic is explicit.');
+
 $shapePath = sys_get_temp_dir() . '/kaly-plan-shape-' . bin2hex(random_bytes(5)) . '.json';
 $shapeJunit = $planRoot . '/plan.xml';
 $rejectedJunit = cli($planRoot, ['plan', '--tests=tests', '--json=' . $shapePath, '--junit=' . $shapeJunit]);

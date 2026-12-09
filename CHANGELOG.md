@@ -42,10 +42,12 @@
 - Consolidated CLI orchestration around explicit `run`, `plan`, `catalog` and
   `mutate` commands. Bare `kaly-tests` remains equivalent to `run`; the former
   `--plan`, `--catalog-check` and `--mutate` mode flags are removed. `plan`
-  rejects execution-only reports, events, progress and worker configuration,
-  and `--filter` is a standalone validation scope. It cannot be intersected
-  with another validation scope, while resource-composition constraints remain
-  composable.
+  rejects execution-only reports, events, progress and worker configuration.
+  `--filter` is the single case-id scope constructor: it composes with
+  inventory restriction and resource-composition constraints, but not with
+  changed or exact targeting. Exact targets may also compose with inventory
+  and resource constraints, while a resource constraint that removes the exact
+  target is an explicit invocation error rather than a successful empty run.
 - Semantic web testing and targeted mutation proof are documented as supported,
   narrowly scoped features rather than feature-level experiments. The project
   remains `0.x`.

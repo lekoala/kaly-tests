@@ -515,6 +515,10 @@ final class Application
         $filterMatched = $options['filter'] !== null && $this->filterMatchesAny($planning->plans, $options['filter']);
         $plans = $this->filter($planning->plans, $options);
 
+        if ($targeted && $plans === [] && $planning->plans !== [] && ($options['without'] !== [] || $options['requires'] !== [])) {
+            throw new InvalidArgumentException('The exact target is not executable in the selected resource composition.');
+        }
+
         if ($targetLineDefinitionIds !== null) {
             $plans = array_values(array_filter(
                 $plans,
@@ -585,6 +589,10 @@ final class Application
             'planningErrors' => count($effectiveErrors),
             'workers' => $options['workers'],
         ]);
+
+        if ($targeted && $plans === [] && $effectiveErrors === []) {
+            throw new InvalidArgumentException('The exact target is not executable in the selected resource composition.');
+        }
 
         if ($plans === [] && $effectiveErrors === []) {
             $emptyReason = $planning->plans === [] ? 'no_tests_found' : 'excluded_by_filters';
@@ -1048,24 +1056,12 @@ final class Application
             throw new InvalidArgumentException('A positional test target or --id cannot be combined with --changed.');
         }
 
-        if ($targeted && $options['testsExplicit']) {
-            throw new InvalidArgumentException('A positional test target or --id cannot be combined with --tests.');
-        }
-
         if ($targeted && $options['filter'] !== null) {
             throw new InvalidArgumentException('A positional test target or --id cannot be combined with --filter.');
         }
 
-        if ($targeted && ($options['without'] !== [] || $options['requires'] !== [])) {
-            throw new InvalidArgumentException('A positional test target or --id cannot be combined with --without or --requires.');
-        }
-
         if ($options['filter'] !== null && $options['changed']) {
             throw new InvalidArgumentException('--filter is a standalone scope and cannot be combined with --changed.');
-        }
-
-        if ($options['filter'] !== null && $options['testsExplicit']) {
-            throw new InvalidArgumentException('--filter is a standalone scope and cannot be combined with --tests.');
         }
 
         if ($options['plan']) {
@@ -1292,6 +1288,10 @@ final class Application
      */
     private function definitionContext(array $options): string
     {
+        if ($options['testsExplicit']) {
+            return $options['tests'];
+        }
+
         if ($options['target'] !== null) {
             return dirname(TestSource::canonicalPath($this->absolute($options['target'])));
         }
@@ -2147,7 +2147,7 @@ Usage:
   --resources=FILE      Resource definitions (default: <tests>/resources.php)
   --selection=FILE      Selection configuration (default: <tests>/selection.php)
   --changed[=REF]       Run tests affected by workspace changes (or changes since REF)
-  --filter=REGEX        Run cases whose id matches; standalone scope, no match is an error
+  --filter=REGEX        Run cases whose id matches; no match is an error
   --without=TAG[,TAG]   Skip tests using any of these resource tags
   --requires=TAG[,TAG]  Run only tests using all of these tags
   --catalog=FILE        Load a Markdown test catalog (default: tests/catalog.md when present)
