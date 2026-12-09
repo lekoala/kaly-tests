@@ -280,6 +280,9 @@ identities remain stable across sequential and parallel runs.
 
 `emptyReason` is `no_workspace_changes`, `no_relevant_changes`,
 `excluded_by_filters` or `no_tests_found`, or `null` for a non-empty run.
+`no_tests_found` uses one canonical empty-run verdict in JSON, JUnit and event
+reporting: a synthetic `<discovery>` runtime error makes the run unsuccessful,
+while the other empty reasons remain vacuously successful empty scopes.
 `definitionLocation` exposes the logical declaration `file` and `line`;
 `callbackLocation` exposes the executable closure `file`, `startLine` and
 `endLine` when reflection can determine them. Files inside the project are

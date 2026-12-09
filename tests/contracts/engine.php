@@ -1316,6 +1316,8 @@ check(str_contains($emptyRun['stdout'], 'No tests selected (no_tests_found)'), '
 $emptyDocument = json_decode((string) file_get_contents($emptyJsonPath), true);
 checkSame(false, $emptyDocument['successful'] ?? null, 'An empty inventory is never a successful validation.');
 checkSame('no_tests_found', $emptyDocument['emptyReason'] ?? null, 'The empty inventory keeps its explicit reason.');
+checkSame(1, count($emptyDocument['runtimeErrors'] ?? []), 'An empty inventory uses the canonical run error in JSON.');
+checkSame('<discovery>', $emptyDocument['runtimeErrors'][0]['id'] ?? null, 'The canonical empty-inventory error is shared by run reporters.');
 unlink($emptyJsonPath);
 
 $jsonPath = sys_get_temp_dir() . '/kaly-tests-smoke-report-' . bin2hex(random_bytes(6)) . '.json';

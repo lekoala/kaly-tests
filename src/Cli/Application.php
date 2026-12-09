@@ -386,7 +386,7 @@ final class Application
                     'planningErrors' => 0,
                     'workers' => $options['workers'],
                 ]);
-                $this->reportEmpty(
+                $emptyResult = $this->reportEmpty(
                     $emptyReason,
                     $options['json'],
                     $options['junit'],
@@ -398,18 +398,9 @@ final class Application
                     $options['plan'],
                 );
 
-                $eventStream?->emit('run:finish', [
-                    'emptyReason' => $emptyReason,
-                    'exitCode' => 0,
-                    'successful' => true,
-                    'counts' => ['passed' => 0, 'failed' => 0, 'error' => 0, 'skipped' => 0, 'risky' => 0],
-                    'assertions' => 0,
-                    'missing' => 0,
-                    'planningErrors' => 0,
-                    'runtimeErrors' => 0,
-                ]);
+                $eventStream?->emit('run:finish', $this->emptyRunFinishEvent($emptyReason, $emptyResult));
 
-                return $this->exitWithEventReportingStatus(0, $eventStream);
+                return $this->exitWithEventReportingStatus($emptyResult->exitCode(), $eventStream);
             }
 
             $discoveryPaths = $selection->files();
@@ -493,7 +484,7 @@ final class Application
                 );
             }
 
-            $this->reportEmpty(
+            $emptyResult = $this->reportEmpty(
                 'no_tests_found',
                 $options['json'],
                 $options['junit'],
@@ -511,18 +502,9 @@ final class Application
                 'planningErrors' => 0,
                 'workers' => $options['workers'],
             ]);
-            $eventStream?->emit('run:finish', [
-                'emptyReason' => 'no_tests_found',
-                'exitCode' => 1,
-                'successful' => false,
-                'counts' => ['passed' => 0, 'failed' => 0, 'error' => 0, 'skipped' => 0, 'risky' => 0],
-                'assertions' => 0,
-                'missing' => 0,
-                'planningErrors' => 0,
-                'runtimeErrors' => 0,
-            ]);
+            $eventStream?->emit('run:finish', $this->emptyRunFinishEvent('no_tests_found', $emptyResult));
 
-            return $this->exitWithEventReportingStatus(1, $eventStream);
+            return $this->exitWithEventReportingStatus($emptyResult->exitCode(), $eventStream);
         }
 
         $planningStartedAt = hrtime(true);
@@ -611,7 +593,7 @@ final class Application
                 throw new InvalidArgumentException('--filter did not match any test case.');
             }
 
-            $this->reportEmpty(
+            $emptyResult = $this->reportEmpty(
                 $emptyReason,
                 $options['json'],
                 $options['junit'],
@@ -623,19 +605,9 @@ final class Application
                 $options['plan'],
             );
 
-            $emptyExitCode = $emptyReason === 'no_tests_found' ? 1 : 0;
-            $eventStream?->emit('run:finish', [
-                'emptyReason' => $emptyReason,
-                'exitCode' => $emptyExitCode,
-                'successful' => $emptyExitCode === 0,
-                'counts' => ['passed' => 0, 'failed' => 0, 'error' => 0, 'skipped' => 0, 'risky' => 0],
-                'assertions' => 0,
-                'missing' => 0,
-                'planningErrors' => 0,
-                'runtimeErrors' => 0,
-            ]);
+            $eventStream?->emit('run:finish', $this->emptyRunFinishEvent($emptyReason, $emptyResult));
 
-            return $this->exitWithEventReportingStatus($emptyExitCode, $eventStream);
+            return $this->exitWithEventReportingStatus($emptyResult->exitCode(), $eventStream);
         }
 
         if ($options['plan']) {
@@ -1972,6 +1944,21 @@ final class Application
         return 0;
     }
 
+    /** @return array<string, mixed> */
+    private function emptyRunFinishEvent(string $emptyReason, RunResult $result): array
+    {
+        return [
+            'emptyReason' => $emptyReason,
+            'exitCode' => $result->exitCode(),
+            'successful' => $result->isSuccessful(),
+            'counts' => $result->counts(),
+            'assertions' => $result->assertions(),
+            'missing' => count($result->missingIds()),
+            'planningErrors' => count($result->planningErrors),
+            'runtimeErrors' => count($result->runtimeErrors),
+        ];
+    }
+
     /**
      * Reports a selection that planned no case, in text and optionally
      * JSON/JUnit. With the plan command it writes the plan document instead.
@@ -1989,8 +1976,10 @@ final class Application
         RunContext $runContext,
         ResourceDefinitions $resources,
         bool $plan = false,
-    ): void {
+    ): RunResult {
         fwrite(STDOUT, 'No tests selected (' . $emptyReason . ").\n");
+
+        $emptyResult = RunResult::emptyRun($emptyReason, $runContext);
 
         // A plan is not an execution: it has no JUnit report and must write the
         // planning document, even when nothing was selected.
@@ -2012,10 +2001,8 @@ final class Application
                 );
             }
 
-            return;
+            return $emptyResult;
         }
-
-        $emptyResult = new RunResult([], [], 0.0, [], [], [], $runContext);
 
         if ($json !== null) {
             $this->writeJson($json, (new JsonReporter())->document(
@@ -2028,23 +2015,14 @@ final class Application
         }
 
         if ($junit !== null) {
-            $junitResult = $emptyReason === 'no_tests_found'
-                ? new RunResult(
-                    [],
-                    [],
-                    0.0,
-                    [],
-                    [['id' => '<discovery>', 'message' => 'No tests found in configured test directories.']],
-                    [],
-                    $runContext,
-                )
-                : $emptyResult;
             $this->writeFile(
                 $junit,
-                (new JUnitReporter())->report($junitResult),
+                (new JUnitReporter())->report($emptyResult),
                 'JUnit XML report',
             );
         }
+
+        return $emptyResult;
     }
 
     private function resolveBinaryPath(?string $invoked): string

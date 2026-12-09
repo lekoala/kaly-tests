@@ -37,7 +37,8 @@
 - Machine-readable run reports now expose authoritative top-level `complete`
   and `successful` verdicts. A restricted or filtered scope can be successful
   without implying successful full-project validation, and `no_tests_found` is
-  never successful.
+  never successful. Empty-run verdicts now share one canonical representation
+  across JSON, JUnit, CLI exits and events.
 - Consolidated CLI orchestration around explicit `run`, `plan`, `catalog` and
   `mutate` commands. Bare `kaly-tests` remains equivalent to `run`; the former
   `--plan`, `--catalog-check` and `--mutate` mode flags are removed. `plan`

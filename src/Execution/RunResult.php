@@ -35,6 +35,26 @@ final class RunResult
     ) {}
 
     /**
+     * Builds the canonical empty run used by every output. Inventory absence
+     * is an explicit run error; a scope emptied by an otherwise valid
+     * selection is vacuously successful but remains marked by its empty reason.
+     */
+    public static function emptyRun(string $emptyReason, RunContext $runContext): self
+    {
+        return new self(
+            [],
+            [],
+            0.0,
+            [],
+            $emptyReason === 'no_tests_found'
+                ? [['id' => '<discovery>', 'message' => 'No tests found in configured test directories.']]
+                : [],
+            [],
+            $runContext,
+        );
+    }
+
+    /**
      * Planned case ids that produced no terminal result.
      *
      * Expected ids are supplied by the caller that built the plan. A missing
