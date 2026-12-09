@@ -382,12 +382,16 @@ if ($externalLinkCreated) {
     $directoryAliasRun = runCli($directoryAliasRoot, $baseArgs);
     checkSame(0, $directoryAliasRun['exit'], 'Incremental validation accepts a fully owned directory-alias chain.');
 
-    $repeatedAliasRoot = makeProject();
-    putFile($repeatedAliasRoot, 'real/Inside.php', '<?php // owned repeated target');
-    symlink($repeatedAliasRoot . '/real', $repeatedAliasRoot . '/src/RealDir');
-    symlink($repeatedAliasRoot . '/src/RealDir/../src/RealDir/Inside.php', $repeatedAliasRoot . '/src/Repeated.php');
-    $repeatedAliasRun = runCli($repeatedAliasRoot, $baseArgs);
-    checkSame(0, $repeatedAliasRun['exit'], 'Incremental validation accepts a repeated owned directory alias that is not a cycle.');
+    if (PHP_OS_FAMILY !== 'Windows') {
+        $repeatedAliasRoot = makeProject();
+        putFile($repeatedAliasRoot, 'real/Inside.php', '<?php // owned repeated target');
+        symlink($repeatedAliasRoot . '/real', $repeatedAliasRoot . '/src/RealDir');
+        symlink($repeatedAliasRoot . '/src/RealDir/../src/RealDir/Inside.php', $repeatedAliasRoot . '/src/Repeated.php');
+        $repeatedAliasRun = runCli($repeatedAliasRoot, $baseArgs);
+        checkSame(0, $repeatedAliasRun['exit'], 'Incremental validation accepts a repeated owned directory alias that is not a cycle.');
+    } else {
+        echo "Repeated directory-alias probe skipped: Windows resolves parent segments lexically.\n";
+    }
 
     $absoluteAliasRoot = makeProject();
     putFile($absoluteAliasRoot, 'src/Owned.php', '<?php // owned absolute target');
@@ -395,11 +399,15 @@ if ($externalLinkCreated) {
     $absoluteAliasRun = runCli($absoluteAliasRoot, $baseArgs);
     checkSame(0, $absoluteAliasRun['exit'], 'Incremental validation accepts an absolute target with redundant syntax.');
 
-    $growingCycleRoot = makeProject();
-    symlink($growingCycleRoot . '/src/Loop/child', $growingCycleRoot . '/src/Loop');
-    $growingCycleRun = runCli($growingCycleRoot, $baseArgs);
-    checkSame(2, $growingCycleRun['exit'], 'Incremental validation refuses a symlink that points into itself.');
-    checkContains('src/Loop', $growingCycleRun['stderr'], 'The self-referential symlink refusal is explicit.');
+    if (PHP_OS_FAMILY !== 'Windows') {
+        $growingCycleRoot = makeProject();
+        symlink($growingCycleRoot . '/src/Loop/child', $growingCycleRoot . '/src/Loop');
+        $growingCycleRun = runCli($growingCycleRoot, $baseArgs);
+        checkSame(2, $growingCycleRun['exit'], 'Incremental validation refuses a symlink that points into itself.');
+        checkContains('src/Loop', $growingCycleRun['stderr'], 'The self-referential symlink refusal is explicit.');
+    } else {
+        echo "Self-referential symlink probe skipped: Windows cannot create this dangling fixture.\n";
+    }
 
     $dotDotAliasRoot = makeProject();
     $externalAliasBase = makeTempDir('kaly-validation-alias-target-');
