@@ -101,7 +101,8 @@ or test remains selectable by its logical workspace path. `.` is the explicit
 workspace-root path: a root test inventory scans the project root, `map('.',
 ...)` matches workspace-relative changes, a map target of `.` denotes the whole
 test inventory, and `invalidateOn('.')` forces a full run for any workspace
-change. Absolute paths, drive-qualified paths and paths
+change. This is what allows deletion impact to be determined without requiring
+the deleted file to exist. Absolute paths, drive-qualified paths and paths
 escaping the workspace through `..` are configuration errors. Calling `tests()`
 without arguments simply leaves the default `tests` inventory unchanged; passing
 an empty string is different and invalid. Empty test-directory, map or
@@ -168,10 +169,12 @@ counts as full inventory validation.
   see [Exploration](exploration.md#where-probes-live). A support file renamed
   out of the test directory is treated as a deletion and also forces a full
   run.
-- A deletion or rename under the configured module root or a mapped source
-  forces a full run, including a mapped Markdown asset moved to
-  an ignored path and a source file renamed to `*.test.php`. Both paths of a
-  rename are inspected before the test-file and documentation exclusions.
+- Non-test changes use one additive impact rule: an addition or modification
+  contributes the impact of its path, a deletion contributes the impact of its
+  old path, and a rename contributes the union of both paths. A deletion or
+  rename therefore stays narrow when module conventions or explicit maps know
+  that impact, including a mapped Markdown asset moved to an ignored path or a
+  source file renamed to `*.test.php`.
 - A change to a source module with no selected tests and no consumers forces a
   full run and is listed as unclassified. Likewise, a documentation-like source
   explicitly mapped to a target that contains no test in the current inventory

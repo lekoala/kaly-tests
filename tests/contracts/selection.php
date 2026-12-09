@@ -343,7 +343,8 @@ git($root, ['add', 'modules/Booking/Page.php']);
 git($root, ['commit', '-m', 'add module file']);
 git($root, ['mv', 'modules/Booking/Page.php', 'modules/Booking/Renamed.php']);
 $selection = select($root, $config);
-check($selection->fullRun, 'A rename inside the configurable module root falls back to a full run.');
+checkSame(['tests/Booking/Other.test.php', 'tests/Booking/Service.test.php', 'tests/View/List.test.php'], $selection->files, 'A rename inside one module selects the union of its additive impacts.');
+check(!$selection->fullRun, 'A rename inside one module does not force a full run.');
 
 [$root, $config] = repository();
 put($root, 'templates/list.php', "<?php // changed\n");
@@ -528,19 +529,21 @@ check(!$selection->fullRun, 'A mapped Markdown asset does not force a full run.'
 git($root, ['reset', '--hard']);
 git($root, ['rm', 'resources/views/mail/welcome.md']);
 $selection = select($root, $config);
-check($selection->fullRun, 'A deleted mapped Markdown asset forces a full run.');
-checkContains('source deletion or rename', implode(' ', $selection->fullReasons), 'The mapped Markdown deletion reason is explicit.');
+checkSame(['tests/View/List.test.php'], $selection->files, 'A deleted mapped Markdown asset selects its mapped tests.');
+check(!$selection->fullRun, 'A deleted mapped Markdown asset does not force a full run.');
 
 git($root, ['reset', '--hard']);
 mkdir($root . '/docs');
 git($root, ['mv', 'resources/views/mail/welcome.md', 'docs/welcome.md']);
 $selection = select($root, $config);
-check($selection->fullRun, 'A mapped Markdown asset renamed into an ignored path forces a full run.');
+checkSame(['tests/View/List.test.php'], $selection->files, 'A mapped Markdown asset renamed into an ignored path keeps its old impact.');
+check(!$selection->fullRun, 'A mapped Markdown rename does not force a full run when its impact is known.');
 
 git($root, ['reset', '--hard']);
 git($root, ['mv', 'resources/views/mail/welcome.md', 'resources/views/mail/hello.md']);
 $selection = select($root, $config);
-check($selection->fullRun, 'A renamed mapped Markdown asset forces a full run.');
+checkSame(['tests/View/List.test.php'], $selection->files, 'A renamed mapped Markdown asset selects the union of its old and new impacts.');
+check(!$selection->fullRun, 'A renamed mapped Markdown asset does not force a full run.');
 
 git($root, ['reset', '--hard']);
 git($root, ['rm', 'README.md']);
@@ -718,19 +721,20 @@ checkContains('scripts/tool.sh', implode(' ', $selection->unclassified), 'The un
 [$root, $config] = repository();
 unlink($root . '/src/Booking/Service.php');
 $selection = select($root, $config);
-check($selection->fullRun, 'A deleted source file forces a full run.');
-checkContains('source deletion or rename', implode(' ', $selection->fullReasons), 'The deletion reason is explicit.');
+checkSame(['tests/Booking/Other.test.php', 'tests/Booking/Service.test.php'], $selection->files, 'A deleted source file selects the impact of its old path.');
+check(!$selection->fullRun, 'A deleted source file does not force a full run when its impact is known.');
 
 [$root, $config] = repository();
 git($root, ['mv', 'src/Booking/Service.php', 'src/Billing/Service.php']);
 $selection = select($root, $config);
-check($selection->fullRun, 'A renamed source file forces a full run.');
+checkSame(['tests/Billing/Invoice.test.php', 'tests/Booking/Other.test.php', 'tests/Booking/Service.test.php'], $selection->files, 'A renamed source file selects the union of both module impacts.');
+check(!$selection->fullRun, 'A renamed source file does not force a full run when both impacts are known.');
 
 [$root, $config] = repository();
 git($root, ['mv', 'src/Booking/Service.php', 'tests/Booking/FromSource.test.php']);
 $selection = select($root, $config);
-check($selection->fullRun, 'A source file renamed to a test file still forces a full run.');
-checkContains('source deletion or rename', implode(' ', $selection->fullReasons), 'The source removal is explicit for a rename to a test file.');
+checkSame(['tests/Booking/FromSource.test.php', 'tests/Booking/Other.test.php', 'tests/Booking/Service.test.php'], $selection->files, 'A source file renamed to a test file selects the union of both impacts.');
+check(!$selection->fullRun, 'A source file renamed to a test file does not force a full run.');
 
 [$root, $config] = repository();
 git($root, ['mv', 'tests/Booking/Service.test.php', 'tests/Booking/Renamed.test.php']);
@@ -757,8 +761,8 @@ mkdir($monorepo . '/outside');
 
 git($monorepo, ['mv', 'project/src/Booking/Service.php', 'outside/Service.php']);
 $selection = select($project, $monoConfig);
-check($selection->fullRun, 'A source rename out of the project forces a full run.');
-checkContains('source deletion or rename', implode(' ', $selection->fullReasons), 'The outgoing source rename is reported as a deletion.');
+checkSame(['tests/Booking/Other.test.php', 'tests/Booking/Service.test.php'], $selection->files, 'A source rename out of the project selects the old path impact.');
+check(!$selection->fullRun, 'An outgoing source rename does not force a full run when its old impact is known.');
 
 git($monorepo, ['reset', '--hard']);
 put($monorepo, 'outside/Incoming.php', "<?php\n");
@@ -772,7 +776,8 @@ checkContains('tests/Booking/Service.test.php', implode(',', $selection->files),
 git($monorepo, ['reset', '--hard']);
 git($monorepo, ['mv', 'project/src/Booking/Service.php', 'project/src/Booking/Renamed.php']);
 $selection = select($project, $monoConfig);
-check($selection->fullRun, 'A source rename inside the project still forces a full run.');
+checkSame(['tests/Booking/Other.test.php', 'tests/Booking/Service.test.php'], $selection->files, 'A source rename inside one module selects its module tests.');
+check(!$selection->fullRun, 'A source rename inside one module does not force a full run.');
 
 git($monorepo, ['reset', '--hard']);
 git($monorepo, ['mv', 'project/tests/Booking/Other.test.php', 'outside/Other.test.php']);

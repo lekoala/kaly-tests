@@ -113,55 +113,20 @@ final class ChangedSelector
                 || $this->isUnderTestDirectory($candidate, $conventions);
         };
 
-        foreach ($changes as $change) {
-            $path = $change->path;
-            $oldPath = $change->oldPath;
-            $isTestFile = str_ends_with($path, '.test.php');
-            $oldIsTestFile = $oldPath !== null && str_ends_with($oldPath, '.test.php');
+        $selectNonTestImpact = function (string $path) use (
+            $maps,
+            $dependencies,
+            $selectPrefix,
+            $markFull,
+            $isUnderTest,
+            &$unclassified,
+        ): void {
+            // A support file has no declared impact boundary. Any change below
+            // the test inventory therefore remains conservatively global.
+            if ($isUnderTest($path)) {
+                $markFull('test support file changed: ' . $path);
 
-            // Runner-local state lives in .kaly-tests/. An untracked artifact
-            // must not turn the next --changed run into
-            // a full run.
-            if ($this->isLocalState($path) && ($oldPath === null || $this->isLocalState($oldPath))) {
-                continue;
-            }
-
-            // Explicit invalidation paths win over the documentation
-            // exclusion: a changed config or template is not inert just
-            // because its file name ends in .md. Both paths of a rename are
-            // checked: leaving an invalidation path is a full-run change.
-            $invalidated = $this->matchesInvalidation($path, $invalidation)
-                ? $path
-                : ($oldPath !== null && $this->matchesInvalidation($oldPath, $invalidation) ? $oldPath : null);
-
-            if ($invalidated !== null) {
-                $markFull('invalidated by ' . $invalidated);
-                continue;
-            }
-
-            // Both paths of a rename are inspected before the documentation
-            // exclusion: a file may leave a mapped source for an ignored path,
-            // and a deleted Markdown template is still a structural source
-            // change. This also wins over the test-file branch: renaming a
-            // source to *.test.php still removes that source. Only a
-            // modification or an addition is inert documentation.
-            if (($change->status === Change::DELETED || $change->status === Change::RENAMED)
-                && ($this->isSourcePath($path, $maps) || ($oldPath !== null && $this->isSourcePath($oldPath, $maps)))
-            ) {
-                $markFull('source deletion or rename requires a full run: ' . $change->describe());
-                continue;
-            }
-
-            if ($isTestFile || $oldIsTestFile) {
-                $this->selectTestFileChange($change, $selectFile, $selectPrefix, $warnings, $inventory, $root);
-                continue;
-            }
-
-            // A support file moved out of the test directory is a deletion of
-            // that support file: check the old path too.
-            if ($isUnderTest($path) || ($oldPath !== null && $isUnderTest($oldPath))) {
-                $markFull('test support file changed: ' . $change->describe());
-                continue;
+                return;
             }
 
             $mapped = $this->selectMappedPath($path, $maps, $selectPrefix);
@@ -176,8 +141,8 @@ final class ChangedSelector
             // Module conventions do not reclassify documentation as behavioral
             // source; an explicit map or invalidation path remains the way to
             // declare that a Markdown asset participates in behavior.
-            if (!$mapped['matched'] && $this->isDocumentation($path) && ($oldPath === null || $this->isDocumentation($oldPath))) {
-                continue;
+            if (!$mapped['matched'] && $this->isDocumentation($path)) {
+                return;
             }
 
             if (($module = $this->moduleOfSourcePath($path)) !== null) {
@@ -207,25 +172,77 @@ final class ChangedSelector
                     $unclassified[] = $path;
                 }
 
-                continue;
+                return;
             }
 
             if ($selectedImpact || $mapped['missing'] !== []) {
-                continue;
+                return;
             }
 
             if (str_starts_with($path, $this->moduleRootPrefix())) {
                 $markFull('source path outside a module: ' . $path);
                 $unclassified[] = $path;
-                continue;
-            }
 
-            if ($this->isDocumentation($path)) {
-                continue;
+                return;
             }
 
             $markFull('unclassified change: ' . $path);
             $unclassified[] = $path;
+        };
+
+        foreach ($changes as $change) {
+            $path = $change->path;
+            $oldPath = $change->oldPath;
+            $isTestFile = str_ends_with($path, '.test.php');
+            $oldIsTestFile = $oldPath !== null && str_ends_with($oldPath, '.test.php');
+
+            // Runner-local state lives in .kaly-tests/. An untracked artifact
+            // must not turn the next --changed run into a full run.
+            if ($this->isLocalState($path) && ($oldPath === null || $this->isLocalState($oldPath))) {
+                continue;
+            }
+
+            // Explicit invalidation paths win over every narrower impact rule.
+            // Both paths of a rename are checked: entering or leaving an
+            // invalidation path is a full-run change.
+            $invalidated = $this->matchesInvalidation($path, $invalidation)
+                ? $path
+                : ($oldPath !== null && $this->matchesInvalidation($oldPath, $invalidation) ? $oldPath : null);
+
+            if ($invalidated !== null) {
+                $markFull('invalidated by ' . $invalidated);
+                continue;
+            }
+
+            if ($isTestFile || $oldIsTestFile) {
+                $this->selectTestFileChange($change, $selectFile, $selectPrefix, $warnings, $inventory, $root);
+
+                // A rename between a test and a non-test has two impacts: the
+                // test-side move handled above, plus the ordinary impact of
+                // the non-test path. This is the same union rule as every
+                // other rename, not a source-specific full-run exception.
+                if ($change->status === Change::RENAMED) {
+                    foreach (array_unique(array_filter([$oldPath, $path])) as $impactPath) {
+                        if (!str_ends_with($impactPath, '.test.php')) {
+                            $selectNonTestImpact($impactPath);
+                        }
+                    }
+                }
+
+                continue;
+            }
+
+            // Addition and modification use the current path. Deletion uses
+            // the old path because Git reports it as the change path. A rename
+            // is the union of both impacts. If neither path has a known
+            // impact, the shared fallback above widens to a full run.
+            $impactPaths = $change->status === Change::RENAMED && $oldPath !== null
+                ? array_unique([$oldPath, $path])
+                : [$path];
+
+            foreach ($impactPaths as $impactPath) {
+                $selectNonTestImpact($impactPath);
+            }
         }
 
         if ($fullReasons !== []) {
@@ -299,8 +316,8 @@ final class ChangedSelector
             $module = $this->moduleOfPath($oldPath ?? $change->path);
 
             if ($module !== null) {
-                foreach ($this->deletionImpactTargetsForModule($module, $this->config->maps()) as $prefix) {
-                    $selectPrefix($prefix, 'test file deleted: ' . $change->path);
+                foreach ($this->impactTargetsForModule($module, $this->config->maps()) as $entry) {
+                    $selectPrefix($entry['prefix'], 'test file deleted: ' . $change->path);
                 }
             }
 
@@ -308,24 +325,16 @@ final class ChangedSelector
         }
 
         if ($change->status === Change::RENAMED) {
-            if (!str_ends_with($change->path, '.test.php')) {
-                $warnings[] = 'Test file renamed to a non-test file: ' . ($oldPath ?? '?') . ' -> ' . $change->path;
-                $this->selectTestFileChange(
-                    new Change($change->path, Change::DELETED, $oldPath),
-                    $selectFile,
-                    $selectPrefix,
-                    $warnings,
-                    $inventory,
-                    $root,
-                );
+            $invalidRename = null;
 
-                return;
+            if (!str_ends_with($change->path, '.test.php')) {
+                $invalidRename = 'Test file renamed to a non-test file: ';
+            } elseif (!in_array($change->path, $inventory, true)) {
+                $invalidRename = 'Test file renamed outside the configured test directories: ';
             }
 
-            if (!in_array($change->path, $inventory, true)) {
-                $warnings[] = 'Test file renamed outside the configured test directories: '
-                    . ($oldPath ?? '?') . ' -> ' . $change->path;
-
+            if ($invalidRename !== null) {
+                $warnings[] = $invalidRename . ($oldPath ?? '?') . ' -> ' . $change->path;
                 $this->selectTestFileChange(
                     new Change($change->path, Change::DELETED, $oldPath),
                     $selectFile,
@@ -418,21 +427,6 @@ final class ChangedSelector
         }
 
         return array_values($entries);
-    }
-
-    /**
-     * A deleted test must preserve both conventional sibling coverage and any
-     * explicit module coverage living outside that conventional directory.
-     *
-     * @param list<array{source: string, target: string}> $maps
-     * @return list<string>
-     */
-    private function deletionImpactTargetsForModule(string $module, array $maps): array
-    {
-        return array_values(array_map(
-            static fn (array $entry): string => $entry['prefix'],
-            $this->impactTargetsForModule($module, $maps),
-        ));
     }
 
     /**
@@ -544,22 +538,6 @@ final class ChangedSelector
         return $path === '.kaly-tests' || str_starts_with($path, '.kaly-tests/');
     }
 
-    /** @param list<array{source: string, target: string}> $maps */
-    private function isSourcePath(string $path, array $maps): bool
-    {
-        if (str_starts_with($path, $this->moduleRootPrefix())) {
-            return true;
-        }
-
-        foreach ($maps as $map) {
-            if ($this->matchesPath($path, $map['source'])) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     /**
      * A configured path matches itself or anything below it, never a sibling
      * whose name merely starts with the same characters.
@@ -637,7 +615,7 @@ final class ChangedSelector
                 $dependsOnCurrent = false;
 
                 foreach ($declared as $dependency) {
-                    if ($this->sameModuleName($dependency, $current)) {
+                    if ($dependency === $current) {
                         $dependsOnCurrent = true;
                         break;
                     }
@@ -652,11 +630,6 @@ final class ChangedSelector
         }
 
         return $result;
-    }
-
-    private function sameModuleName(string $left, string $right): bool
-    {
-        return $left === $right;
     }
 
     /** @return list<string> */

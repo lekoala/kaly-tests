@@ -26,7 +26,9 @@
 - Unified changed-file selection around additive impact edges: explicit maps no
   longer replace conventional module impact, module-owned documentation remains
   inert unless explicitly mapped, and module/path matching uses one
-  case-sensitive Git-path contract on every platform.
+  case-sensitive Git-path contract on every platform. Additions, modifications,
+  deletions and renames now use one path-impact union rule; deletion and rename
+  no longer carry a blanket full-run exception when their impact is known.
 - Consolidated CLI orchestration around explicit `run`, `plan`, `catalog` and
   `mutate` commands. Bare `kaly-tests` remains equivalent to `run`; the former
   `--plan`, `--catalog-check` and `--mutate` mode flags are removed. `plan`
