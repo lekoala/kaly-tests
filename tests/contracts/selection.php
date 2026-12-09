@@ -670,6 +670,16 @@ unlink($root . '/spec/Booking/Other.test.php');
 $selection = select($root, $config);
 checkContains('spec/Booking/Booking.test.php', implode(',', $selection->files), 'A deleted test in a custom directory selects its module.');
 
+[$root] = repository();
+$moduleMapSource = PHP_OS_FAMILY === 'Windows' ? 'src/BOOKING' : 'src/Booking';
+$config = SelectionConfig::create()
+    ->tests('tests')
+    ->map($moduleMapSource, 'tests/Booking/Other.test.php');
+unlink($root . '/tests/Booking/Other.test.php');
+$selection = select($root, $config);
+checkContains('tests/Booking/Service.test.php', implode(',', $selection->files), 'A deleted test selects its surviving module siblings rather than its own mapped path.');
+check(!$selection->fullRun, 'A deleted mapped test file does not require a full run when siblings remain.');
+
 [$root, $config] = mappedRepository();
 put($root, 'src/Knowledge/Scanner.php', "<?php // changed\n");
 $selection = select($root, $config);

@@ -352,7 +352,7 @@ final class ChangedSelector
             $module = $this->moduleOfPath($oldPath ?? $change->path);
 
             if ($module !== null) {
-                foreach ($this->testPrefixesForModule($module, $this->config->maps()) as $prefix) {
+                foreach ($this->defaultTestPrefixesForModule($module) as $prefix) {
                     $selectPrefix($prefix, 'test file deleted: ' . $change->path);
                 }
             }
@@ -476,6 +476,18 @@ final class ChangedSelector
         if ($prefixes !== []) {
             return array_values(array_unique($prefixes));
         }
+
+        foreach ($this->conventions as $directory) {
+            $prefixes[] = $this->pathPrefix($directory) . $module . '/';
+        }
+
+        return array_values(array_unique($prefixes));
+    }
+
+    /** @return list<string> */
+    private function defaultTestPrefixesForModule(string $module): array
+    {
+        $prefixes = [];
 
         foreach ($this->conventions as $directory) {
             $prefixes[] = $this->pathPrefix($directory) . $module . '/';
