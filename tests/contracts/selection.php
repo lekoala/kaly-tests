@@ -1361,6 +1361,9 @@ $rejectedEvents = cli($planRoot, ['plan', '--tests=tests', '--events=' . $planRo
 checkSame(2, $rejectedEvents['exit'], 'A plan rejects execution events.');
 $rejectedWorkers = cli($planRoot, ['plan', '--tests=tests', '--workers=2']);
 checkSame(2, $rejectedWorkers['exit'], 'A plan rejects worker execution configuration.');
+$rejectedInternalWorker = cli($planRoot, ['plan', '--worker=' . $planRoot . '/worker-job']);
+checkSame(2, $rejectedInternalWorker['exit'], 'A plan cannot dispatch an internal worker.');
+checkContains('--worker', $rejectedInternalWorker['stderr'], 'The plan/internal-worker diagnostic is explicit.');
 $result = cli($planRoot, ['plan', '--tests=tests', '--json=' . $shapePath]);
 checkSame(0, $result['exit'], 'A plan with a dataset, a tagged resource and a skipped definition exits successfully.');
 check(!is_file($planRoot . '/plan-acquired.txt'), 'A plan does not acquire resources: the factory marker is absent.');

@@ -1105,6 +1105,7 @@ final class Application
                 '--progress' => $options['progress'],
                 '--workers' => $options['workersExplicit'],
                 '--worker-timeout' => $options['workerTimeoutExplicit'],
+                '--worker' => $options['workerDir'] !== null,
                 '--slowest' => $options['slowestExplicit'],
             ] as $option => $used) {
                 if ($used) {
@@ -1162,6 +1163,7 @@ final class Application
                 '--events' => $options['events'] !== null,
                 '--progress' => $options['progress'],
                 '--worker-timeout' => $options['workerTimeoutExplicit'],
+                '--worker' => $options['workerDir'] !== null,
                 '--slowest' => $options['slowestExplicit'],
             ] as $option => $used) {
                 if ($used) {

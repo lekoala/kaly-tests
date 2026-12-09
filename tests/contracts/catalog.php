@@ -282,6 +282,7 @@ checkSame(2, $result['exit'], 'Strict completeness requires catalog inspection.'
 foreach ([
     '--progress',
     '--worker-timeout=600',
+    '--worker=worker-job',
     '--slowest=3',
 ] as $incompatibleOption) {
     $result = runCatalogCli($root, ['catalog', $incompatibleOption]);
