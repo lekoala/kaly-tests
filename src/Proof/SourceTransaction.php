@@ -6,6 +6,7 @@ namespace Kaly\Tests\Proof;
 
 use JsonException;
 use Kaly\Tests\Definition\TestSource;
+use Kaly\Tests\Filesystem\AtomicFileWriter;
 use RuntimeException;
 
 use function array_diff;
@@ -300,14 +301,7 @@ final class SourceTransaction
     private function writeJournal(array $state): void
     {
         $journal = $this->proofDir . '/transaction.json';
-        $temporary = $this->proofDir . '/transaction.json.tmp-' . bin2hex(random_bytes(6));
-        $this->writeBytes($temporary, json_encode($state, JSON_THROW_ON_ERROR));
-
-        if (!rename($temporary, $journal)) {
-            $this->removeIfExists($temporary);
-
-            throw new RuntimeException('Cannot publish proof transaction journal: ' . $journal);
-        }
+        AtomicFileWriter::write($journal, json_encode($state, JSON_THROW_ON_ERROR), 'proof transaction journal');
     }
 
     private function backupPath(): string

@@ -7,10 +7,12 @@ namespace Kaly\Tests\Reporting;
 use FilesystemIterator;
 use InvalidArgumentException;
 use Kaly\Tests\Definition\TestSource;
+use Kaly\Tests\Filesystem\AtomicFileWriter;
 use Kaly\Tests\Selection\GitChanges;
 use Kaly\Tests\Selection\SelectionError;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use RuntimeException;
 use SplFileInfo;
 use Throwable;
 
@@ -18,37 +20,22 @@ use function array_key_exists;
 use function array_unique;
 use function array_values;
 use function basename;
-use function bin2hex;
-use function chmod;
 use function count;
 use function dirname;
-use function fclose;
-use function fflush;
-use function fileperms;
-use function fopen;
-use function fwrite;
 use function is_dir;
 use function is_file;
 use function is_link;
-use function is_resource;
 use function is_string;
 use function mkdir;
 use function preg_match;
-use function random_bytes;
 use function readlink;
 use function realpath;
-use function rename;
-use function restore_error_handler;
 use function rtrim;
-use function set_error_handler;
 use function sprintf;
 use function str_replace;
 use function str_ends_with;
 use function str_starts_with;
-use function strlen;
 use function strtolower;
-use function substr;
-use function unlink;
 use function usort;
 
 use const PHP_OS_FAMILY;
@@ -144,62 +131,10 @@ final class OutputPathGuard
             throw new InvalidArgumentException('Cannot create report directory: ' . $directory);
         }
 
-        $permissions = 0o600;
-        $existingPermissions = is_file($writePath) ? fileperms($writePath) : false;
-
-        if ($existingPermissions !== false) {
-            $permissions = $existingPermissions & 0o777;
-        }
-
-        $temporary = $directory . '/.' . basename($writePath) . '.tmp-' . bin2hex(random_bytes(6));
-
-        set_error_handler(static function (int $severity, string $message): bool {
-            throw new InvalidArgumentException($message);
-        });
-
         try {
-            $handle = fopen($temporary, 'xb');
-
-            if (!is_resource($handle)) {
-                throw new InvalidArgumentException('Cannot create an exclusive temporary report file: ' . $temporary);
-            }
-
-            if (PHP_OS_FAMILY !== 'Windows' && !chmod($temporary, $permissions)) {
-                throw new InvalidArgumentException('Cannot protect ' . $label . ' permissions: ' . $absolute);
-            }
-
-            try {
-                $offset = 0;
-                $length = strlen($contents);
-
-                while ($offset < $length) {
-                    $written = fwrite($handle, substr($contents, $offset));
-
-                    if ($written === false || $written === 0) {
-                        throw new InvalidArgumentException('Cannot write ' . $label . ' completely: ' . $absolute);
-                    }
-
-                    $offset += $written;
-                }
-
-                if (!fflush($handle)) {
-                    throw new InvalidArgumentException('Cannot flush ' . $label . ': ' . $absolute);
-                }
-            } finally {
-                fclose($handle);
-            }
-
-            if (!rename($temporary, $writePath)) {
-                throw new InvalidArgumentException('Cannot publish ' . $label . ': ' . $absolute);
-            }
-        } catch (Throwable $exception) {
-            if (is_file($temporary)) {
-                unlink($temporary);
-            }
-
-            throw $exception;
-        } finally {
-            restore_error_handler();
+            AtomicFileWriter::write($writePath, $contents, $label);
+        } catch (RuntimeException $exception) {
+            throw new InvalidArgumentException($exception->getMessage(), 0, $exception);
         }
     }
 

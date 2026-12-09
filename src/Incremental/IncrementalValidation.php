@@ -6,6 +6,7 @@ namespace Kaly\Tests\Incremental;
 
 use Kaly\Tests\Execution\TestResult;
 use Kaly\Tests\Execution\TestStatus;
+use Kaly\Tests\Filesystem\AtomicFileWriter;
 use Kaly\Tests\Selection\Change;
 use Kaly\Tests\Selection\ChangedSelector;
 use RuntimeException;
@@ -390,20 +391,8 @@ final class IncrementalValidation
     /** @param array<string, mixed> $store */
     private function write(array $store): void
     {
-        $directory = dirname($this->storePath);
-        if (!is_dir($directory) && !mkdir($directory, 0777, true) && !is_dir($directory)) {
-            throw new RuntimeException('Cannot create incremental validation state directory.');
-        }
-
         $json = json_encode($store, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-        $temporary = $this->storePath . '.tmp-' . bin2hex(random_bytes(6));
-        if (file_put_contents($temporary, $json) !== strlen($json) || !rename($temporary, $this->storePath)) {
-            if (is_file($temporary)) {
-                unlink($temporary);
-            }
-
-            throw new RuntimeException('Cannot write incremental validation state.');
-        }
+        AtomicFileWriter::write($this->storePath, $json, 'incremental validation state');
     }
 
 
