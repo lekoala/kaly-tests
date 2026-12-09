@@ -229,7 +229,7 @@ final class ChangedSelector
                 // test-side move handled above, plus the ordinary impact of
                 // the non-test path. This is the same union rule as every
                 // other rename, not a source-specific full-run exception.
-                foreach (array_unique(array_filter([$oldPath, $path])) as $impactPath) {
+                foreach ($this->changeEndpoints($oldPath, $path) as $impactPath) {
                     if (!str_ends_with($impactPath, '.test.php')) {
                         if ($change->status === Change::RENAMED) {
                             $selectNonTestImpact($impactPath);
@@ -504,6 +504,16 @@ final class ChangedSelector
         }
     }
 
+    /** @return list<string> */
+    private function changeEndpoints(?string $oldPath, string $path): array
+    {
+        if ($oldPath === null || $oldPath === $path) {
+            return [$path];
+        }
+
+        return [$oldPath, $path];
+    }
+
     /**
      * A module being deleted is absent from the working tree but still has a
      * logical impact boundary through the deleted paths reported by Git.
@@ -515,7 +525,7 @@ final class ChangedSelector
         $prefix = ($moduleRoot === '' ? '' : $moduleRoot . '/') . $reference . '/';
 
         foreach ($changes as $change) {
-            foreach (array_unique(array_filter([$change->oldPath, $change->path])) as $path) {
+            foreach ($this->changeEndpoints($change->oldPath, $change->path) as $path) {
                 if (str_starts_with($path, $prefix)) {
                     return true;
                 }

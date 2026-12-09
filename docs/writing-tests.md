@@ -211,8 +211,10 @@ boundary. Do not make applications call `Assertions::increment()`.
 ## Skips, risky tests and filters
 
 `->skip('reason')` marks a test as skipped. A skipped test acquires no resource
-and does not run its callback. A skip is not a success signal: a skipped test
-that previously failed remains in the the run report.
+and does not run its callback. The current report lists that case as skipped; it
+does not retain an earlier failure as validation memory. A complete run
+containing only skipped cases can therefore exit with status `0` even though no
+behavioral assertion was executed.
 
 Use `skipIf()` to apply a precondition to multiple definitions in one file.
 For example, after defining the tests in `$tests`:

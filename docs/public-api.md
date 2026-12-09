@@ -112,7 +112,7 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--resources=FILE` | `<tests>/resources.php` | Resource definitions |
 | `--selection=FILE` | `<tests>/selection.php` | Selection configuration |
 | `--changed[=REF]` | off | Select from working-tree changes, optionally since a Git reference |
-| `--filter=REGEX` | none | Standalone case-id scope; a bare value is a literal substring; no match is an invocation error |
+| `--filter=REGEX` | none | Case-id scope over the selected inventory; a bare value is a literal substring; no match in a nonempty inventory is an invocation error |
 | `--without=TAG[,TAG]` | none | Skip plans using any listed resource tag; repeatable, values accumulate |
 | `--requires=TAG[,TAG]` | none | Keep only plans using all listed tags; repeatable, values accumulate |
 | `--catalog=FILE` | `tests/catalog.md` when present | Load a Markdown test catalog |
@@ -159,7 +159,9 @@ be combined with `--tests` because inventory restriction is a separate dimension
 but not with `--changed` or targeted selection because those are competing scope
 constructors. `--without` and `--requires` remain composable because they
 constrain the resource composition being validated rather than constructing
-another validation scope.
+another validation scope. A complete miss in a nonempty inventory is an
+invocation error; an inventory with no test file at all remains
+`no_tests_found` with exit `1`.
 
 ### Targeted mutation proof
 

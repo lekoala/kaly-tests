@@ -233,8 +233,9 @@ dimension, but not with `--changed` or positional/identity targets because
 those are competing scope constructors. `--without` and `--requires` remain
 composable because they constrain the resource composition being validated
 rather than constructing another validation scope. Because it is a direct case
-query, a complete miss is an invocation error rather than a successful empty
-validation.
+query, a complete miss in a nonempty inventory is an invocation error rather
+than a successful empty validation. An inventory that contains no test file at
+all remains `no_tests_found` with exit `1`.
 
 `--without` and `--requires` apply after planning. Tag exclusions can reduce a
 valid selection to zero; that is reported as `excluded_by_filters` with exit

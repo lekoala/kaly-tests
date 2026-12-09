@@ -358,6 +358,16 @@ checkSame(['tests/Booking/Other.test.php', 'tests/Booking/Service.test.php', 'te
 check(!$selection->fullRun, 'A rename inside one module does not force a full run.');
 
 [$root] = repository();
+$config = SelectionConfig::create()->tests('tests')->map('0', 'tests/View');
+put($root, '0', "<?php // zero-named mapped input\n");
+git($root, ['add', '0']);
+git($root, ['commit', '-m', 'add zero-named input']);
+git($root, ['mv', '0', 'tests/Moved.test.php']);
+$selection = select($root, $config);
+checkContains('tests/Moved.test.php', implode(',', $selection->files), 'A rename to a test file selects the new path.');
+checkContains('tests/View/List.test.php', implode(',', $selection->files), 'A zero-named old path keeps its mapped impact.');
+
+[$root] = repository();
 put($root, 'modules/Shared/Util.php', "<?php\n");
 put($root, 'modules/Booking/Domain/Service.php', "<?php\n");
 put($root, 'modules/Booking/Service.php', "<?php\n");

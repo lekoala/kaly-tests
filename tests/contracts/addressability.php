@@ -627,10 +627,8 @@ foreach ([
     ['tests/Addressing/Missing.test.php'],
     ['tests/Addressing/shared-callback.php'],
     ['other/Outside.test.php'],
-    [$target, '--tests=tests'],
     [$target, '--changed'],
     [$target, '--filter=inline'],
-    [$target, '--without=database'],
     [$target, '--id=' . $target . '::inline multiline'],
     [$target, 'tests/Addressing/Moving.test.php'],
     ['--id=' . $target . '::inline multiline', '--filter=inline'],
@@ -639,7 +637,13 @@ foreach ([
     checkSame(2, $result['exit'], 'Invalid or conflicting target arguments are rejected: ' . implode(' ', $arguments));
 }
 
+$result = cli($root, [$target, '--tests=tests']);
+checkSame(0, $result['exit'], 'A positional target composes with its explicit inventory.');
+$result = cli($root, [$target, '--without=database']);
+checkSame(0, $result['exit'], 'A positional target composes with non-excluding resource constraints.');
+
 // Restricted targeting remains precise in a mixed inventory.
+
 $result = cli($root, []);
 checkSame(1, $result['exit'], 'The fixture full run contains the expected failure.');
 
