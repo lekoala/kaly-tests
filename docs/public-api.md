@@ -97,27 +97,31 @@ relying on an internal contract.
 
 Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 
+| Command | Meaning |
+| --- | --- |
+| `run` or no command | Execute the selected validation scope |
+| `plan` | Inspect composition, scope, planned cases and resources without execution |
+| `catalog` | Inspect catalog implementation completeness without execution |
+| `mutate FILE:LINE` / `mutate FILE:START-END` | Run a targeted lexical mutation proof |
+
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--tests=DIR` | from `SelectionConfig::tests()`, else `tests` | Restrict the inventory to this directory; maps and modules still come from the selection file |
 | `--resources=FILE` | `<tests>/resources.php` | Resource definitions |
 | `--selection=FILE` | `<tests>/selection.php` | Selection configuration |
 | `--changed[=REF]` | off | Select from working-tree changes, optionally since a Git reference |
-| `--filter=REGEX` | none | Keep cases whose id matches; a bare value is a literal substring; no match is an invocation error |
+| `--filter=REGEX` | none | Standalone case-id scope; a bare value is a literal substring; no match is an invocation error |
 | `--without=TAG[,TAG]` | none | Skip plans using any listed resource tag; repeatable, values accumulate |
 | `--requires=TAG[,TAG]` | none | Keep only plans using all listed tags; repeatable, values accumulate |
 | `--catalog=FILE` | `tests/catalog.md` when present | Load a Markdown test catalog |
 | `--no-catalog` | off | Disable test catalog loading |
-| `--catalog-check` | off | Inspect catalog implementation completeness without execution |
 | `--require-complete` | off | Fail catalog inspection when documented scenarios are missing |
-| `--plan` | off | Print the plan without executing or acquiring resources |
-| `--mutate=FILE:LINE` / `--mutate=FILE:START-END` | off | Targeted lexical mutation proof for the selected tests |
-| `--require-detected` | off | With `--mutate`, exit `1` when any generated mutation survives |
+| `--require-detected` | off | With the `mutate` command, exit `1` when any generated mutation survives |
 | `--mutation-timeout=SEC` | `30` | Bound every isolated mutation-proof execution |
 | `--workers=N` | `1` | Run up to `N` persistent worker processes (`1` stays sequential in-process) |
 | `--worker-timeout=SEC` | `600` | Worker inactivity watchdog in seconds (`0` disables) |
-| `--json=FILE` | none | Write a JSON report; with `--plan`, a plan document |
-| `--junit=FILE` | none | Write a JUnit XML report grouped by composition and logical test file; ignored with `--plan` |
+| `--json=FILE` | none | Write a JSON report; with the `plan` command, a plan document |
+| `--junit=FILE` | none | Write a JUnit XML report grouped by composition and logical test file; execution-only, rejected by `plan` |
 | `--events=FILE` | none | Write incremental public NDJSON execution events |
 | `--progress` | off | Write throttled human-readable execution progress to stderr |
 | `--slowest=N` | `5` | Display up to `N` slowest executed cases and costliest resources in the final text report (`0` disables these sections) |
@@ -145,12 +149,18 @@ with `2` rather than widening to the full suite.
 A targeted run is a restricted run. It never claims full inventory validation.
 Its `scope.selection` is `targeted` and `inventoryRestricted` is `true`.
 
+`--filter` is likewise a standalone scope over the normally configured
+inventory. It cannot be combined with `--changed`, `--tests`, targeted
+selection, `--without` or `--requires`. This avoids ambiguous intersections:
+the invocation either names one exact target, one changed impact selection or
+one case-id query.
+
 ### Targeted mutation proof
 
-`--mutate=FILE:LINE` or `--mutate=FILE:START-END` switches the CLI to a
-targeted mutation proof. Ordinary test selection arguments are
+The `mutate FILE:LINE` or `mutate FILE:START-END` command runs a targeted
+mutation proof. Ordinary test selection arguments after the mutation target are
 forwarded to each execution; for example
-`vendor/bin/kaly-tests --mutate=src/Price.php:42 tests/Price.test.php` mutates
+`vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php` mutates
 supported operators on line 42 and runs that test file after a passing baseline.
 `--require-detected` is optional strict regression validation: the command exits
 `1` when any generated mutation survives. Without it, survivors are reported as
@@ -170,8 +180,8 @@ overwritten silently when the conflict is detected. Because unrelated tools do
 not acquire the proof lock, use mutation mode only with exclusive local access
 to the workspace.
 
-Nested executions always use fresh validation. `--changed`, `--plan`,
-`--junit`, `--events` and the hidden worker mode are rejected in mutation mode. In this mode `--json=FILE` writes a `schemaVersion: 1`,
+Nested executions always use fresh validation. `--changed`, the `plan` and
+`catalog` commands, `--junit`, `--events` and the hidden worker mode are rejected in mutation mode. In this mode `--json=FILE` writes a `schemaVersion: 1`,
 `kind: "mutation-proof"` document rather than an ordinary run document. Exit `0`
 means valid proof mechanics (plus no survivors in strict mode), exit `1` means
 invalid proof mechanics or a failed strict detection requirement, and exit `2`
@@ -212,7 +222,7 @@ contract.
 
 `tests/catalog.md` is loaded automatically when present, unless `--no-catalog`
 is used. `--catalog=FILE` overrides that conventional path and must be readable.
-Catalog parsing is supervisor-only. `--catalog-check` requires an available
+Catalog parsing is supervisor-only. The `catalog` command requires an available
 catalog and the unrestricted inventory; selection, targeting, filtering,
 execution and worker options are rejected, including `--worker-timeout` when
 explicitly supplied. It discovers and plans the inventory without acquiring
@@ -328,7 +338,7 @@ are recorded in the changelog.
 
 ### Plan documents
 
-With `--plan`, `--json=FILE` writes a plan document instead of an execution
+With the `plan` command, `--json=FILE` writes a plan document instead of an execution
 report. Both documents carry `kind` (`run` or `plan`) and the same `selection`
 representation. A plan never acquires resources or produces a JUnit report.
 
@@ -351,7 +361,7 @@ representation. A plan never acquires resources or produces a JUnit report.
     "scope": {
         "selection": "full",
         "inventoryRestricted": false,
-        "filtered": true
+        "filtered": false
     },
     "resourceScopes": {
         "Kaly\\Tests\\Examples\\InvitationRepository": "test",
@@ -359,8 +369,8 @@ representation. A plan never acquires resources or produces a JUnit report.
         "Kaly\\Tests\\Examples\\InvitationService": "test"
     },
     "totals": {
-        "definitions": 1,
-        "cases": 1,
+        "definitions": 20,
+        "cases": 20,
         "planningErrors": 0
     },
     "tests": [
@@ -395,8 +405,8 @@ representation. A plan never acquires resources or produces a JUnit report.
 }
 ```
 
-The example above is the output of
-`php bin/kaly-tests --tests=examples/invitations --filter="each scenario" --plan --json=plan.json`
+The example above is an excerpt of the output of
+`php bin/kaly-tests plan --tests=examples/invitations --json=plan.json`
 from a development checkout.
 Timings and the run id vary between runs.
 
@@ -426,7 +436,7 @@ or `null`; without a catalog the field is omitted.
 
 ### Catalog reports
 
-With `--catalog-check`, `--json=FILE` writes a distinct document with
+With the `catalog` command, `--json=FILE` writes a distinct document with
 `schemaVersion: 1` and `kind: "catalog"`. Its top-level fields are `catalog`
 (`path` and content `sha256`), `inventoryComplete`, `inventoryStatus`,
 `totals`, `scenarios`, `uncataloged` and `diagnostics`. Totals count

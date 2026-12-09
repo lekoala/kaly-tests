@@ -62,8 +62,8 @@ adapted to a revised specification.
 Use catalog inspection independently of test execution:
 
 ```sh
-vendor/bin/kaly-tests --catalog-check
-vendor/bin/kaly-tests --catalog-check --require-complete
+vendor/bin/kaly-tests catalog
+vendor/bin/kaly-tests catalog --require-complete
 ```
 
 A missing implementation is a specification/inventory finding, not a failed
@@ -90,7 +90,7 @@ Test state merely to make the suite faster.
 
 ## Select and target
 
-Use `--changed --plan` to understand the candidate selection and resource
+Use `plan --changed` to understand the candidate selection and resource
 requirements. Use `--changed` during the edit loop. If a relevant test is
 absent, inspect the conventions, fix a missing map/module dependency or run a
 wider selection. Do not infer safety from zero selected tests.
@@ -131,7 +131,7 @@ When a new regression or boundary test protects an operator-sensitive line,
 use targeted mutation proof after the test passes:
 
 ```sh
-vendor/bin/kaly-tests --mutate=src/Booking/Price.php:42 tests/Booking/Price.test.php
+vendor/bin/kaly-tests mutate src/Booking/Price.php:42 tests/Booking/Price.test.php
 ```
 
 Inspect each `UNDETECTED` mutation before adding assertions: it may reveal a
@@ -140,7 +140,7 @@ unspecified behavior. For a regression test whose explicit purpose is to kill
 all generated mutations on that line, use strict mode:
 
 ```sh
-vendor/bin/kaly-tests --mutate=src/Booking/Price.php:42 tests/Booking/Price.test.php --require-detected
+vendor/bin/kaly-tests mutate src/Booking/Price.php:42 tests/Booking/Price.test.php --require-detected
 ```
 
 Do not turn the number of killed mutations into a project-wide score and do not
@@ -252,14 +252,14 @@ library's own development instructions):
 - Prefer real components, null objects and typed fakes at external boundaries.
 - Request the smallest resource composition and keep scenario data explicit.
 - Reuse resource definitions; do not duplicate setup and cleanup.
-- Use `kaly-tests --changed --plan` to inspect working-tree selection and
+- Use `kaly-tests plan --changed` to inspect working-tree selection and
   `--changed` during local iteration. Use `--changed=REF` when committed branch
   changes must also be considered. Use exact file, line or identity targets for
   focused work.
 - Use `Runtime::invoke()` for temporary probes when a permanent regression
   test is unnecessary.
 - For important operator-sensitive regressions, use targeted mutation proof
-  (`--mutate=FILE:LINE`) as evidence; use `--require-detected` only when the
+  (`mutate FILE:LINE`) as evidence; use `--require-detected` only when the
   regression is expected to kill every generated mutation.
 - Distinguish temporary probes, durable regression tests and full fresh
   validation in reports.

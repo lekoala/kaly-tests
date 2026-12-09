@@ -793,8 +793,8 @@ checkSame(['tests/Billing/Invoice.test.php'], $selection->files, '--changed=REF 
 
 [$root, $config] = repository(true);
 put($root, 'src/Booking/Service.php', "<?php // changed\n");
-$result = cli($root, ['--tests=tests', '--changed', '--plan']);
-checkSame(0, $result['exit'], 'CLI --changed --plan exits successfully.');
+$result = cli($root, ['plan', '--tests=tests', '--changed']);
+checkSame(0, $result['exit'], 'CLI plan --changed exits successfully.');
 checkContains('Changed:', $result['stderr'], 'CLI --changed prints changed files on stderr.');
 checkContains('tests/Booking/Service.test.php', $result['stdout'], 'CLI --changed prints selected files.');
 checkContains('booking passes', $result['stdout'], 'CLI --changed plans the selected definition.');
@@ -804,7 +804,7 @@ checkSame(0, $result['exit'], 'CLI --changed runs the selected tests.');
 checkContains('PASSED', $result['stdout'], 'CLI --changed reports the execution.');
 
 git($root, ['reset', '--hard']);
-$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+$result = cli($root, ['plan', '--tests=tests', '--changed']);
 checkSame(0, $result['exit'], 'CLI --changed with a clean workspace exits successfully.');
 checkContains('No tests selected (no_workspace_changes)', $result['stdout'], 'CLI --changed reports an empty selection with its reason.');
 
@@ -822,7 +822,7 @@ PHP);
 git($root, ['add', '-A']);
 git($root, ['commit', '-m', 'config invalidation']);
 put($root, 'config/rules.md', "# Rules\n");
-$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+$result = cli($root, ['plan', '--tests=tests', '--changed']);
 checkSame(0, $result['exit'], 'An invalidated documentation path plans successfully.');
 checkContains('Full run: yes', $result['stderr'], 'An invalidated documentation path forces a full run.');
 check(!str_contains($result['stdout'], 'No tests selected'), 'The invalidated run is not an empty selection.');
@@ -869,7 +869,7 @@ return [
     }),
 ];
 PHP);
-$result = cli($root, ['--changed', '--plan']);
+$result = cli($root, ['plan', '--changed']);
 checkContains('extra booking passes', $result['stdout'], 'Without --tests the configured extra directory is selected.');
 git($root, ['reset', '--hard']);
 
@@ -891,14 +891,14 @@ return [
     }),
 ];
 PHP);
-$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+$result = cli($root, ['plan', '--tests=tests', '--changed']);
 check(!str_contains($result['stdout'], 'extra booking passes'), '--tests restricts the changed inventory.');
 checkContains('outside the configured test directories', $result['stderr'], 'The excluded test file is reported.');
 git($root, ['reset', '--hard']);
 
 [$root] = repository(true);
 put($root, 'src/Booking/Service.php', "<?php // changed\n");
-$result = cli($root, ['--tests=tests/Booking', '--changed', '--plan']);
+$result = cli($root, ['plan', '--tests=tests/Booking', '--changed']);
 checkContains('Selected: 1 test file(s)', $result['stderr'], '--tests=tests/Booking selects the module file.');
 checkContains('module Booking', $result['stderr'], 'Module conventions are inherited from tests/selection.php.');
 check(!str_contains($result['stderr'], 'Full run: yes'), 'The Booking restriction is not a project full run.');
@@ -911,7 +911,7 @@ checkContains('booking passes', $result['stdout'], 'A nested --tests directory e
 check(!str_contains($result['stdout'], 'billing passes'), 'A nested --tests directory excludes other modules.');
 
 put($root, 'src/Billing/Invoice.php', "<?php // changed\n");
-$result = cli($root, ['--tests=tests/Booking', '--changed', '--plan']);
+$result = cli($root, ['plan', '--tests=tests/Booking', '--changed']);
 checkContains('Full run: yes', $result['stderr'], 'A change outside the restricted inventory widens to the restricted full run.');
 check(!str_contains($result['stdout'], 'billing passes'), 'The restricted full run stays inside tests/Booking.');
 
@@ -936,21 +936,21 @@ PHP);
 git($root, ['add', '-A']);
 git($root, ['commit', '-m', 'cli definition inputs']);
 
-$result = cli($root, ['--tests=tests', '--bootstrap=bootstrap.php', '--changed', '--plan']);
+$result = cli($root, ['plan', '--tests=tests', '--bootstrap=bootstrap.php', '--changed']);
 checkContains('No tests selected (no_workspace_changes)', $result['stdout'], 'A clean workspace with a bootstrap selects nothing.');
 
 put($root, 'bootstrap.php', "<?php\n\n// project bootstrap changed\n");
-$result = cli($root, ['--tests=tests', '--bootstrap=bootstrap.php', '--changed', '--plan']);
+$result = cli($root, ['plan', '--tests=tests', '--bootstrap=bootstrap.php', '--changed']);
 checkContains('invalidated by bootstrap.php', $result['stderr'], 'A changed bootstrap invalidates the selection.');
 
 git($root, ['reset', '--hard']);
 put($root, 'custom/resources.php', "<?php\n\ndeclare(strict_types=1);\n\nuse Kaly\\Tests\\Resource\\ResourceDefinitions;\n\nreturn ResourceDefinitions::create();\n// changed\n");
-$result = cli($root, ['--tests=tests', '--resources=custom/resources.php', '--changed', '--plan']);
+$result = cli($root, ['plan', '--tests=tests', '--resources=custom/resources.php', '--changed']);
 checkContains('invalidated by custom/resources.php', $result['stderr'], 'A changed explicit resources file invalidates the selection.');
 
 git($root, ['reset', '--hard']);
 put($root, 'custom/selection.php', "<?php\n\ndeclare(strict_types=1);\n\nuse Kaly\\Tests\\Selection\\SelectionConfig;\n\nreturn SelectionConfig::create()->tests('tests');\n// changed\n");
-$result = cli($root, ['--tests=tests', '--selection=custom/selection.php', '--changed', '--plan']);
+$result = cli($root, ['plan', '--tests=tests', '--selection=custom/selection.php', '--changed']);
 checkContains('invalidated by custom/selection.php', $result['stderr'], 'A changed explicit selection file invalidates the selection.');
 
 [$root] = repository(true);
@@ -970,16 +970,16 @@ PHP);
 git($root, ['add', '-A']);
 git($root, ['commit', '-m', 'bootstrap ordering']);
 
-$result = cli($root, ['--tests=tests', '--bootstrap=bootstrap.php', '--plan']);
+$result = cli($root, ['plan', '--tests=tests', '--bootstrap=bootstrap.php']);
 checkSame(0, $result['exit'], 'The bootstrap is loaded before the resource definitions.');
 
-$result = cli($root, ['--tests=tests', '--plan']);
+$result = cli($root, ['plan', '--tests=tests']);
 checkSame(2, $result['exit'], 'Resource definitions run without the missing bootstrap.');
 checkContains('bootstrap was not loaded first', $result['stderr'], 'The bootstrap ordering failure is reported.');
 
 [$root] = repository(true);
 put($root, 'other/stray.test.php', "<?php\n");
-$result = cli($root, ['--tests=tests', '--changed', '--plan']);
+$result = cli($root, ['plan', '--tests=tests', '--changed']);
 checkSame(0, $result['exit'], 'A stray test file does not break the plan.');
 checkContains('outside the configured test directories', $result['stderr'], 'The stray test file is warned about.');
 checkContains('No tests selected (no_relevant_changes)', $result['stdout'], 'The stray test file is not loaded.');
@@ -1037,7 +1037,7 @@ checkSame(1, $result['exit'], 'A planning error fails the full run.');
 $planningId = 'tests/Booking/ArrayObject.test.php::needs array object';
 
 $errorPlanPath = sys_get_temp_dir() . '/kaly-plan-error-' . bin2hex(random_bytes(5)) . '.json';
-$result = cli($root, ['--tests=tests', '--plan', '--json=' . $errorPlanPath]);
+$result = cli($root, ['plan', '--tests=tests', '--json=' . $errorPlanPath]);
 checkSame(1, $result['exit'], 'A plan with a planning error exits with 1.');
 $document = json_decode((string) file_get_contents($errorPlanPath), true);
 checkSame('plan', $document['kind'] ?? null, 'A planning error still writes a plan document.');
@@ -1128,7 +1128,7 @@ checkContains('Worker cleanup failed', $result['stdout'], 'The worker cleanup fa
 [$root] = repository(true);
 $reportPath = sys_get_temp_dir() . '/kaly-selection-report-' . bin2hex(random_bytes(5)) . '.json';
 
-$result = cli($root, ['--tests=tests', '--changed', '--plan', '--json=' . $reportPath]);
+$result = cli($root, ['plan', '--tests=tests', '--changed', '--json=' . $reportPath]);
 checkSame(0, $result['exit'], 'An empty --changed plan exits successfully.');
 $emptyPlan = (string) file_get_contents($reportPath);
 $document = json_decode($emptyPlan, true);
@@ -1143,7 +1143,7 @@ checkSame(false, $document['scope']['inventoryRestricted'] ?? null, 'The empty r
 checkSame(false, $document['scope']['filtered'] ?? null, 'The empty report exposes no filters.');
 
 $planPath = sys_get_temp_dir() . '/kaly-plan-' . bin2hex(random_bytes(5)) . '.json';
-$result = cli($root, ['--tests=tests', '--plan', '--json=' . $planPath]);
+$result = cli($root, ['plan', '--tests=tests', '--json=' . $planPath]);
 checkSame(0, $result['exit'], 'A full plan writes a plan document.');
 $plan = json_decode((string) file_get_contents($planPath), true);
 checkSame('plan', $plan['kind'] ?? null, 'A plan document is distinct from a run report.');
@@ -1160,20 +1160,19 @@ check(in_array('tests/Booking/Service.test.php', $plannedFiles, true), 'The plan
 check(in_array('tests/Billing/Invoice.test.php', $plannedFiles, true), 'The plan lists the Billing test.');
 check(isset($plan['phases']['selectionMs'], $plan['phases']['discoveryMs'], $plan['phases']['planningMs']), 'The plan exposes its phases.');
 
-$result = cli($root, ['--tests=tests', '--requires=missing', '--plan', '--json=' . $planPath]);
+$result = cli($root, ['plan', '--tests=tests', '--requires=missing', '--json=' . $planPath]);
 checkSame(0, $result['exit'], 'A filtered empty plan exits successfully.');
 $plan = json_decode((string) file_get_contents($planPath), true);
 checkSame('plan', $plan['kind'] ?? null, 'A filtered plan is still a plan document.');
 checkSame([], $plan['tests'] ?? null, 'A filtered plan lists no test.');
 checkSame('excluded_by_filters', $plan['emptyReason'] ?? null, 'A filtered plan reports the exclusion.');
 
-$result = cli($root, ['--tests=tests', '--filter=booking', '--requires=missing', '--plan', '--json=' . $planPath]);
-checkSame(0, $result['exit'], 'A matching --filter emptied by another filter remains an empty success.');
-$plan = json_decode((string) file_get_contents($planPath), true);
-checkSame('excluded_by_filters', $plan['emptyReason'] ?? null, 'The combined-filter empty reason is explicit.');
-$result = cli($root, ['--tests=tests', '--filter=absent', '--requires=missing', '--plan']);
-checkSame(2, $result['exit'], 'An unmatched --filter remains an error before other filters.');
-checkContains('--filter did not match any test case.', $result['stderr'], 'The unmatched-filter error is explicit with combined filters.');
+$result = cli($root, ['plan', '--filter=booking', '--requires=missing']);
+checkSame(2, $result['exit'], 'A standalone --filter cannot be combined with tag filters.');
+checkContains('standalone scope', $result['stderr'], 'The --filter combination diagnostic is explicit.');
+$result = cli($root, ['plan', '--filter=absent']);
+checkSame(2, $result['exit'], 'An unmatched --filter remains an invocation error.');
+checkContains('--filter did not match any test case.', $result['stderr'], 'The unmatched-filter error is explicit.');
 
 // One CLI scenario locks the plan document contract: datasets, tags, skips,
 // transitive resources and the guarantee that planning acquires nothing.
@@ -1238,10 +1237,17 @@ PHP);
 
 $shapePath = sys_get_temp_dir() . '/kaly-plan-shape-' . bin2hex(random_bytes(5)) . '.json';
 $shapeJunit = $planRoot . '/plan.xml';
-$result = cli($planRoot, ['--tests=tests', '--plan', '--json=' . $shapePath, '--junit=' . $shapeJunit]);
+$rejectedJunit = cli($planRoot, ['plan', '--tests=tests', '--json=' . $shapePath, '--junit=' . $shapeJunit]);
+checkSame(2, $rejectedJunit['exit'], 'A plan rejects a JUnit execution report.');
+checkContains('execution-only options', $rejectedJunit['stderr'], 'The plan/JUnit diagnostic is explicit.');
+check(!is_file($shapeJunit), 'A rejected plan does not write a JUnit report.');
+$rejectedEvents = cli($planRoot, ['plan', '--tests=tests', '--events=' . $planRoot . '/events.ndjson']);
+checkSame(2, $rejectedEvents['exit'], 'A plan rejects execution events.');
+$rejectedWorkers = cli($planRoot, ['plan', '--tests=tests', '--workers=2']);
+checkSame(2, $rejectedWorkers['exit'], 'A plan rejects worker execution configuration.');
+$result = cli($planRoot, ['plan', '--tests=tests', '--json=' . $shapePath]);
 checkSame(0, $result['exit'], 'A plan with a dataset, a tagged resource and a skipped definition exits successfully.');
 check(!is_file($planRoot . '/plan-acquired.txt'), 'A plan does not acquire resources: the factory marker is absent.');
-check(!is_file($shapeJunit), 'A plan does not write a JUnit report.');
 
 $shapeRaw = (string) file_get_contents($shapePath);
 $shape = json_decode($shapeRaw, true);
@@ -1285,7 +1291,7 @@ unlink($shapePath);
 
 [$fallbackRoot] = repository(true);
 put($fallbackRoot, 'composer.lock', "{\"changed\": true}\n");
-$result = cli($fallbackRoot, ['--tests=tests', '--changed', '--plan', '--json=' . $planPath]);
+$result = cli($fallbackRoot, ['plan', '--tests=tests', '--changed', '--json=' . $planPath]);
 checkSame(0, $result['exit'], 'A full fallback plan exits successfully.');
 $plan = json_decode((string) file_get_contents($planPath), true);
 checkSame(true, $plan['selection']['fullRun'] ?? null, 'A full fallback plan exposes the widened selection.');
@@ -1320,7 +1326,7 @@ mkdir($noGit, 0o777, true);
 SmokeState::$fixtures[] = $noGit;
 put($noGit, 'tests/selection.php', '<?php return \Kaly\Tests\Selection\SelectionConfig::create();');
 put($noGit, 'tests/Example.test.php', "<?php\n");
-$result = cli($noGit, ['--tests=tests', '--changed', '--plan']);
+$result = cli($noGit, ['plan', '--tests=tests', '--changed']);
 checkSame(2, $result['exit'], '--changed outside a Git repository fails explicitly.');
 checkContains('Git', $result['stderr'], 'The Git failure is reported.');
 

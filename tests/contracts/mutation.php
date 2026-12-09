@@ -65,7 +65,7 @@ function mutationCli(string $root, array $args): array
 
 [$strongRoot, $strongSource] = mutationProject('kaly-mutation-strong-', true);
 $strong = mutationCli($strongRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     'tests/price.test.php',
     '--require-detected',
     '--json=proof.json',
@@ -86,7 +86,7 @@ checkSame(true, $document['successful'] ?? null, 'The JSON report records strict
 
 [$weakRoot] = mutationProject('kaly-mutation-weak-', false);
 $weak = mutationCli($weakRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     'tests/price.test.php',
 ]);
 
@@ -95,7 +95,7 @@ checkContains('UNDETECTED', $weak['stdout'], 'A weak boundary test exposes an un
 checkContains('2/3 mutations detected', $weak['stdout'], 'Detected and surviving mutations are counted without a score.');
 
 $strictWeak = mutationCli($weakRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     'tests/price.test.php',
     '--require-detected',
 ]);
@@ -120,7 +120,7 @@ putFile($riskyRoot, 'tests/price.test.php', <<<'PHP'
     ];
     PHP);
 $risky = mutationCli($riskyRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     'tests/price.test.php',
 ]);
 
@@ -147,7 +147,7 @@ putFile($collisionRoot, 'tests/price.test.php', <<<'PHP'
     ];
     PHP);
 $collision = mutationCli($collisionRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     'tests/price.test.php',
 ]);
 checkSame(1, $collision['exit'], 'Colliding substituted case identities invalidate a mutation proof.');
@@ -172,7 +172,7 @@ putFile($failingRoot, 'tests/price.test.php', <<<'PHP'
     PHP);
 $failingSource = file_get_contents($failingRoot . '/src/Price.php');
 $failing = mutationCli($failingRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     'tests/price.test.php',
 ]);
 
@@ -209,7 +209,7 @@ $interruptPipes = [];
 $interruptProcess = proc_open(
     array_merge(
         [PHP_BINARY, dirname(__DIR__, 2) . '/bin/kaly-tests'],
-        ['--mutate=src/Price.php:7', 'tests/price.test.php'],
+        ['mutate', 'src/Price.php:7', 'tests/price.test.php'],
     ),
     [
         0 => ['pipe', 'r'],
@@ -246,7 +246,7 @@ $interruptedJournal = readJson($interruptRoot . '/.kaly-tests/proof/transaction.
 checkSame(['version', 'file', 'originalHash', 'mutatedHash'], array_keys($interruptedJournal), 'The recovery journal contains only its minimal recovery contract.');
 checkSame('src/Price.php', $interruptedJournal['file'] ?? null, 'The recovery journal stores a workspace-relative source path.');
 $interruptedRecovery = mutationCli($interruptRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     'tests/price.test.php',
 ]);
 checkSame(0, $interruptedRecovery['exit'], 'A real interrupted mutation process is recovered by the next invocation.');
@@ -264,7 +264,7 @@ putFile($recoveryRoot, '.kaly-tests/proof/transaction.json', json_encode([
 ], JSON_THROW_ON_ERROR));
 putFile($recoveryRoot, 'src/Price.php', $mutated);
 $recovery = mutationCli($recoveryRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     'tests/price.test.php',
 ]);
 
@@ -285,7 +285,7 @@ putFile($conflictRoot, '.kaly-tests/proof/transaction.json', json_encode([
 ], JSON_THROW_ON_ERROR));
 putFile($conflictRoot, 'src/Price.php', $concurrent);
 $conflict = mutationCli($conflictRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     'tests/price.test.php',
 ]);
 
@@ -307,7 +307,7 @@ putFile($hostileRoot, '.kaly-tests/proof/transaction.json', json_encode([
 ], JSON_THROW_ON_ERROR));
 putFile($hostileRoot, 'src/Price.php', $hostileMutation);
 $hostile = mutationCli($hostileRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     'tests/price.test.php',
 ]);
 
@@ -334,7 +334,7 @@ foreach (['missing' => null, 'corrupted' => 'corrupted backup'] as $backupState 
     ], JSON_THROW_ON_ERROR));
     putFile($backupRoot, 'src/Price.php', $backupMutation);
     $backupResult = mutationCli($backupRoot, [
-        '--mutate=src/Price.php:7',
+        'mutate', 'src/Price.php:7',
         'tests/price.test.php',
     ]);
 
@@ -359,7 +359,7 @@ if (PHP_OS_FAMILY !== 'Windows') {
         'mutatedHash' => hash('sha256', $symlinkMutation),
     ], JSON_THROW_ON_ERROR));
     $symlinkRecovery = mutationCli($symlinkRoot, [
-        '--mutate=src/Price.php:7',
+        'mutate', 'src/Price.php:7',
         'tests/price.test.php',
     ]);
 
@@ -400,7 +400,7 @@ putFile($technicalRoot, 'tests/price.test.php', <<<'PHP'
     ];
     PHP);
 $technical = mutationCli($technicalRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     'tests/price.test.php',
 ]);
 
@@ -444,7 +444,7 @@ putFile($utf8BoundaryRoot, 'tests/price.test.php', <<<'PHP'
     ];
     PHP);
 $utf8Boundary = mutationCli($utf8BoundaryRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     'tests/price.test.php',
     '--json=proof.json',
 ]);
@@ -504,7 +504,7 @@ putFile($skipDriftRoot, 'tests/price.test.php', <<<'PHP'
     ];
     PHP);
 $skipDrift = mutationCli($skipDriftRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     'tests/price.test.php',
 ]);
 
@@ -544,7 +544,7 @@ putFile($timeoutRoot, 'tests/price.test.php', <<<'PHP'
     ];
     PHP);
 $timeout = mutationCli($timeoutRoot, [
-    '--mutate=src/Price.php:9',
+    'mutate', 'src/Price.php:9',
     'tests/price.test.php',
     '--mutation-timeout=1',
 ]);
@@ -556,23 +556,33 @@ checkContains('The test run exceeded the mutation process timeout', $timeout['st
 
 [$targetSafetyRoot] = mutationProject('kaly-mutation-target-safety-', false);
 $selfTarget = mutationCli($targetSafetyRoot, [
-    '--mutate=tests/price.test.php:12',
+    'mutate', 'tests/price.test.php:12',
     'tests/price.test.php',
 ]);
 $outsideTarget = mutationCli($targetSafetyRoot, [
-    '--mutate=/etc/passwd:1',
+    'mutate', '/etc/passwd:1',
     'tests/price.test.php',
 ]);
 $untargeted = mutationCli($targetSafetyRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
 ]);
 $invalidCombination = mutationCli($targetSafetyRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     'tests/price.test.php',
     '--filter=/boundary/',
 ]);
+$combinedFilterScopes = mutationCli($targetSafetyRoot, [
+    'mutate', 'src/Price.php:7',
+    '--filter=/boundary/',
+    '--tests=tests',
+]);
+$nestedPlanCommand = mutationCli($targetSafetyRoot, [
+    'mutate', 'src/Price.php:7',
+    'tests/price.test.php',
+    'plan',
+]);
 $emptyTags = mutationCli($targetSafetyRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     'tests/price.test.php',
     '--without=',
     '--requires=,',
@@ -587,28 +597,32 @@ checkContains(
     $invalidCombination['stderr'],
     'Mutation proof explains the invalid test selection combination.',
 );
+checkSame(2, $combinedFilterScopes['exit'], 'Mutation proof rejects a filtered scope combined with --tests.');
+checkContains('standalone scope', $combinedFilterScopes['stderr'], 'The mutation filter-scope diagnostic is explicit.');
+checkSame(2, $nestedPlanCommand['exit'], 'Mutation proof rejects a nested plan command.');
+checkContains('cannot be nested', $nestedPlanCommand['stderr'], 'The nested-command diagnostic is explicit.');
 checkSame(0, $emptyTags['exit'], 'Empty tag filters do not restrict a targeted mutation proof.');
 checkContains('Baseline · 1 tests · PASS', $emptyTags['stdout'], 'A targeted mutation proof with empty tag filters executes normally.');
 
 $mutationTargetBefore = file_get_contents($targetSafetyRoot . '/src/Price.php');
 $mutationTestBefore = file_get_contents($targetSafetyRoot . '/tests/price.test.php');
 $overwriteTarget = mutationCli($targetSafetyRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     'tests/price.test.php',
     '--json=src/Price.php',
 ]);
 $overwriteSelectedTest = mutationCli($targetSafetyRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     'tests/price.test.php',
     '--json=tests/price.test.php',
 ]);
 $overwriteIdentityTest = mutationCli($targetSafetyRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     '--id=tests/price.test.php::boundary',
     '--json=tests/price.test.php',
 ]);
 $overwriteFilteredTest = mutationCli($targetSafetyRoot, [
-    '--mutate=src/Price.php:7',
+    'mutate', 'src/Price.php:7',
     '--filter=/boundary/',
     '--json=tests/price.test.php',
 ]);

@@ -129,17 +129,17 @@ custom root must declare itself in `selection.php`. See
 
 ```sh
 vendor/bin/kaly-tests                  # full suite
-vendor/bin/kaly-tests --plan           # plan without executing
+vendor/bin/kaly-tests plan             # plan without executing
 vendor/bin/kaly-tests --changed        # working-tree selection
 vendor/bin/kaly-tests --changed=main   # also include committed branch changes
-vendor/bin/kaly-tests --catalog-check     # inspect lightweight specification implementations
+vendor/bin/kaly-tests catalog          # inspect lightweight specification implementations
 vendor/bin/kaly-tests --help
 ```
 
 | Exit code | Meaning |
 | --- | --- |
 | `0` | Success, help, a plan without planning errors, or an empty selection explained by `emptyReason` |
-| `1` | Test failures/errors, an incomplete run, `no_tests_found`, a risky test, or planning errors in `--plan` |
+| `1` | Test failures/errors, an incomplete run, `no_tests_found`, a risky test, or planning errors in a `plan` inspection |
 | `2` | Invalid invocation, invalid configuration, discovery failure, missing Git repository for `--changed` |
 
 `--bootstrap=FILE` is an optional escape hatch for loading a project bootstrap.

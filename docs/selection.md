@@ -10,9 +10,9 @@ regex matching.
 The workflow is:
 
 ```sh
-vendor/bin/kaly-tests --changed --plan
+vendor/bin/kaly-tests plan --changed
 vendor/bin/kaly-tests --changed
-vendor/bin/kaly-tests --changed=origin/main --plan
+vendor/bin/kaly-tests plan --changed=origin/main
 ```
 
 A plan is an inspection, not an execution:
@@ -44,7 +44,7 @@ Selection still happens before test-file discovery when a catalog is active.
 A selected run validates only the catalog references in the files it actually
 discovers; it does not load unrelated definitions and a green partial run does
 not prove specification completeness. Use the unrestricted
-`vendor/bin/kaly-tests --catalog-check` inspection for global missing-scenario
+`vendor/bin/kaly-tests catalog` command for global missing-scenario
 conclusions. If specification edits should widen execution selection, declare
 that explicitly with `invalidateOn('tests/catalog.md')` or a project-specific
 map. See [Test catalogs](catalog.md).
@@ -121,8 +121,8 @@ declaration likewise adds the consumer's test impact transitively.
 
 The directories declared by `tests()` are the default inventory in every mode.
 An explicit `--tests=DIR` restricts the inventory to that path for the
-invocation, in full runs as well as `--changed` and `--plan`. Maps and module
-dependencies still come from the selection file, so a nested path such as
+invocation, in full runs as well as with `--changed` and the `plan` command.
+Maps and module dependencies still come from the selection file, so a nested path such as
 `tests/Booking` inherits the nearest `selection.php` and `resources.php`.
 Without a selection file, the built-in `tests` root is the convention root; a
 custom root must declare itself in `selection.php`.
@@ -211,19 +211,19 @@ validation.
 | No test file in the inventory | `no_tests_found`, exit `1` |
 | Configuration invalid or missing test directory | `InvalidArgumentException`, exit `2` |
 | A selected test file disappeared before discovery | Error, exit `2` |
-| No changes but previous failures exist | Failed files are selected |
 | `--filter` matches no case | `InvalidArgumentException`, exit `2` |
 | Tag filters remove every plan | `excluded_by_filters`, exit `0` |
 
-`--filter`, `--without` and `--requires` apply after planning. Because
-`--filter` is a direct case query, a complete miss is an invocation error rather
-than a successful empty validation. Tag exclusions can still reduce a valid
-selection to zero; that is reported as `excluded_by_filters` with exit `0`.
-When the filters are combined, the regex contract is evaluated first: a complete
-regex miss remains an invocation error, while a regex match emptied only by tag
-filters remains `excluded_by_filters`. Every non-error empty outcome prints
-`No tests selected (<reason>).`, and the JSON document carries the same token
-in `emptyReason`.
+`--filter` is a standalone case-id scope over the normally configured
+inventory. It cannot be combined with `--changed`, `--tests`, positional or
+identity targets, `--without` or `--requires`; use the narrowest explicit scope
+instead of combining selection mechanisms. Because it is a direct case query, a
+complete miss is an invocation error rather than a successful empty validation.
+
+`--without` and `--requires` apply after planning. Tag exclusions can reduce a
+valid selection to zero; that is reported as `excluded_by_filters` with exit
+`0`. Every non-error empty outcome prints `No tests selected (<reason>).`, and
+the JSON document carries the same token in `emptyReason`.
 
 ## Limits
 

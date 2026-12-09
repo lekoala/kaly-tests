@@ -131,24 +131,6 @@ final class MutationCommand
         $runnerArgs = [];
 
         foreach ($argv as $argument) {
-            if (str_starts_with($argument, '--mutate=')) {
-                if ($target !== null) {
-                    throw new InvalidArgumentException('Only one --mutate target is supported.');
-                }
-
-                $target = substr($argument, 9);
-
-                if (trim($target) === '') {
-                    throw new InvalidArgumentException('--mutate requires FILE:LINE or FILE:START-END.');
-                }
-
-                continue;
-            }
-
-            if ($argument === '--mutate') {
-                throw new InvalidArgumentException('--mutate requires FILE:LINE or FILE:START-END.');
-            }
-
             if ($argument === '--require-detected') {
                 $requireDetected = true;
                 continue;
@@ -179,6 +161,11 @@ final class MutationCommand
                 continue;
             }
 
+            if (!str_starts_with($argument, '-') && $target === null) {
+                $target = $argument;
+                continue;
+            }
+
             $this->assertAllowedRunnerArgument($argument);
             $runnerArgs[] = $argument;
         }
@@ -188,7 +175,7 @@ final class MutationCommand
         }
 
         if ($target === null) {
-            throw new InvalidArgumentException('Missing required --mutate=FILE:LINE target.');
+            throw new InvalidArgumentException('Missing required mutation target FILE:LINE or FILE:START-END.');
         }
 
         $this->assertRunnerArgumentCombinations($runnerArgs);
@@ -233,6 +220,14 @@ final class MutationCommand
         if ($targeted && $tagRestricted) {
             throw new InvalidArgumentException('A positional test target or --id cannot be combined with --without or --requires.');
         }
+
+        if ($filter && $tests) {
+            throw new InvalidArgumentException('--filter is a standalone scope and cannot be combined with --tests.');
+        }
+
+        if ($filter && $tagRestricted) {
+            throw new InvalidArgumentException('--filter is a standalone scope and cannot be combined with --without or --requires.');
+        }
     }
 
     private function hasTagValues(string $argument, string $prefix): bool
@@ -252,6 +247,10 @@ final class MutationCommand
 
     private function assertAllowedRunnerArgument(string $argument): void
     {
+        if (in_array($argument, ['run', 'plan', 'catalog', 'mutate'], true)) {
+            throw new InvalidArgumentException('The ' . $argument . ' command cannot be nested in mutation mode.');
+        }
+
         $disabledPrefixes = [
             '--json',
             '--junit',
@@ -264,7 +263,7 @@ final class MutationCommand
             }
         }
 
-        foreach (['--plan', '--changed', '--catalog-check', '--require-complete'] as $flag) {
+        foreach (['--changed', '--require-complete'] as $flag) {
             if ($argument === $flag || str_starts_with($argument, $flag . '=')) {
                 throw new InvalidArgumentException($flag . ' is not available in mutation mode.');
             }
@@ -281,7 +280,7 @@ final class MutationCommand
         $separator = strrpos($target, ':');
 
         if ($separator === false) {
-            throw new InvalidArgumentException('--mutate requires FILE:LINE or FILE:START-END.');
+            throw new InvalidArgumentException('A mutation target requires FILE:LINE or FILE:START-END.');
         }
 
         $file = substr($target, 0, $separator);
@@ -289,14 +288,14 @@ final class MutationCommand
         $matches = [];
 
         if ($file === '' || preg_match('/^(\d+)(?:-(\d+))?$/', $range, $matches) !== 1) {
-            throw new InvalidArgumentException('--mutate requires FILE:LINE or FILE:START-END.');
+            throw new InvalidArgumentException('A mutation target requires FILE:LINE or FILE:START-END.');
         }
 
         $start = (int) $matches[1];
         $end = isset($matches[2]) && $matches[2] !== '' ? (int) $matches[2] : $start;
 
         if ($start < 1 || $end < $start) {
-            throw new InvalidArgumentException('Invalid --mutate line range: ' . $range);
+            throw new InvalidArgumentException('Invalid mutation line range: ' . $range);
         }
 
         return [$this->absolute($file), $start, $end];
@@ -557,11 +556,10 @@ final class MutationCommand
     private function usage(): string
     {
         return <<<'TEXT'
-Usage: kaly-tests --mutate=FILE:LINE|--mutate=FILE:START-END [test selection options]
+Usage: kaly-tests mutate FILE:LINE|FILE:START-END [test selection options]
 
-  --mutate=FILE:LINE    Generate independent lexical mutations for one line
-  --mutate=FILE:START-END
-                        Generate independent lexical mutations for a line range
+  FILE:LINE             Generate independent lexical mutations for one line
+  FILE:START-END        Generate independent lexical mutations for a line range
   --json=FILE           Write a machine-readable mutation proof report
   --require-detected    Fail the command when any generated mutation survives
   --mutation-timeout=SEC

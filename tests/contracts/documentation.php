@@ -106,6 +106,15 @@ documentationCheck(str_contains($gettingStarted, '"verify:full"'), 'Getting star
 documentationCheck(str_contains($design, '## Non-goals'), 'Design keeps an explicit non-goals section.');
 documentationCheck(str_contains($selection, '--changed=REF'), 'Selection documentation distinguishes referenced changed selection.');
 documentationCheck(str_contains($selection, '## No validation memory'), 'Selection documents the no-validation-memory boundary.');
+foreach (['| `run` or no command |', '| `plan` |', '| `catalog` |', '| `mutate FILE:LINE` / `mutate FILE:START-END` |'] as $required) {
+    documentationCheck(str_contains($publicApi, $required), 'Public API documents CLI command: ' . $required);
+}
+foreach ([$readme, $agentGuide, $gettingStarted, $publicApi, $selection] as $document) {
+    foreach (['--catalog-check', '--mutate=', '--plan'] as $removedCommand) {
+        documentationCheck(!str_contains($document, $removedCommand), 'Removed command mode is undocumented: ' . $removedCommand);
+    }
+}
+documentationCheck(str_contains(documentationFile($root . '/docs/mutation-proof.md'), 'vendor/bin/kaly-tests mutate src/Price.php:42'), 'Mutation documentation uses the mutate command.');
 documentationCheck(!file_exists($root . '/docs/incremental-validation.md'), 'The removed incremental-validation document is absent.');
 foreach ([$readme, $agentGuide, $gettingStarted, $publicApi, $selection] as $document) {
     foreach (['--incremental', '--failed-history', '--no-failed-history', '--allow-risky', 'validation-reuse'] as $removed) {

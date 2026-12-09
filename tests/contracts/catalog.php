@@ -210,7 +210,7 @@ writeCatalogProject($root, <<<'PHP'
     ];
     PHP);
 
-$result = runCatalogCli($root, ['--catalog-check', '--json=catalog.json']);
+$result = runCatalogCli($root, ['catalog', '--json=catalog.json']);
 checkSame(0, $result['exit'], 'Report-only catalog inspection succeeds with missing implementations.');
 check(str_contains($result['stdout'], 'MISSING Q05 — Missing scenario'), 'Catalog report lists missing scenarios.');
 check(
@@ -229,7 +229,7 @@ checkSame(
 checkSame(1, $document['totals']['missing'] ?? null, 'Catalog JSON counts missing implementations.');
 checkSame(1, $document['totals']['uncataloged'] ?? null, 'Catalog JSON counts uncataloged definitions.');
 
-$result = runCatalogCli($root, ['--catalog-check', '--require-complete', '--json=strict-catalog.json']);
+$result = runCatalogCli($root, ['catalog', '--require-complete', '--json=strict-catalog.json']);
 checkSame(1, $result['exit'], 'Strict completeness fails when scenarios are missing.');
 check(is_file($root . '/strict-catalog.json'), 'Strict completeness still writes the structured report.');
 
@@ -250,7 +250,7 @@ check(
     'Execution JSON uses null for uncataloged results when a catalog is active.',
 );
 
-$result = runCatalogCli($root, ['--plan', '--json=plan.json']);
+$result = runCatalogCli($root, ['plan', '--json=plan.json']);
 checkSame(0, $result['exit'], 'Plan succeeds with a catalog.');
 check(
     str_contains($result['stdout'], 'catalog: Q04 — HTML and JSON equivalence'),
@@ -272,7 +272,7 @@ checkSame(
     'Parallel execution preserves supervisor-resolved catalog metadata.',
 );
 
-$result = runCatalogCli($root, ['--catalog-check', '--changed']);
+$result = runCatalogCli($root, ['catalog', '--changed']);
 checkSame(2, $result['exit'], 'Catalog inspection rejects changed-file selection.');
 $result = runCatalogCli($root, ['--catalog=tests/catalog.md', '--no-catalog']);
 checkSame(2, $result['exit'], 'Conflicting catalog options are rejected.');
@@ -284,7 +284,7 @@ foreach ([
     '--worker-timeout=600',
     '--slowest=3',
 ] as $incompatibleOption) {
-    $result = runCatalogCli($root, ['--catalog-check', $incompatibleOption]);
+    $result = runCatalogCli($root, ['catalog', $incompatibleOption]);
     checkSame(2, $result['exit'], 'Catalog inspection rejects meaningless execution option ' . $incompatibleOption . '.');
     check(
         str_contains($result['stderr'], explode('=', $incompatibleOption, 2)[0]),
@@ -318,7 +318,7 @@ putFile($explicitRoot, 'tests/one.test.php', <<<'PHP'
 
     return \Kaly\Tests\test('Q04', function (): void {});
     PHP);
-$result = runCatalogCli($explicitRoot, ['--catalog=docs/test-catalog.md', '--catalog-check']);
+$result = runCatalogCli($explicitRoot, ['catalog', '--catalog=docs/test-catalog.md']);
 checkSame(0, $result['exit'], 'An explicit catalog path overrides the conventional location.');
 check(
     str_contains($result['stdout'], 'Catalog: docs/test-catalog.md'),
@@ -333,14 +333,14 @@ putFile($noCatalogRoot, 'tests/one.test.php', <<<'PHP'
 
     return \Kaly\Tests\test('ordinary', function (): void {});
     PHP);
-$result = runCatalogCli($noCatalogRoot, ['--catalog-check']);
+$result = runCatalogCli($noCatalogRoot, ['catalog']);
 checkSame(2, $result['exit'], 'Catalog inspection requires an available catalog.');
 $result = runCatalogCli($noCatalogRoot, ['--catalog=missing.md']);
 checkSame(2, $result['exit'], 'A missing explicit catalog is a configuration error.');
 
 $emptyRoot = makeTempDir('kaly-catalog-empty');
 putFile($emptyRoot, 'tests/catalog.md', catalogDocument());
-$result = runCatalogCli($emptyRoot, ['--catalog-check']);
+$result = runCatalogCli($emptyRoot, ['catalog']);
 checkSame(0, $result['exit'], 'A valid empty inventory is reportable.');
 check(
     str_contains($result['stdout'], 'MISSING Q04 — HTML and JSON equivalence'),
@@ -358,7 +358,7 @@ putFile($invalidDiscoveryRoot, 'tests/one.test.php', <<<'PHP'
 
     return \Kaly\Tests\test('Q04', function (): void {});
     PHP);
-$result = runCatalogCli($invalidDiscoveryRoot, ['--catalog-check', '--json=invalid-discovery.json']);
+$result = runCatalogCli($invalidDiscoveryRoot, ['catalog', '--json=invalid-discovery.json']);
 checkSame(
     1,
     $result['exit'],
@@ -399,7 +399,7 @@ putFile($invalidPlanningRoot, 'tests/one.test.php', <<<'PHP'
 
     return \Kaly\Tests\test('Q04', function (MissingCatalogResource $resource): void {});
     PHP);
-$result = runCatalogCli($invalidPlanningRoot, ['--catalog-check', '--json=invalid-planning.json']);
+$result = runCatalogCli($invalidPlanningRoot, ['catalog', '--json=invalid-planning.json']);
 checkSame(1, $result['exit'], 'Planning failures make catalog inspection invalid.');
 check(
     !str_contains($result['stdout'], 'MISSING Q05'),
@@ -445,7 +445,7 @@ putFile($sideEffectRoot, 'tests/probe.test.php', <<<'PHP'
         file_put_contents(__DIR__ . '/callback-executed', 'yes');
     });
     PHP);
-$result = runCatalogCli($sideEffectRoot, ['--catalog-check']);
+$result = runCatalogCli($sideEffectRoot, ['catalog']);
 checkSame(0, $result['exit'], 'Catalog inspection plans a resource-dependent definition.');
 check(!is_file($sideEffectRoot . '/tests/resource-acquired'), 'Catalog inspection does not acquire resources.');
 check(!is_file($sideEffectRoot . '/tests/callback-executed'), 'Catalog inspection does not execute callbacks.');
@@ -463,7 +463,7 @@ writeCatalogProject($invalidReferenceRoot, <<<'PHP'
         \Kaly\Tests\test('U01.2grid', function (): void {}),
     ];
     PHP);
-$result = runCatalogCli($invalidReferenceRoot, ['--catalog-check', '--json=invalid.json']);
+$result = runCatalogCli($invalidReferenceRoot, ['catalog', '--json=invalid.json']);
 checkSame(2, $result['exit'], 'Unknown and malformed references fail catalog inspection.');
 $invalid = readJson($invalidReferenceRoot . '/invalid.json');
 checkSame(1, $invalid['totals']['unknownScenarios'] ?? null, 'Unknown scenarios are reported distinctly.');
@@ -487,7 +487,7 @@ putFile($duplicateRoot, 'tests/two.test.php', <<<'PHP'
 
     return \Kaly\Tests\test('Q04', function (): void {});
     PHP);
-$result = runCatalogCli($duplicateRoot, ['--catalog-check']);
+$result = runCatalogCli($duplicateRoot, ['catalog']);
 checkSame(2, $result['exit'], 'Duplicate scenario implementations fail catalog inspection.');
 check(
     str_contains($result['stdout'], 'duplicate implementation'),
@@ -504,7 +504,7 @@ writeCatalogProject($lifecycleRoot, <<<'PHP'
         \Kaly\Tests\expect(1)->toBe(1);
     });
     PHP);
-$result = runCatalogCli($lifecycleRoot, ['--catalog-check', '--require-complete']);
+$result = runCatalogCli($lifecycleRoot, ['catalog', '--require-complete']);
 checkSame(1, $result['exit'], 'Strict completeness initially reports the missing scenario.');
 putFile($lifecycleRoot, 'tests/missing.test.php', <<<'PHP'
     <?php
@@ -520,10 +520,10 @@ putFile($lifecycleRoot, 'tests/missing.test.php', <<<'PHP'
         }),
     ];
     PHP);
-$result = runCatalogCli($lifecycleRoot, ['--catalog-check', '--require-complete']);
+$result = runCatalogCli($lifecycleRoot, ['catalog', '--require-complete']);
 checkSame(0, $result['exit'], 'Strict completeness succeeds after the missing definition is added.');
 unlink($lifecycleRoot . '/tests/missing.test.php');
-$result = runCatalogCli($lifecycleRoot, ['--catalog-check', '--require-complete']);
+$result = runCatalogCli($lifecycleRoot, ['catalog', '--require-complete']);
 checkSame(1, $result['exit'], 'Removing the definition restores its missing status.');
 $catalogWithoutQ05 = str_replace("### Q05 — Missing scenario\n", '', catalogDocument());
 putFile($lifecycleRoot, 'tests/catalog.md', $catalogWithoutQ05);
@@ -534,7 +534,7 @@ putFile($lifecycleRoot, 'tests/missing.test.php', <<<'PHP'
 
     return \Kaly\Tests\test('Q05', function (): void {});
     PHP);
-$result = runCatalogCli($lifecycleRoot, ['--catalog-check']);
+$result = runCatalogCli($lifecycleRoot, ['catalog']);
 checkSame(2, $result['exit'], 'Removing a specification exposes its remaining PHP reference.');
 check(
     str_contains($result['stdout'], 'unknown catalog scenario'),
@@ -729,7 +729,7 @@ putFile($scenarioRoot, 'tests/resources.php', <<<'PHP'
     });
     PHP);
 
-$result = runCatalogCli($scenarioRoot, ['--id=Q04', '--plan', '--json=scenario-plan.json']);
+$result = runCatalogCli($scenarioRoot, ['plan', '--id=Q04', '--json=scenario-plan.json']);
 checkSame(0, $result['exit'], 'A catalog scenario identifier can be planned through --id.');
 $scenarioPlan = readJson($scenarioRoot . '/scenario-plan.json');
 checkSame(
@@ -755,22 +755,22 @@ checkSame(2, $result['exit'], 'A report cannot overwrite the test file implement
 check(str_contains($result['stderr'], 'test input file'), 'The scenario input collision diagnostic is explicit.');
 checkSame($scenarioTestBefore, file_get_contents($scenarioRoot . '/tests/one.test.php'), 'The scenario implementation remains byte-for-byte unchanged.');
 
-$result = runCatalogCli($scenarioRoot, ['--id=Q05', '--plan']);
+$result = runCatalogCli($scenarioRoot, ['plan', '--id=Q05']);
 checkSame(2, $result['exit'], 'A documented but unimplemented scenario is refused.');
 check(
     str_contains($result['stderr'], 'Catalog scenario "Q05" is documented but has no implementation'),
     'An unimplemented scenario target has its own diagnostic.',
 );
 
-$result = runCatalogCli($scenarioRoot, ['--id=Q77', '--plan']);
+$result = runCatalogCli($scenarioRoot, ['plan', '--id=Q77']);
 checkSame(2, $result['exit'], 'An unknown scenario target is refused.');
 check(str_contains($result['stderr'], 'Unknown catalog scenario "Q77"'), 'An unknown scenario target is named.');
 
-$result = runCatalogCli($scenarioRoot, ['--no-catalog', '--id=Q04', '--plan']);
+$result = runCatalogCli($scenarioRoot, ['plan', '--no-catalog', '--id=Q04']);
 checkSame(2, $result['exit'], 'Without an active catalog, a bare identifier is not an execution identity.');
 check(str_contains($result['stderr'], 'no catalog is active'), 'The refusal without a catalog explains how to target.');
 
-$result = runCatalogCli($scenarioRoot, ['--id=tests/one.test.php::Q04::#2', '--plan', '--json=exact-plan.json']);
+$result = runCatalogCli($scenarioRoot, ['plan', '--id=tests/one.test.php::Q04::#2', '--json=exact-plan.json']);
 checkSame(0, $result['exit'], 'Exact identities keep working when a catalog is active.');
 
 putFile($scenarioRoot, 'tests/Nested/three.test.php', <<<'PHP'
@@ -780,7 +780,7 @@ putFile($scenarioRoot, 'tests/Nested/three.test.php', <<<'PHP'
 
     return \Kaly\Tests\test('Q04', function (): void {});
     PHP);
-$result = runCatalogCli($scenarioRoot, ['--id=Q04', '--plan']);
+$result = runCatalogCli($scenarioRoot, ['plan', '--id=Q04']);
 checkSame(2, $result['exit'], 'A scenario with several implementations is refused.');
 check(
     str_contains($result['stderr'], 'duplicate implementation at "tests/Nested/three.test.php::Q04"'),

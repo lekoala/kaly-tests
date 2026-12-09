@@ -213,9 +213,10 @@ function planError(string $code, ResourceDefinitions $resources, string $needle)
 }
 
 /** @return array{exit: int, stdout: string, stderr: string} */
-function cli(array $arguments): array
+function cli(array $arguments, ?string $cwd = null): array
 {
     $root = dirname(__DIR__, 2);
+    $workingDirectory = $cwd ?? $root;
     $command = array_merge([PHP_BINARY, $root . '/bin/kaly-tests'], $arguments);
     $stderrFile = tempnam(sys_get_temp_dir(), 'kaly-engine-cli-err-');
 
@@ -227,7 +228,7 @@ function cli(array $arguments): array
         $command,
         [1 => ['pipe', 'w'], 2 => ['file', $stderrFile, 'w']],
         $pipes,
-        $root,
+        $workingDirectory,
     );
 
     if (!is_resource($process)) {
@@ -1185,26 +1186,54 @@ check(!$duplicate->isComplete(), 'A duplicate result id makes the run incomplete
 // CLI integration
 // ---------------------------------------------------------------------------
 
-$plan = cli(['--tests=examples/resources', '--plan']);
-checkSame(0, $plan['exit'], 'CLI --plan exits successfully.');
-check(str_contains($plan['stdout'], 'Price includes VAT'), 'CLI --plan lists definitions.');
+$plan = cli(['plan', '--tests=examples/resources']);
+checkSame(0, $plan['exit'], 'CLI plan exits successfully.');
+check(str_contains($plan['stdout'], 'Price includes VAT'), 'CLI plan lists definitions.');
 
-$without = cli(['--tests=examples/resources', '--without=database', '--plan']);
+$explicitRun = cli(['run', '--tests=examples/resources']);
+checkSame(0, $explicitRun['exit'], 'The explicit run command executes successfully.');
+$legacyPlan = cli(['--plan']);
+checkSame(2, $legacyPlan['exit'], 'The removed --plan mode flag is rejected.');
+$legacyCatalog = cli(['--catalog-check']);
+checkSame(2, $legacyCatalog['exit'], 'The removed --catalog-check mode flag is rejected.');
+$legacyMutation = cli(['--mutate=src/Price.php:1']);
+checkSame(2, $legacyMutation['exit'], 'The removed --mutate mode flag is rejected with a command diagnostic.');
+check(str_contains($legacyMutation['stderr'], 'mutate FILE:LINE'), 'The mutation diagnostic names the mutate command.');
+
+$without = cli(['plan', '--tests=examples/resources', '--without=database']);
 checkSame(0, $without['exit'], 'CLI --without exits successfully.');
 check(str_contains($without['stdout'], 'Price includes VAT'), 'CLI --without keeps unrelated tests.');
 check(!str_contains($without['stdout'], 'Repository returns active users'), 'CLI --without excludes tagged tests.');
 
-$filtered = cli(['--tests=examples/resources', '--filter=Negative']);
-checkSame(0, $filtered['exit'], 'CLI --filter exits successfully.');
-check(str_contains($filtered['stdout'], 'Negative price is rejected'), 'CLI --filter keeps the matching test.');
-check(!str_contains($filtered['stdout'], 'Price includes VAT'), 'CLI --filter drops other tests.');
+$filterRoot = sys_get_temp_dir() . '/kaly-filter-' . bin2hex(random_bytes(6));
+mkdir($filterRoot . '/tests', 0o777, true);
+file_put_contents($filterRoot . '/tests/filter.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
 
-$required = cli(['--tests=examples/resources', '--requires=database', '--plan']);
+return [
+    \Kaly\Tests\test('matching case', function (): void {
+        \Kaly\Tests\expect(1)->toBe(1);
+    }),
+    \Kaly\Tests\test('other case', function (): void {
+        \Kaly\Tests\expect(1)->toBe(1);
+    }),
+];
+PHP);
+$filtered = cli(['--filter=matching'], $filterRoot);
+checkSame(0, $filtered['exit'], 'CLI --filter exits successfully.');
+check(str_contains($filtered['stdout'], 'matching case'), 'CLI --filter keeps the matching test.');
+check(!str_contains($filtered['stdout'], 'other case'), 'CLI --filter drops other tests.');
+$restrictedFilter = cli(['--filter=matching', '--tests=tests'], $filterRoot);
+checkSame(2, $restrictedFilter['exit'], 'CLI --filter rejects combination with --tests.');
+check(str_contains($restrictedFilter['stderr'], 'standalone scope'), 'The --filter combination diagnostic is explicit.');
+
+$required = cli(['plan', '--tests=examples/resources', '--requires=database']);
 checkSame(0, $required['exit'], 'CLI --requires exits successfully.');
 check(str_contains($required['stdout'], 'Repository returns active users'), 'CLI --requires keeps tagged tests.');
 check(!str_contains($required['stdout'], 'Price includes VAT'), 'CLI --requires drops unrelated tests.');
 
-$mergedWithout = cli(['--tests=examples/resources', '--without=database', '--without=missing', '--plan']);
+$mergedWithout = cli(['plan', '--tests=examples/resources', '--without=database', '--without=missing']);
 checkSame(0, $mergedWithout['exit'], 'Repeated --without exits successfully.');
 check(!str_contains($mergedWithout['stdout'], 'Repository returns active users'), 'Repeated --without accumulates tags.');
 
@@ -1216,7 +1245,7 @@ $emptyTests = cli(['--tests=']);
 checkSame(2, $emptyTests['exit'], 'CLI refuses an empty --tests directory.');
 check(str_contains($emptyTests['stderr'], 'non-empty directory'), 'The empty --tests directory is reported.');
 
-$invalidRegex = cli(['--tests=examples/basic', '--filter=/[/']);
+$invalidRegex = cli(['--filter=/[/']);
 checkSame(2, $invalidRegex['exit'], 'CLI refuses an invalid --filter expression.');
 check(str_contains($invalidRegex['stderr'], 'InvalidArgumentException'), 'The CLI reports the exception class.');
 
@@ -1226,7 +1255,7 @@ file_put_contents(
     $bootstrap,
     '<?php file_put_contents(' . var_export($bootstrapMarker, true) . ', "loaded");',
 );
-$bootstrapped = cli(['--bootstrap=' . $bootstrap, '--tests=examples/resources', '--plan']);
+$bootstrapped = cli(['plan', '--bootstrap=' . $bootstrap, '--tests=examples/resources']);
 checkSame(0, $bootstrapped['exit'], 'CLI accepts a bootstrap file.');
 check(is_file($bootstrapMarker), 'CLI loads the bootstrap file before discovery.');
 

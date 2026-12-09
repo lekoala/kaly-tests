@@ -376,7 +376,7 @@ $datasetDeclaration = lineOf($targetFile, "test('dataset cases'");
 $datasetBody = lineOf($targetFile, 'expect($value)->toBe($value);');
 
 // File selection discovers one file only and exposes navigation metadata.
-$result = cli($root, [$target, '--plan', '--json=plan.json']);
+$result = cli($root, ['plan', $target, '--json=plan.json']);
 checkSame(0, $result['exit'], 'A positional file target plans successfully.');
 check(!is_file($root . '/tests/Addressing/other-loaded.txt'), 'File selection does not load unrelated definition files.');
 $plan = jsonDocument($root . '/plan.json');
@@ -414,7 +414,7 @@ checkSame(
 );
 
 // A targeted plan still performs no resource acquisition.
-$result = cli($root, ['tests/Addressing/ResourceTarget.test.php', '--plan']);
+$result = cli($root, ['plan', 'tests/Addressing/ResourceTarget.test.php']);
 checkSame(0, $result['exit'], 'A targeted resource plan succeeds.');
 check(!is_file($root . '/tests/acquired.txt'), 'Targeted planning does not acquire resources.');
 
@@ -436,69 +436,69 @@ unlink($root . '/tests/acquired.txt');
 
 // Declaration and callback-body lines select exactly one definition.
 foreach ([$inlineDeclaration, $inlineBody] as $line) {
-    $result = cli($root, [$target . ':' . $line, '--plan', '--json=line.json']);
+    $result = cli($root, ['plan', $target . ':' . $line, '--json=line.json']);
     checkSame(0, $result['exit'], 'A declaration or callback body line plans successfully.');
     $linePlan = jsonDocument($root . '/line.json');
     checkSame(1, count($linePlan['tests']), 'A source line selects one definition.');
     checkSame($target . '::inline multiline', $linePlan['tests'][0]['id'], 'A source line selects the inline definition.');
 }
 
-$result = cli($root, [$target . ':' . $arrowLine, '--plan', '--json=line.json']);
+$result = cli($root, ['plan', $target . ':' . $arrowLine, '--json=line.json']);
 checkSame(0, $result['exit'], 'An arrow function line plans successfully.');
 checkSame($target . '::arrow passes', jsonDocument($root . '/line.json')['tests'][0]['id'], 'An arrow function line selects its definition.');
 
-$result = cli($root, [$target . ':' . $sharedDeclaration, '--plan', '--json=line.json']);
+$result = cli($root, ['plan', $target . ':' . $sharedDeclaration, '--json=line.json']);
 checkSame(0, $result['exit'], 'A reusable callback declaration line plans successfully.');
 checkSame($target . '::shared callback', jsonDocument($root . '/line.json')['tests'][0]['id'], 'A declaration line selects a test whose callback lives elsewhere.');
 
 foreach ([$datasetDeclaration, $datasetBody] as $line) {
-    $result = cli($root, [$target . ':' . $line, '--plan', '--json=line.json']);
+    $result = cli($root, ['plan', $target . ':' . $line, '--json=line.json']);
     checkSame(0, $result['exit'], 'A dataset definition line plans successfully.');
     $linePlan = jsonDocument($root . '/line.json');
     checkSame(2, $linePlan['tests'][0]['cases'] ?? null, 'Line selection executes all dataset cases.');
 }
 
-$result = cli($root, [$target . ':1', '--plan']);
+$result = cli($root, ['plan', $target . ':1']);
 checkSame(2, $result['exit'], 'A location outside definitions is rejected.');
 checkContains('No test definition is declared', $result['stderr'], 'A missing location is explicit.');
 
 $ambiguousLine = lineOf($root . '/tests/Addressing/AmbiguousLine.test.php', 'same line one');
-$result = cli($root, ['tests/Addressing/AmbiguousLine.test.php:' . $ambiguousLine, '--plan']);
+$result = cli($root, ['plan', 'tests/Addressing/AmbiguousLine.test.php:' . $ambiguousLine]);
 checkSame(2, $result['exit'], 'An ambiguous location is rejected.');
 checkContains('Ambiguous source location', $result['stderr'], 'An ambiguous location diagnostic is explicit.');
 
 // Exact identities select definitions and cases literally, never by regex or substring.
-$result = cli($root, ['--id=' . $target . '::dataset cases', '--plan', '--json=id.json']);
+$result = cli($root, ['plan', '--id=' . $target . '::dataset cases', '--json=id.json']);
 checkSame(0, $result['exit'], 'An exact definition identity plans successfully.');
 $idPlan = jsonDocument($root . '/id.json');
 checkSame(2, $idPlan['tests'][0]['cases'] ?? null, 'An exact definition identity selects all dataset cases.');
 
 foreach (['#1', 'named'] as $caseName) {
-    $result = cli($root, ['--id=' . $target . '::dataset cases::' . $caseName, '--plan', '--json=id.json']);
+    $result = cli($root, ['plan', '--id=' . $target . '::dataset cases::' . $caseName, '--json=id.json']);
     checkSame(0, $result['exit'], 'An exact case identity plans successfully.');
     $idPlan = jsonDocument($root . '/id.json');
     checkSame([$target . '::dataset cases::' . $caseName], $idPlan['tests'][0]['caseIds'], 'An exact case identity selects one case.');
 }
 
-$result = cli($root, ['--id=' . $target . '::exact alpha', '--plan', '--json=id.json']);
+$result = cli($root, ['plan', '--id=' . $target . '::exact alpha', '--json=id.json']);
 checkSame(0, $result['exit'], 'An exact identity with a longer sibling succeeds.');
 $idPlan = jsonDocument($root . '/id.json');
 checkSame(1, count($idPlan['tests']), 'Exact identity selection does not use substring matching.');
 checkSame($target . '::exact alpha', $idPlan['tests'][0]['id'], 'The exact sibling is selected.');
 
-$result = cli($root, ['--id=' . $target . '::regex (one)', '--plan', '--json=id.json']);
+$result = cli($root, ['plan', '--id=' . $target . '::regex (one)', '--json=id.json']);
 checkSame(0, $result['exit'], 'An exact identity containing regex punctuation succeeds.');
 checkSame($target . '::regex (one)', jsonDocument($root . '/id.json')['tests'][0]['id'], 'Regex punctuation is literal in --id.');
 
-$result = cli($root, ['--id=' . $target . '::missing', '--plan']);
+$result = cli($root, ['plan', '--id=' . $target . '::missing']);
 checkSame(2, $result['exit'], 'An unknown exact identity is rejected.');
 checkContains('Unknown exact test or case identity', $result['stderr'], 'An unknown identity diagnostic is explicit.');
 
-$result = cli($root, ['--id=tests/Addressing/IdentityCollision.test.php::shared::child', '--plan']);
+$result = cli($root, ['plan', '--id=tests/Addressing/IdentityCollision.test.php::shared::child']);
 checkSame(2, $result['exit'], 'An ambiguous exact identity is rejected.');
 checkContains('Ambiguous exact identity', $result['stderr'], 'An ambiguous identity diagnostic is explicit.');
 
-$result = cli($root, ['--id=missing-identity', '--plan']);
+$result = cli($root, ['plan', '--id=missing-identity']);
 checkSame(2, $result['exit'], 'An identity without a file separator is rejected.');
 
 // Sequential and parallel targeted execution expose the same logical results and locations.
@@ -521,11 +521,11 @@ checkSame(
 );
 
 // Moving a definition changes navigation metadata, not its logical identity.
-$result = cli($root, ['tests/Addressing/Moving.test.php', '--plan', '--json=moving-before.json']);
+$result = cli($root, ['plan', 'tests/Addressing/Moving.test.php', '--json=moving-before.json']);
 checkSame(0, $result['exit'], 'The initial moving fixture plans successfully.');
 $before = jsonDocument($root . '/moving-before.json')['tests'][0];
 put($root, 'tests/Addressing/Moving.test.php', str_replace('return test(', "\n\n\nreturn test(", $initialMoving));
-$result = cli($root, ['tests/Addressing/Moving.test.php', '--plan', '--json=moving-after.json']);
+$result = cli($root, ['plan', 'tests/Addressing/Moving.test.php', '--json=moving-after.json']);
 checkSame(0, $result['exit'], 'The moved fixture plans successfully.');
 $after = jsonDocument($root . '/moving-after.json')['tests'][0];
 checkSame($before['id'], $after['id'], 'Moving a definition does not change its logical identity.');
@@ -533,7 +533,7 @@ check($after['line'] > $before['line'], 'Moving a definition updates its navigat
 
 // Exact identities preserve whitespace and can be round-tripped from a JSON plan.
 $whitespaceFile = 'tests/Addressing/WhitespaceTarget.test.php';
-$result = cli($root, ['--id=' . $whitespaceFile . ':: spaced identity ', '--plan', '--json=whitespace-plan.json']);
+$result = cli($root, ['plan', '--id=' . $whitespaceFile . ':: spaced identity ', '--json=whitespace-plan.json']);
 checkSame(0, $result['exit'], 'An exact identity with significant whitespace plans successfully.');
 $whitespacePlan = jsonDocument($root . '/whitespace-plan.json');
 $whitespaceId = $whitespacePlan['tests'][0]['id'];
@@ -593,7 +593,7 @@ checkSame(
 );
 
 // Lexical target paths are canonicalized before resource lookup, while filesystem aliases still resolve source lines.
-$result = cli($root, ['tests/Decoy/../Addressing/Target.test.php:' . $inlineDeclaration, '--plan', '--json=canonical-target.json']);
+$result = cli($root, ['plan', 'tests/Decoy/../Addressing/Target.test.php:' . $inlineDeclaration, '--json=canonical-target.json']);
 checkSame(0, $result['exit'], 'A lexical parent segment in a positional target is canonicalized.');
 check(!is_file($root . '/tests/Decoy/decoy-loaded.txt'), 'A canonicalized target does not load an unrelated composition.');
 checkSame(
@@ -609,16 +609,16 @@ checkSame(
 
 if (PHP_OS_FAMILY !== 'Windows') {
     check(symlink('Target.test.php', $root . '/tests/Addressing/Alias.test.php'), 'The alias fixture symlink is created.');
-    $result = cli($root, ['tests/Addressing/Alias.test.php:' . $inlineDeclaration, '--plan', '--json=alias.json']);
+    $result = cli($root, ['plan', 'tests/Addressing/Alias.test.php:' . $inlineDeclaration, '--json=alias.json']);
     checkSame(0, $result['exit'], 'A symlinked positional target still resolves its declaration line.');
     checkSame(1, count(jsonDocument($root . '/alias.json')['tests']), 'A symlinked positional target selects one definition.');
 }
 
 // Windows separators are normalized, and a drive letter is not mistaken for a line separator.
-$result = cli($root, ['tests\\Addressing\\Target.test.php:' . $inlineDeclaration, '--plan', '--json=windows.json']);
+$result = cli($root, ['plan', 'tests\\Addressing\\Target.test.php:' . $inlineDeclaration, '--json=windows.json']);
 checkSame(0, $result['exit'], 'Windows relative separators are accepted.');
 checkSame($target . '::inline multiline', jsonDocument($root . '/windows.json')['tests'][0]['id'], 'Windows separators resolve the same definition.');
-$result = cli($root, ['C:\\missing\\tests\\Target.test.php:42', '--plan']);
+$result = cli($root, ['plan', 'C:\\missing\\tests\\Target.test.php:42']);
 checkSame(2, $result['exit'], 'A missing Windows drive path is rejected.');
 checkContains('Targeted test file not found', $result['stderr'], 'A Windows drive letter does not become a line separator.');
 

@@ -163,15 +163,26 @@ final class Application
     private function execute(array $argv): int
     {
         $arguments = array_slice($argv, 1);
+        $command = 'run';
 
-        if ($this->mutationModeRequested($arguments)) {
+        if (($arguments[0] ?? null) === 'run' || ($arguments[0] ?? null) === 'plan' || ($arguments[0] ?? null) === 'catalog') {
+            $command = array_shift($arguments);
+        }
+
+        if (($arguments[0] ?? null) === 'mutate') {
+            array_shift($arguments);
+
             return (new MutationCommand(
                 $this->root,
                 $this->resolveBinaryPath($argv[0] ?? null),
             ))->run($arguments);
         }
 
-        $options = $this->parse($arguments);
+        if ($this->mutationModeRequested($arguments)) {
+            throw new InvalidArgumentException('Mutation proof uses the mutate command: kaly-tests mutate FILE:LINE [test selection options].');
+        }
+
+        $options = $this->parse($arguments, $command === 'plan', $command === 'catalog');
 
         // Hidden worker mode: skip supervisor setup and run the worker loop.
         if ($options['workerDir'] !== null) {
@@ -220,7 +231,7 @@ final class Application
         }
 
         if ($options['catalogCheck'] && $catalog === null) {
-            throw new InvalidArgumentException('--catalog-check requires an available catalog.');
+            throw new InvalidArgumentException('The catalog command requires an available catalog.');
         }
 
         // --id=Q04 names a catalog scenario rather than an execution identity.
@@ -864,7 +875,7 @@ final class Application
      *   help: bool
      * }
      */
-    private function parse(array $arguments): array
+    private function parse(array $arguments, bool $planMode = false, bool $catalogMode = false): array
     {
         $options = [
             'tests' => 'tests',
@@ -879,7 +890,7 @@ final class Application
             'filter' => null,
             'without' => [],
             'requires' => [],
-            'plan' => false,
+            'plan' => $planMode,
             'json' => null,
             'junit' => null,
             'workers' => 1,
@@ -892,7 +903,7 @@ final class Application
             'id' => null,
             'catalog' => null,
             'noCatalog' => false,
-            'catalogCheck' => false,
+            'catalogCheck' => $catalogMode,
             'requireComplete' => false,
             'workersExplicit' => false,
             'workerTimeoutExplicit' => false,
@@ -902,11 +913,6 @@ final class Application
         ];
 
         foreach ($arguments as $argument) {
-            if ($argument === '--plan') {
-                $options['plan'] = true;
-                continue;
-            }
-
             if ($argument === '--changed') {
                 $options['changed'] = true;
                 $options['changedRef'] = null;
@@ -995,11 +1001,6 @@ final class Application
                 continue;
             }
 
-            if ($argument === '--catalog-check') {
-                $options['catalogCheck'] = true;
-                continue;
-            }
-
             if ($argument === '--require-complete') {
                 $options['requireComplete'] = true;
                 continue;
@@ -1084,16 +1085,49 @@ final class Application
             throw new InvalidArgumentException('A positional test target or --id cannot be combined with --without or --requires.');
         }
 
+        if ($options['filter'] !== null && $options['changed']) {
+            throw new InvalidArgumentException('--filter is a standalone scope and cannot be combined with --changed.');
+        }
+
+        if ($options['filter'] !== null && $options['testsExplicit']) {
+            throw new InvalidArgumentException('--filter is a standalone scope and cannot be combined with --tests.');
+        }
+
+        if ($options['filter'] !== null && ($options['without'] !== [] || $options['requires'] !== [])) {
+            throw new InvalidArgumentException('--filter is a standalone scope and cannot be combined with --without or --requires.');
+        }
+
+        if ($options['plan']) {
+            $planOnlyOptions = [];
+
+            foreach ([
+                '--junit' => $options['junit'] !== null,
+                '--events' => $options['events'] !== null,
+                '--progress' => $options['progress'],
+                '--workers' => $options['workersExplicit'],
+                '--worker-timeout' => $options['workerTimeoutExplicit'],
+                '--slowest' => $options['slowestExplicit'],
+            ] as $option => $used) {
+                if ($used) {
+                    $planOnlyOptions[] = $option;
+                }
+            }
+
+            if ($planOnlyOptions !== []) {
+                throw new InvalidArgumentException('Plan inspection cannot use execution-only options: ' . implode(', ', $planOnlyOptions) . '.');
+            }
+        }
+
         if ($options['catalog'] !== null && $options['noCatalog']) {
             throw new InvalidArgumentException('--catalog cannot be combined with --no-catalog.');
         }
 
         if ($options['catalogCheck'] && $options['noCatalog']) {
-            throw new InvalidArgumentException('--catalog-check cannot be combined with --no-catalog.');
+            throw new InvalidArgumentException('The catalog command cannot be combined with --no-catalog.');
         }
 
         if ($options['requireComplete'] && !$options['catalogCheck']) {
-            throw new InvalidArgumentException('--require-complete requires --catalog-check.');
+            throw new InvalidArgumentException('--require-complete requires the catalog command.');
         }
 
         if ($options['catalogCheck']) {
@@ -1124,7 +1158,6 @@ final class Application
             }
 
             foreach ([
-                '--plan' => $options['plan'],
                 '--workers' => $options['workersExplicit'],
                 '--junit' => $options['junit'] !== null,
                 '--events' => $options['events'] !== null,
@@ -1139,7 +1172,7 @@ final class Application
 
             if ($restrictions !== []) {
                 throw new InvalidArgumentException(
-                    '--catalog-check requires the complete unrestricted inventory and cannot be combined with: '
+                    'The catalog command requires the complete unrestricted inventory and cannot be combined with: '
                     . implode(', ', $restrictions) . '.',
                 );
             }
@@ -1966,7 +1999,7 @@ final class Application
 
     /**
      * Reports a selection that planned no case, in text and optionally
-     * JSON/JUnit. With --plan it writes the plan document instead.
+     * JSON/JUnit. With the plan command it writes the plan document instead.
      *
      * @param array<string, float> $phases
      * @param array{selection: string, inventoryRestricted: bool, filtered: bool} $scope
@@ -2147,7 +2180,11 @@ final class Application
     private function usage(): string
     {
         return <<<'TEXT'
-Usage: kaly-tests [options] [FILE[:LINE]]
+Usage:
+  kaly-tests [run] [options] [FILE[:LINE]]
+  kaly-tests plan [options] [FILE[:LINE]]
+  kaly-tests catalog [--catalog=FILE] [--require-complete] [--json=FILE]
+  kaly-tests mutate FILE:LINE|FILE:START-END [test selection options]
 
   FILE[:LINE]           Run one test file, or the single definition at LINE
   --id=ID               Run one exact test or dataset case identity (FILE::NAME[::CASE]),
@@ -2157,31 +2194,25 @@ Usage: kaly-tests [options] [FILE[:LINE]]
   --resources=FILE      Resource definitions (default: <tests>/resources.php)
   --selection=FILE      Selection configuration (default: <tests>/selection.php)
   --changed[=REF]       Run tests affected by workspace changes (or changes since REF)
-  --filter=REGEX        Run cases whose id matches (no match is an error)
+  --filter=REGEX        Run cases whose id matches; standalone scope, no match is an error
   --without=TAG[,TAG]   Skip tests using any of these resource tags
   --requires=TAG[,TAG]  Run only tests using all of these tags
   --catalog=FILE        Load a Markdown test catalog (default: tests/catalog.md when present)
   --no-catalog          Disable test catalog loading
-  --catalog-check       Inspect catalog implementation completeness without executing tests
-                        (rejects selection, targeting and execution options)
-  --require-complete    Fail --catalog-check when documented scenarios are missing
-  --plan                Print the plan without executing or acquiring resources
-  --mutate=FILE:LINE    Mutate supported operators on LINE while
-                        running the selected tests in isolated proof executions
-  --mutate=FILE:START-END
-                        Mutate supported operators in a targeted line range
-  --require-detected    With --mutate, fail when any generated mutation survives
-  --mutation-timeout=SEC
-                        With --mutate, bound each isolated execution (default: 30)
+  --require-complete    Fail catalog inspection when documented scenarios are missing
   --workers=N           Number of parallel worker processes (default: 1)
   --worker-timeout=SEC  Worker inactivity timeout in seconds (default: 600, 0 disables)
-  --json=FILE           Write a JSON report (a plan document with --plan)
-  --junit=FILE          Write a JUnit XML report (ignored with --plan)
+  --json=FILE           Write a JSON report (a plan document with the plan command)
+  --junit=FILE          Write a JUnit XML report
   --events=FILE         Write incremental NDJSON execution events
   --progress            Write throttled progress to stderr
   --slowest=N           Display the N slowest executed cases (default: 5, 0 disables)
   --bootstrap=FILE      Load a project bootstrap before discovery
   --help                Show this help
+
+Plan inspection accepts composition and selection options plus --json; it
+rejects execution reports, events, progress and worker configuration. Catalog
+inspection accepts only catalog configuration, --require-complete and --json.
 
 TEXT;
     }
