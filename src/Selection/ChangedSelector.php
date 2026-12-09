@@ -469,21 +469,19 @@ final class ChangedSelector
         $absoluteRoot = $root . ($relativeRoot === '' ? '' : '/' . $relativeRoot);
         $displayRoot = $relativeRoot === '' ? '.' : $relativeRoot;
 
-        if (!is_dir($absoluteRoot)) {
-            throw new SelectionError('Module root required by module declarations does not exist: ' . $displayRoot);
-        }
-
-        $entries = scandir($absoluteRoot);
-
-        if ($entries === false) {
-            throw new SelectionError('Module root required by module declarations cannot be read: ' . $displayRoot);
-        }
-
         $modules = [];
 
-        foreach ($entries as $entry) {
-            if ($entry !== '.' && $entry !== '..' && is_dir($absoluteRoot . '/' . $entry)) {
-                $modules[] = $entry;
+        if (is_dir($absoluteRoot)) {
+            $entries = scandir($absoluteRoot);
+
+            if ($entries === false) {
+                throw new SelectionError('Module root required by module declarations cannot be read: ' . $displayRoot);
+            }
+
+            foreach ($entries as $entry) {
+                if ($entry !== '.' && $entry !== '..' && is_dir($absoluteRoot . '/' . $entry)) {
+                    $modules[] = $entry;
+                }
             }
         }
 
