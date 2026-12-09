@@ -349,7 +349,7 @@ final class Application
             $selectionStartedAt = hrtime(true);
             $changes = (new GitChanges())->read($this->root, $options['changedRef']);
             $selector = new ChangedSelector($selectionConfig, $inventoryDirectories);
-            $selection = $selector->select($changes, [], $this->root);
+            $selection = $selector->select($changes, $this->root);
 
             $selectionMs = (hrtime(true) - $selectionStartedAt) / 1_000_000;
 

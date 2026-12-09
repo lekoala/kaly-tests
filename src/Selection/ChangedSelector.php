@@ -26,9 +26,7 @@ use function sort;
 use function str_ends_with;
 use function str_replace;
 use function str_starts_with;
-use function strcasecmp;
 use function strlen;
-use function strtolower;
 use function substr;
 
 /**
@@ -58,9 +56,8 @@ final class ChangedSelector
 
     /**
      * @param list<Change> $changes
-     * @param list<string> $previousFailures
      */
-    public function select(array $changes, array $previousFailures, string $root): Selection
+    public function select(array $changes, string $root): Selection
     {
         $root = rtrim(str_replace('\\', '/', $root), '/');
         $testDirectories = $this->inventoryDirectories();
@@ -93,15 +90,10 @@ final class ChangedSelector
         $selectPrefix = static function (string $prefix, string $reason) use ($inventory, &$selected): bool {
             $found = false;
             $base = rtrim($prefix, '/');
-            $caseInsensitive = PHP_OS_FAMILY === 'Windows';
-            $baseKey = $caseInsensitive ? strtolower($base) : $base;
-
             foreach ($inventory as $file) {
                 // A target is a directory prefix or an exact test file; `.`
                 // is the explicit workspace-root prefix.
-                $fileKey = $caseInsensitive ? strtolower($file) : $file;
-
-                if ($base !== '.' && $fileKey !== $baseKey && !str_starts_with($fileKey, $baseKey . '/')) {
+                if ($base !== '.' && $file !== $base && !str_starts_with($file, $base . '/')) {
                     continue;
                 }
 
@@ -165,25 +157,6 @@ final class ChangedSelector
                 continue;
             }
 
-            if ($this->isDocumentation($path) && ($oldPath === null || $this->isDocumentation($oldPath))) {
-                // A mapped source may contain documentation-like assets, such
-                // as Markdown mail templates. The map is explicit, so it wins
-                // over the generic documentation exclusion.
-                if ($change->status === Change::MODIFIED || $change->status === Change::ADDED) {
-                    $mapped = $this->selectMappedPath($path, $maps, $selectPrefix);
-
-                    if ($mapped['matched']) {
-                        if ($mapped['missing'] !== []) {
-                            $markFull('mapped target has no tests: ' . implode(', ', $mapped['missing']) . ' (' . $path . ')');
-                        } elseif (($module = $this->moduleOfSourcePath($path)) !== null) {
-                            $this->selectConsumers($module, $dependencies, $maps, $selectPrefix, $markFull);
-                        }
-                    }
-                }
-
-                continue;
-            }
-
             // A support file moved out of the test directory is a deletion of
             // that support file: check the old path too.
             if ($isUnderTest($path) || ($oldPath !== null && $isUnderTest($oldPath))) {
@@ -195,28 +168,27 @@ final class ChangedSelector
 
             if ($mapped['missing'] !== []) {
                 $markFull('mapped target has no tests: ' . implode(', ', $mapped['missing']) . ' (' . $path . ')');
-                continue;
             }
 
-            if ($mapped['selected']) {
-                if (($module = $this->moduleOfSourcePath($path)) !== null) {
-                    $this->selectConsumers($module, $dependencies, $maps, $selectPrefix, $markFull);
-                }
+            $selectedImpact = $mapped['selected'];
 
+            // Documentation is inert unless an explicit map makes it relevant.
+            // Module conventions do not reclassify documentation as behavioral
+            // source; an explicit map or invalidation path remains the way to
+            // declare that a Markdown asset participates in behavior.
+            if (!$mapped['matched'] && $this->isDocumentation($path) && ($oldPath === null || $this->isDocumentation($oldPath))) {
                 continue;
             }
 
             if (($module = $this->moduleOfSourcePath($path)) !== null) {
-                $selectedModule = false;
-
                 $missingModuleTargets = [];
 
-                foreach ($this->testPrefixEntriesForModule($module, $maps) as $entry) {
+                foreach ($this->impactTargetsForModule($module, $maps) as $entry) {
                     $found = $selectPrefix(
                         $entry['prefix'],
                         'module ' . $module . ' (' . $path . ')',
                     );
-                    $selectedModule = $found || $selectedModule;
+                    $selectedImpact = $found || $selectedImpact;
 
                     if (!$found && $entry['explicit']) {
                         $missingModuleTargets[] = $entry['prefix'];
@@ -228,12 +200,17 @@ final class ChangedSelector
                 }
 
                 $selectedConsumers = $this->selectConsumers($module, $dependencies, $maps, $selectPrefix, $markFull);
+                $selectedImpact = $selectedConsumers || $selectedImpact;
 
-                if (!$selectedModule && !$selectedConsumers) {
+                if (!$selectedImpact && $mapped['missing'] === []) {
                     $markFull('source module has no tests or consumers: ' . $module);
                     $unclassified[] = $path;
                 }
 
+                continue;
+            }
+
+            if ($selectedImpact || $mapped['missing'] !== []) {
                 continue;
             }
 
@@ -249,22 +226,6 @@ final class ChangedSelector
 
             $markFull('unclassified change: ' . $path);
             $unclassified[] = $path;
-        }
-
-        foreach ($previousFailures as $testId) {
-            $file = TestSource::canonicalPath(explode('::', $testId, 2)[0]);
-
-            if (!$this->isUnderTestDirectory($file, $testDirectories)) {
-                continue;
-            }
-
-            if (!is_file($root . '/' . $file)) {
-                $warnings[] = 'Previous failure no longer exists: ' . $testId;
-
-                continue;
-            }
-
-            $selectFile($file, 'previous failure');
         }
 
         if ($fullReasons !== []) {
@@ -319,31 +280,6 @@ final class ChangedSelector
     }
 
     /**
-     * Selects the whole inventory, used when the previous run was incomplete.
-     *
-     * @param list<Change> $changes
-     */
-    public function fullSelection(array $changes, string $reason, string $root): Selection
-    {
-        $root = rtrim(str_replace('\\', '/', $root), '/');
-        /** @var list<string> $inventory */
-        $inventory = $this->inventory($this->inventoryDirectories(), $root);
-
-        if ($inventory === []) {
-            throw new SelectionError('A full run is required but no test files were found.');
-        }
-
-        /** @var array<string, list<string>> $reasons */
-        $reasons = [];
-
-        foreach ($inventory as $file) {
-            $reasons[$file] = [$reason];
-        }
-
-        return new Selection($inventory, $changes, $reasons, true, [$reason], [], []);
-    }
-
-    /**
      * @param callable(string, string): void $selectFile
      * @param callable(string, string): bool $selectPrefix
      * @param list<string> $warnings
@@ -363,7 +299,7 @@ final class ChangedSelector
             $module = $this->moduleOfPath($oldPath ?? $change->path);
 
             if ($module !== null) {
-                foreach ($this->deletionTestPrefixesForModule($module, $this->config->maps()) as $prefix) {
+                foreach ($this->deletionImpactTargetsForModule($module, $this->config->maps()) as $prefix) {
                     $selectPrefix($prefix, 'test file deleted: ' . $change->path);
                 }
             }
@@ -462,33 +398,26 @@ final class ChangedSelector
     }
 
     /**
-     * A module's tests may live in every configured test directory. An
-     * explicit map for src/<module> replaces those default prefixes.
+     * Module conventions and explicit maps are additive impact edges. An
+     * explicit missing target widens selection; an absent conventional target
+     * does not because module conventions are generated rather than declared.
      *
      * @param list<array{source: string, target: string}> $maps
      * @return list<array{prefix: string, explicit: bool}>
      */
-    private function testPrefixEntriesForModule(string $module, array $maps): array
+    private function impactTargetsForModule(string $module, array $maps): array
     {
-        $prefixes = $this->explicitTestTargetsForModule($module, $maps);
-
-        if ($prefixes !== []) {
-            $entries = [];
-
-            foreach ($prefixes as $prefix) {
-                $entries[] = ['prefix' => $prefix, 'explicit' => true];
-            }
-
-            return $entries;
-        }
-
         $entries = [];
 
         foreach ($this->defaultTestPrefixesForModule($module) as $prefix) {
-            $entries[] = ['prefix' => $prefix, 'explicit' => false];
+            $entries[$prefix] = ['prefix' => $prefix, 'explicit' => false];
         }
 
-        return $entries;
+        foreach ($this->explicitTestTargetsForModule($module, $maps) as $prefix) {
+            $entries[$prefix] = ['prefix' => $prefix, 'explicit' => true];
+        }
+
+        return array_values($entries);
     }
 
     /**
@@ -498,12 +427,12 @@ final class ChangedSelector
      * @param list<array{source: string, target: string}> $maps
      * @return list<string>
      */
-    private function deletionTestPrefixesForModule(string $module, array $maps): array
+    private function deletionImpactTargetsForModule(string $module, array $maps): array
     {
-        return array_values(array_unique(array_merge(
-            $this->defaultTestPrefixesForModule($module),
-            $this->explicitTestTargetsForModule($module, $maps),
-        )));
+        return array_values(array_map(
+            static fn (array $entry): string => $entry['prefix'],
+            $this->impactTargetsForModule($module, $maps),
+        ));
     }
 
     /**
@@ -517,9 +446,7 @@ final class ChangedSelector
 
         foreach ($maps as $map) {
             $mapSource = $this->pathPrefix($map['source']);
-            $sameSource = PHP_OS_FAMILY === 'Windows'
-                ? strcasecmp($mapSource, $source) === 0
-                : $mapSource === $source;
+            $sameSource = $mapSource === $source;
 
             if ($sameSource && !in_array($map['target'], $targets, true)) {
                 $targets[] = $map['target'];
@@ -553,7 +480,7 @@ final class ChangedSelector
         $missingTargets = [];
 
         foreach ($this->modulesDependingOn($module, $dependencies) as $consumer) {
-            foreach ($this->testPrefixEntriesForModule($consumer, $maps) as $entry) {
+            foreach ($this->impactTargetsForModule($consumer, $maps) as $entry) {
                 $found = $selectPrefix(
                     $entry['prefix'],
                     'module dependency ' . $consumer . ' -> ' . $module,
@@ -620,7 +547,7 @@ final class ChangedSelector
     /** @param list<array{source: string, target: string}> $maps */
     private function isSourcePath(string $path, array $maps): bool
     {
-        if (str_starts_with($path, $this->moduleRootPrefix()) || str_starts_with($path, 'templates/')) {
+        if (str_starts_with($path, $this->moduleRootPrefix())) {
             return true;
         }
 
@@ -700,7 +627,7 @@ final class ChangedSelector
     {
         $result = [];
         $queue = [$module];
-        $seen = [$this->moduleIdentityKey($module) => true];
+        $seen = [$module => true];
 
         while ($queue !== []) {
             $current = array_shift($queue);
@@ -716,10 +643,8 @@ final class ChangedSelector
                     }
                 }
 
-                $consumerKey = $this->moduleIdentityKey($consumer);
-
-                if ($dependsOnCurrent && !isset($seen[$consumerKey])) {
-                    $seen[$consumerKey] = true;
+                if ($dependsOnCurrent && !isset($seen[$consumer])) {
+                    $seen[$consumer] = true;
                     $result[] = $consumer;
                     $queue[] = $consumer;
                 }
@@ -731,12 +656,7 @@ final class ChangedSelector
 
     private function sameModuleName(string $left, string $right): bool
     {
-        return PHP_OS_FAMILY === 'Windows' ? strcasecmp($left, $right) === 0 : $left === $right;
-    }
-
-    private function moduleIdentityKey(string $module): string
-    {
-        return PHP_OS_FAMILY === 'Windows' ? strtolower($module) : $module;
+        return $left === $right;
     }
 
     /** @return list<string> */

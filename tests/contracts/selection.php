@@ -180,9 +180,9 @@ PHP);
     return [$root, $config];
 }
 
-function select(string $root, SelectionConfig $config, ?string $ref = null, array $previous = []): Selection
+function select(string $root, SelectionConfig $config, ?string $ref = null): Selection
 {
-    return (new ChangedSelector($config))->select((new GitChanges())->read($root, $ref), $previous, $root);
+    return (new ChangedSelector($config))->select((new GitChanges())->read($root, $ref), $root);
 }
 
 /** @return array{0: string, 1: SelectionConfig} */
@@ -338,7 +338,7 @@ $config = SelectionConfig::create()
     ->module('Booking');
 put($root, 'modules/Booking/Page.php', "<?php // changed\n");
 $selection = select($root, $config);
-checkSame(['tests/View/List.test.php'], $selection->files, 'An explicit map is matched against the configurable module root.');
+checkSame(['tests/Booking/Other.test.php', 'tests/Booking/Service.test.php', 'tests/View/List.test.php'], $selection->files, 'An explicit module map adds to the conventional module impact.');
 git($root, ['add', 'modules/Booking/Page.php']);
 git($root, ['commit', '-m', 'add module file']);
 git($root, ['mv', 'modules/Booking/Page.php', 'modules/Booking/Renamed.php']);
@@ -471,11 +471,7 @@ $config = SelectionConfig::create()->tests('tests')->module('booking', 'Shared')
 put($root, 'src/Shared/Util.php', "<?php // case probe\n");
 $selection = select($root, $config);
 
-if (PHP_OS_FAMILY === 'Windows') {
-    checkContains('tests/Booking/Service.test.php', implode(',', $selection->files), 'Module dependency matching is case-insensitive on Windows.');
-} else {
-    check(!in_array('tests/Booking/Service.test.php', $selection->files, true), 'Module dependency matching stays case-sensitive outside Windows.');
-}
+check(!in_array('tests/Booking/Service.test.php', $selection->files, true), 'Module dependency matching uses one case-sensitive Git-path contract.');
 
 [$root] = repository();
 $config = SelectionConfig::create()->tests('tests')->map('src/Booking', 'tests/Custom')->module('booking', 'Shared');
@@ -485,11 +481,7 @@ git($root, ['commit', '-m', 'add custom consumer test']);
 put($root, 'src/Shared/Util.php', "<?php // mapped case probe\n");
 $selection = select($root, $config);
 
-if (PHP_OS_FAMILY === 'Windows') {
-    checkContains('tests/Custom/Consumer.test.php', implode(',', $selection->files), 'A differently cased consumer uses its explicit map on Windows.');
-} else {
-    check(!in_array('tests/Custom/Consumer.test.php', $selection->files, true), 'A differently cased consumer does not use a case-mismatched map outside Windows.');
-}
+check(!in_array('tests/Custom/Consumer.test.php', $selection->files, true), 'A differently cased consumer does not use a case-mismatched map.');
 
 [$root] = repository();
 put($root, 'src/2025/Service.php', "<?php\n");
@@ -503,6 +495,12 @@ put($root, 'src/Shared/Util.php', "<?php // numeric module probe\n");
 $selection = select($root, $config);
 checkContains('tests/2025/Service.test.php', implode(',', $selection->files), 'A numeric module name participates in dependency selection.');
 checkContains('tests/2026/Consumer.test.php', implode(',', $selection->files), 'Numeric module dependencies remain transitive.');
+
+[$root, $config] = repository();
+put($root, 'src/Booking/README.md', "# Booking notes\n");
+$selection = select($root, $config);
+check($selection->isEmpty(), 'Module-owned documentation without an explicit impact edge is inert.');
+check(!$selection->fullRun, 'Module-owned documentation does not force a full run.');
 
 [$root] = repository();
 $config = SelectionConfig::create()
@@ -612,7 +610,7 @@ $selection = select($root, $config);
 checkContains('spec/Booking/Booking.test.php', implode(',', $selection->files), 'A deleted test in a custom directory selects its module.');
 
 [$root] = repository();
-$moduleMapSource = PHP_OS_FAMILY === 'Windows' ? 'src/BOOKING' : 'src/Booking';
+$moduleMapSource = 'src/Booking';
 $config = SelectionConfig::create()
     ->tests('tests')
     ->map($moduleMapSource, 'tests/Booking/Other.test.php');
@@ -788,23 +786,6 @@ git($root, ['add', '-A']);
 git($root, ['commit', '-m', 'billing']);
 $selection = select($root, $config, 'HEAD~1');
 checkSame(['tests/Billing/Invoice.test.php'], $selection->files, '--changed=REF reads committed changes since the merge base.');
-
-[$root, $config] = repository();
-$selection = select($root, $config, null, ['tests/Booking/Service.test.php::booking passes']);
-checkSame(['tests/Booking/Service.test.php'], $selection->files, 'A previous failure is reintegrated.');
-checkContains('previous failure', implode(' ', $selection->reasons['tests/Booking/Service.test.php']), 'The previous-failure reason is explicit.');
-
-[$root, $config] = repository();
-$selection = (new ChangedSelector($config, ['./tests/Booking/']))->select([], [
-    'tests/Booking/Service.test.php::booking passes',
-    'tests/Billing/Invoice.test.php::billing passes',
-], $root);
-checkSame(['tests/Booking/Service.test.php'], $selection->files, 'A previous failure outside the inventory restriction is not reintegrated.');
-
-[$root, $config] = repository();
-$selection = select($root, $config, null, ['tests/Gone/Gone.test.php::gone']);
-check($selection->isEmpty(), 'A missing previous failure is not selected.');
-checkContains('no longer exists', implode(' ', $selection->warnings), 'A missing previous failure is reported.');
 
 // ---------------------------------------------------------------------------
 // CLI integration

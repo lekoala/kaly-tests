@@ -23,6 +23,10 @@
 
 ### Changed
 
+- Unified changed-file selection around additive impact edges: explicit maps no
+  longer replace conventional module impact, module-owned documentation remains
+  inert unless explicitly mapped, and module/path matching uses one
+  case-sensitive Git-path contract on every platform.
 - Semantic web testing and targeted mutation proof are documented as supported,
   narrowly scoped features rather than feature-level experiments. The project
   remains `0.x`.

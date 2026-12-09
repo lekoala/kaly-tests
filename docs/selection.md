@@ -111,14 +111,13 @@ Module names are single workspace path segments: empty, whitespace-padded,
 dotted or separator-containing names are configuration errors, as are empty or
 self dependencies. Names are matched against `<moduleRoot>/<module>/`; the root
 is `src` unless `moduleRoot()` configures another convention such as `modules`
-(or `.` for first-level workspace directories). Dependency matching is
-case-insensitive on Windows and case-sensitive elsewhere. A change
-to `src/Booking/...` (or `modules/Booking/...` with that configuration) selects
-`<test-directory>/Booking/...` in every configured test
-directory. A dependency declaration selects the consumer's test prefix
-transitively, even when a directory map matched first. This is why the
-mapped-module test exists: a binding or shared-module change must not disappear
-behind an earlier mapping.
+(or `.` for first-level workspace directories). Module names and paths use one
+case-sensitive Git-path contract on every platform. A change to
+`src/Booking/...` (or `modules/Booking/...` with that configuration) selects
+`<test-directory>/Booking/...` in every configured test directory. This
+conventional impact is additive with every matching `map()`: an explicit map
+adds its target but never replaces the conventional module target. A dependency
+declaration likewise adds the consumer's test impact transitively.
 
 The directories declared by `tests()` are the default inventory in every mode.
 An explicit `--tests=DIR` restricts the inventory to that path for the
@@ -169,8 +168,8 @@ counts as full inventory validation.
   see [Exploration](exploration.md#where-probes-live). A support file renamed
   out of the test directory is treated as a deletion and also forces a full
   run.
-- A deletion or rename under the configured module root, `templates/` or a
-  mapped source forces a full run, including a mapped Markdown asset moved to
+- A deletion or rename under the configured module root or a mapped source
+  forces a full run, including a mapped Markdown asset moved to
   an ignored path and a source file renamed to `*.test.php`. Both paths of a
   rename are inspected before the test-file and documentation exclusions.
 - A change to a source module with no selected tests and no consumers forces a
@@ -180,8 +179,9 @@ counts as full inventory validation.
   irrelevant. The same conservative widening applies when dependency propagation
   reaches a consumer whose explicit module map target contains no test.
 - Unclassified changes outside known conventions force a full run.
-- Markdown files and `docs/` are ignored, unless the same change also touches a
-  non-documentation path. An explicit `invalidateOn()` path wins over this
+- Markdown files and `docs/` are inert when no explicit `map()` matches them,
+  including documentation stored inside a source module. A mapped Markdown
+  asset is not inert. An explicit `invalidateOn()` path also wins over this
   exclusion, so `config/rules.md` can still force a full run.
 - `.kaly-tests/` is local engine state and is ignored.
 - The following paths force a full run by default: `composer.json`,
