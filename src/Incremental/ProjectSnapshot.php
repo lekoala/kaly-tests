@@ -28,7 +28,13 @@ final class ProjectSnapshot
         $seen = [];
 
         $files = (new GitChanges())->files($root);
-        $inventory = array_fill_keys($files, true);
+        $inventory = [];
+
+        foreach ($files as $relative) {
+            if (!str_starts_with($relative, '.kaly-tests/') && !isset($excluded[$relative])) {
+                $inventory[$relative] = true;
+            }
+        }
 
         foreach ($files as $relative) {
             // Git should not duplicate paths, but an untracked/cached overlap or
