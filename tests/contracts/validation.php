@@ -382,6 +382,19 @@ if ($externalLinkCreated) {
     $directoryAliasRun = runCli($directoryAliasRoot, $baseArgs);
     checkSame(0, $directoryAliasRun['exit'], 'Incremental validation accepts a fully owned directory-alias chain.');
 
+    $repeatedAliasRoot = makeProject();
+    putFile($repeatedAliasRoot, 'real/Inside.php', '<?php // owned repeated target');
+    symlink($repeatedAliasRoot . '/real', $repeatedAliasRoot . '/src/RealDir');
+    symlink($repeatedAliasRoot . '/src/RealDir/../src/RealDir/Inside.php', $repeatedAliasRoot . '/src/Repeated.php');
+    $repeatedAliasRun = runCli($repeatedAliasRoot, $baseArgs);
+    checkSame(0, $repeatedAliasRun['exit'], 'Incremental validation accepts a repeated owned directory alias that is not a cycle.');
+
+    $absoluteAliasRoot = makeProject();
+    putFile($absoluteAliasRoot, 'src/Owned.php', '<?php // owned absolute target');
+    symlink($absoluteAliasRoot . '//src/./Owned.php', $absoluteAliasRoot . '/src/Absolute.php');
+    $absoluteAliasRun = runCli($absoluteAliasRoot, $baseArgs);
+    checkSame(0, $absoluteAliasRun['exit'], 'Incremental validation accepts an absolute target with redundant syntax.');
+
     $dotDotAliasRoot = makeProject();
     $externalAliasBase = makeTempDir('kaly-validation-alias-target-');
     mkdir($externalAliasBase . '/sub');

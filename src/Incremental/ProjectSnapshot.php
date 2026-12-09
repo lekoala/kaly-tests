@@ -99,9 +99,9 @@ final class ProjectSnapshot
         $root = TestSource::canonicalPath(str_replace('\\', '/', $root));
         $linkPath = str_replace('\\', '/', $linkPath);
         $target = str_replace('\\', '/', $target);
-        $absolute = preg_match('#^(?:[A-Za-z]:[\\\\/]|[\\\\/])#', $target) === 1
+        $absolute = self::normalizePathSyntax(preg_match('#^(?:[A-Za-z]:[\\\\/]|[\\\\/])#', $target) === 1
             ? $target
-            : dirname($linkPath) . '/' . $target;
+            : dirname($linkPath) . '/' . $target);
         $resolvedRoot = realpath($root);
         $physicalRoot = is_string($resolvedRoot) ? str_replace('\\', '/', $resolvedRoot) : $root;
 
@@ -145,7 +145,10 @@ final class ProjectSnapshot
                 // lexical normalization is safe for the link's own identity.
                 $canonicalCurrent = TestSource::canonicalPath($current);
                 $linkRelative = self::workspaceRelativePath($canonicalCurrent, $root);
-                $seenKey = PHP_OS_FAMILY === 'Windows' ? strtolower($canonicalCurrent) : $canonicalCurrent;
+                $rest = array_slice($segments, $index + 1);
+                $restKey = implode('/', $rest);
+                $seenKey = $canonicalCurrent . "\0" . $restKey;
+                $seenKey = PHP_OS_FAMILY === 'Windows' ? strtolower($seenKey) : $seenKey;
 
                 if ($linkRelative === null || $linkRelative === '' || !isset($inventory[$linkRelative]) || isset($seen[$seenKey])) {
                     return false;
@@ -162,8 +165,7 @@ final class ProjectSnapshot
                 $nextPath = preg_match('#^(?:[A-Za-z]:[\\\\/]|[\\\\/])#', $next) === 1
                     ? $next
                     : dirname($canonicalCurrent) . '/' . $next;
-                $rest = array_slice($segments, $index + 1);
-                $path = $nextPath . ($rest === [] ? '' : '/' . implode('/', $rest));
+                $path = self::normalizePathSyntax($nextPath . ($rest === [] ? '' : '/' . $restKey));
                 $rewritten = true;
                 break;
             }
@@ -191,6 +193,40 @@ final class ProjectSnapshot
 
             return is_file($resolved) && isset($inventory[$resolvedRelative]);
         }
+    }
+
+    /**
+     * Removes only syntax-preserving `.` and duplicate slash segments. Parent
+     * segments are intentionally left for filesystem-order resolution.
+     */
+    private static function normalizePathSyntax(string $path): string
+    {
+        $path = str_replace('\\', '/', $path);
+        $prefix = '';
+        $rest = $path;
+
+        if (preg_match('/^[A-Za-z]:\//', $path) === 1) {
+            $prefix = substr($path, 0, 3);
+            $rest = substr($path, 3);
+        } elseif (str_starts_with($path, '//')) {
+            $prefix = '//';
+            $rest = substr($path, 2);
+        } elseif (str_starts_with($path, '/')) {
+            $prefix = '/';
+            $rest = substr($path, 1);
+        }
+
+        $segments = [];
+
+        foreach (explode('/', $rest) as $segment) {
+            if ($segment === '' || $segment === '.') {
+                continue;
+            }
+
+            $segments[] = $segment;
+        }
+
+        return $prefix . implode('/', $segments);
     }
 
     private static function workspaceRelativePath(string $path, string $root): ?string
