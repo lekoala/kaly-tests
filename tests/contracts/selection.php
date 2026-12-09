@@ -537,6 +537,20 @@ if (PHP_OS_FAMILY === 'Windows') {
 }
 
 [$root] = repository();
+$config = SelectionConfig::create()->tests('tests')->map('src/Booking', 'tests/Custom')->module('booking', 'Shared');
+put($root, 'tests/Custom/Consumer.test.php', "<?php\n");
+git($root, ['add', 'tests/Custom/Consumer.test.php']);
+git($root, ['commit', '-m', 'add custom consumer test']);
+put($root, 'src/Shared/Util.php', "<?php // mapped case probe\n");
+$selection = select($root, $config);
+
+if (PHP_OS_FAMILY === 'Windows') {
+    checkContains('tests/Custom/Consumer.test.php', implode(',', $selection->files), 'A differently cased consumer uses its explicit map on Windows.');
+} else {
+    check(!in_array('tests/Custom/Consumer.test.php', $selection->files, true), 'A differently cased consumer does not use a case-mismatched map outside Windows.');
+}
+
+[$root] = repository();
 $config = SelectionConfig::create()
     ->tests('tests')
     ->map('templates/', 'tests/View/')

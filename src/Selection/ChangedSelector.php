@@ -463,7 +463,12 @@ final class ChangedSelector
         $prefixes = [];
 
         foreach ($maps as $map) {
-            if ($this->pathPrefix($map['source']) === $source) {
+            $mapSource = $this->pathPrefix($map['source']);
+            $sameSource = PHP_OS_FAMILY === 'Windows'
+                ? strcasecmp($mapSource, $source) === 0
+                : $mapSource === $source;
+
+            if ($sameSource) {
                 $prefixes[] = $map['target'];
             }
         }
