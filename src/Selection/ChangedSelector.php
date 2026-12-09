@@ -61,7 +61,7 @@ final class ChangedSelector
     public function select(array $changes, string $root): Selection
     {
         $root = rtrim(str_replace('\\', '/', $root), '/');
-        $this->assertDeclaredModulesExist($root);
+        $this->assertDeclaredModulesExist($changes, $root);
         $testDirectories = $this->inventoryDirectories();
         $conventions = $this->conventions;
         /** @var list<string> $inventory */
@@ -453,7 +453,10 @@ final class ChangedSelector
      * is therefore a configuration error rather than a silently narrower
      * selection. Comparison is exact because Git paths are case-sensitive.
      */
-    private function assertDeclaredModulesExist(string $root): void
+    /**
+     * @param list<Change> $changes
+     */
+    private function assertDeclaredModulesExist(array $changes, string $root): void
     {
         $dependencies = $this->config->moduleDependencies();
 
@@ -495,10 +498,31 @@ final class ChangedSelector
         }
 
         foreach (array_unique($references) as $reference) {
-            if (!in_array($reference, $modules, true)) {
+            if (!in_array($reference, $modules, true) && !$this->moduleReferenceChanged($reference, $relativeRoot, $changes)) {
                 throw new SelectionError('Unknown module reference in selection configuration: ' . $reference);
             }
         }
+    }
+
+    /**
+     * A module being deleted is absent from the working tree but still has a
+     * logical impact boundary through the deleted paths reported by Git.
+     *
+     * @param list<Change> $changes
+     */
+    private function moduleReferenceChanged(string $reference, string $moduleRoot, array $changes): bool
+    {
+        $prefix = ($moduleRoot === '' ? '' : $moduleRoot . '/') . $reference . '/';
+
+        foreach ($changes as $change) {
+            foreach (array_unique(array_filter([$change->oldPath, $change->path])) as $path) {
+                if (str_starts_with($path, $prefix)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

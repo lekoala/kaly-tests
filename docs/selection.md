@@ -111,9 +111,10 @@ invalidation paths are configuration errors rather than ignored entries.
 Module names are single workspace path segments: empty, whitespace-padded,
 dotted or separator-containing names are configuration errors, as are empty or
 self dependencies. Every module referenced by a dependency declaration must
-exist as a direct directory below the module root. An unknown or differently
-cased reference is a configuration error rather than a silently narrower
-selection. Names are matched against `<moduleRoot>/<module>/`; the root is
+exist as a direct directory below the module root, unless the current change
+itself deletes that module and therefore preserves its logical impact boundary.
+An unknown or differently cased reference is a configuration error rather than
+a silently narrower selection. Names are matched against `<moduleRoot>/<module>/`; the root is
 `src` unless `moduleRoot()` configures another convention such as `modules`
 (or `.` for first-level workspace directories). Module names and paths use one
 case-sensitive Git-path contract on every platform. A change to

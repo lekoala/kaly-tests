@@ -315,6 +315,13 @@ $selection = select($root, $config);
 checkContains('tests/Booking/Service.test.php', implode(',', $selection->files), 'Repeated module() calls keep every dependency.');
 checkContains('tests/Shared/Util.test.php', implode(',', $selection->files), 'The shared module still selects its own tests.');
 
+git($root, ['add', 'src/Shared/Util.php']);
+git($root, ['commit', '-m', 'update shared module']);
+git($root, ['rm', '-r', 'src/Shared']);
+$selection = select($root, $config);
+checkContains('tests/Booking/Service.test.php', implode(',', $selection->files), 'A deleted dependency module still propagates consumer impact.');
+checkContains('tests/Shared/Util.test.php', implode(',', $selection->files), 'A deleted dependency module keeps its own logical impact.');
+
 [$root] = repository();
 $config = SelectionConfig::create()
     ->tests('tests')
