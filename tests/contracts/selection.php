@@ -329,6 +329,18 @@ checkContains('tests/Booking/Service.test.php', implode(',', $selection->files),
 checkContains('tests/Shared/Util.test.php', implode(',', $selection->files), 'Deleting the whole module root keeps logical module impact.');
 
 [$root] = repository();
+put($root, 'src/Orphan/Mapper.php', "<?php\n");
+put($root, 'src/Orphan/Service.php', "<?php\n");
+git($root, ['add', 'src/Orphan']);
+git($root, ['commit', '-m', 'add orphan module']);
+$config = SelectionConfig::create()
+    ->tests('tests')
+    ->map('src/Orphan/Mapper.php', 'tests/Booking/Service.test.php');
+put($root, 'src/Orphan/Service.php', "<?php // unmapped sibling\n");
+$selection = select($root, $config);
+check($selection->fullRun, 'An unrelated nested map cannot stand in for an unmapped module change.');
+
+[$root] = repository();
 $config = SelectionConfig::create()
     ->tests('tests')
     ->moduleRoot('modules')

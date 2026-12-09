@@ -142,7 +142,7 @@ final class ChangedSelector
             if (($module = $this->moduleOfSourcePath($path)) !== null) {
                 $missingModuleTargets = [];
 
-                foreach ($this->impactTargetsForModule($module, $maps) as $entry) {
+                foreach ($this->impactTargetsForModule($module, $maps, $path) as $entry) {
                     $found = $selectPrefix(
                         $entry['prefix'],
                         'module ' . $module . ' (' . $path . ')',
@@ -432,7 +432,7 @@ final class ChangedSelector
      * @param list<array{source: string, target: string}> $maps
      * @return list<array{prefix: string, explicit: bool}>
      */
-    private function impactTargetsForModule(string $module, array $maps): array
+    private function impactTargetsForModule(string $module, array $maps, ?string $impactPath = null): array
     {
         $entries = [];
 
@@ -440,7 +440,7 @@ final class ChangedSelector
             $entries[$prefix] = ['prefix' => $prefix, 'explicit' => false];
         }
 
-        foreach ($this->explicitTestTargetsForModule($module, $maps) as $prefix) {
+        foreach ($this->explicitTestTargetsForModule($module, $maps, $impactPath) as $prefix) {
             $entries[$prefix] = ['prefix' => $prefix, 'explicit' => true];
         }
 
@@ -537,7 +537,7 @@ final class ChangedSelector
      * @param list<array{source: string, target: string}> $maps
      * @return list<string>
      */
-    private function explicitTestTargetsForModule(string $module, array $maps): array
+    private function explicitTestTargetsForModule(string $module, array $maps, ?string $impactPath = null): array
     {
         $source = $this->moduleRootPrefix() . $module . '/';
         $targets = [];
@@ -547,7 +547,9 @@ final class ChangedSelector
             $insideModule = $mapSource === rtrim($source, '/')
                 || str_starts_with($mapSource, $source);
 
-            if ($insideModule && !in_array($map['target'], $targets, true)) {
+            $matchesImpact = $impactPath === null || $this->matchesPath($impactPath, $mapSource);
+
+            if ($insideModule && $matchesImpact && !in_array($map['target'], $targets, true)) {
                 $targets[] = $map['target'];
             }
         }
