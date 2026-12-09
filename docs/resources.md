@@ -59,11 +59,12 @@ boundary: declare the parameter with the interface type and register the
 concrete factory under the interface id.
 
 A factory declares its own dependencies through its typed parameters; those
-dependencies are resolved recursively and must be registered too. The factory
-is never invoked with the application container as an implicit argument. This
-is intentionally different from kaly-di's `Definitions::set()`: a factory
-registered there is invoked with the application container, while a Kaly Tests
-resource factory receives the resources declared by its typed parameters.
+dependencies are resolved recursively and must be registered too, except for
+the runtime-provided `RunContext` and `WorkerContext`. It is never invoked with
+the application container as an implicit argument. This is intentionally
+different from kaly-di's `Definitions::set()`: a factory registered there is
+invoked with the application container, while a Kaly Tests resource factory
+receives the resources declared by its typed parameters.
 
 A release callback receives the released instance as its only argument. It
 cannot declare additional dependencies; resolve any auxiliary cleanup through

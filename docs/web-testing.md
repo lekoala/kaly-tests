@@ -44,7 +44,13 @@ return ResourceDefinitions::create()
             // Replace the real connection and external services with disposable
             // test dependencies here, before boot.
 
-            return $app->boot();
+            try {
+                return $app->boot();
+            } catch (Throwable $exception) {
+                $app->shutdown();
+
+                throw $exception;
+            }
         },
         static function (App $app): void {
             $app->shutdown();

@@ -113,10 +113,13 @@ foreach (['| `run` or no command |', '| `plan` |', '| `catalog` |', '| `mutate F
     documentationCheck(str_contains($publicApi, $required), 'Public API documents CLI command: ' . $required);
 }
 documentationCheck(str_contains($resources, 'Definitions::set()'), 'Resources documentation contrasts kaly-di factory invocation.');
+documentationCheck(str_contains($resources, 'must be registered too, except for'), 'Resources documentation excludes runtime contexts from the registration requirement.');
+documentationCheck(str_contains($resources, 'runtime-provided `RunContext` and `WorkerContext`'), 'Resources documentation names the runtime-provided context types.');
 documentationCheck(str_contains($publicApi, 'does not receive the application container'), 'Public API documents resource factory invocation.');
 documentationCheck(!str_contains($webTesting, 'bootForTests'), 'Web testing documentation does not use a hypothetical bootForTests method.');
 documentationCheck(!str_contains($webTesting, 'requestHandler()'), 'Web testing documentation does not use a hypothetical requestHandler method.');
 documentationCheck(str_contains($webTesting, 'use Kaly\\Core\\App;'), 'Web testing composition uses a real Kaly application example.');
+documentationCheck(str_contains($webTesting, 'catch (Throwable $exception)'), 'Web testing composition shuts down the application after a boot failure.');
 foreach ([$readme, $agentGuide, $gettingStarted, $publicApi, $selection] as $document) {
     foreach (['--catalog-check', '--mutate=', '--plan'] as $removedCommand) {
         documentationCheck(!str_contains($document, $removedCommand), 'Removed command mode is undocumented: ' . $removedCommand);
