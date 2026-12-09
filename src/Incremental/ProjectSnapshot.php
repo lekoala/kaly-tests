@@ -27,7 +27,10 @@ final class ProjectSnapshot
         $excluded = array_fill_keys($excludedRelativePaths, true);
         $seen = [];
 
-        foreach ((new GitChanges())->files($root) as $relative) {
+        $files = (new GitChanges())->files($root);
+        $inventory = array_fill_keys($files, true);
+
+        foreach ($files as $relative) {
             // Git should not duplicate paths, but an untracked/cached overlap or
             // platform normalization collision must not make one shadow the other.
             if (isset($seen[$relative])) {
@@ -44,7 +47,7 @@ final class ProjectSnapshot
             if (is_link($path)) {
                 $target = readlink($path);
                 if (is_string($target)) {
-                    $kind = self::isExternalLinkTarget($root, $path, $target) ? 'external-link' : 'link';
+                    $kind = self::isExternalLinkTarget($root, $path, $target, $inventory) ? 'external-link' : 'link';
                     $snapshot['./' . $relative] = $kind . ':' . hash('sha256', $target);
                 }
             } elseif (is_file($path)) {
@@ -84,20 +87,68 @@ final class ProjectSnapshot
         return $links;
     }
 
-    private static function isExternalLinkTarget(string $root, string $linkPath, string $target): bool
+    /** @param array<string, bool> $inventory */
+    private static function isExternalLinkTarget(string $root, string $linkPath, string $target, array $inventory): bool
     {
+        $root = TestSource::canonicalPath($root);
+        $rootForCompare = PHP_OS_FAMILY === 'Windows' ? strtolower($root) : $root;
+        $resolvedRoot = realpath($root);
+        $physicalRoot = is_string($resolvedRoot) ? TestSource::canonicalPath($resolvedRoot) : $root;
+        $physicalRootForCompare = PHP_OS_FAMILY === 'Windows' ? strtolower($physicalRoot) : $physicalRoot;
         $absolute = preg_match('#^(?:[A-Za-z]:[\\\\/]|[\\\\/])#', $target) === 1
             ? $target
             : dirname($linkPath) . '/' . $target;
         $absolute = TestSource::canonicalPath($absolute);
-        $root = TestSource::canonicalPath($root);
+        $seen = [];
 
-        if (PHP_OS_FAMILY === 'Windows') {
-            $absolute = strtolower($absolute);
-            $root = strtolower($root);
+        while (true) {
+            $absoluteForCompare = PHP_OS_FAMILY === 'Windows' ? strtolower($absolute) : $absolute;
+
+            if ($absoluteForCompare !== $rootForCompare && !str_starts_with($absoluteForCompare, $rootForCompare . '/')) {
+                return true;
+            }
+
+            $resolvedTarget = realpath($absolute);
+
+            if (is_string($resolvedTarget)) {
+                $resolvedTarget = TestSource::canonicalPath($resolvedTarget);
+                $resolvedForCompare = PHP_OS_FAMILY === 'Windows' ? strtolower($resolvedTarget) : $resolvedTarget;
+
+                if ($resolvedForCompare !== $physicalRootForCompare && !str_starts_with($resolvedForCompare, $physicalRootForCompare . '/')) {
+                    return true;
+                }
+            }
+
+            $relative = str_starts_with($absolute, $root . '/') ? substr($absolute, strlen($root) + 1) : '';
+
+            // A target chain may only traverse Git-owned files. An ignored or
+            // otherwise unowned intermediate can change without changing the
+            // outer link fingerprint. Directories are not Git files; their
+            // owned children remain fingerprinted at their real paths.
+            if ($relative !== '' && !isset($inventory[$relative]) && !is_dir($absolute)) {
+                return true;
+            }
+
+            if (!is_link($absolute)) {
+                return false;
+            }
+
+            if (isset($seen[$absolute])) {
+                return true;
+            }
+
+            $seen[$absolute] = true;
+            $next = readlink($absolute);
+
+            if (!is_string($next)) {
+                return true;
+            }
+
+            $absolute = preg_match('#^(?:[A-Za-z]:[\\\\/]|[\\\\/])#', $next) === 1
+                ? $next
+                : dirname($absolute) . '/' . $next;
+            $absolute = TestSource::canonicalPath($absolute);
         }
-
-        return $absolute !== $root && !str_starts_with($absolute, $root . '/');
     }
 
     /**

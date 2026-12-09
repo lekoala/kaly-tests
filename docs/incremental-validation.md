@@ -141,9 +141,10 @@ artifacts through the project's normal Git rules or keep them outside the
 project root.
 
 A symlink inside the workspace is fingerprinted as its link target text. A
-symlink whose target leaves the workspace makes `--incremental` invalid: reuse
-is refused explicitly because the external target is outside the default input
-boundary and there is no separate fingerprint contract for it.
+symlink whose target chain leaves the workspace or traverses a file outside the
+Git-owned input inventory makes `--incremental` invalid: reuse is refused
+explicitly because that input is outside the default fingerprint boundary and
+there is no separate fingerprint contract for it.
 
 The execution-window check compares workspace snapshots before and after the
 run. It detects ordinary concurrent modifications, including changes made while

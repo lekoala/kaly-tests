@@ -365,6 +365,15 @@ if ($externalLinkCreated) {
     $externalLinkRun = runCli($symlinkRoot, $baseArgs);
     checkSame(2, $externalLinkRun['exit'], 'Incremental validation refuses an external symlink.');
     checkContains('symlinks leaving the workspace: src/External.php', $externalLinkRun['stderr'], 'The external-symlink refusal is explicit.');
+
+    $nestedLinkRoot = makeProject();
+    file_put_contents($nestedLinkRoot . '/.gitignore', (string) file_get_contents($nestedLinkRoot . '/.gitignore') . "ignored/\n");
+    mkdir($nestedLinkRoot . '/ignored');
+    symlink($externalTargetRoot . '/outside.php', $nestedLinkRoot . '/ignored/Inner.php');
+    symlink('../ignored/Inner.php', $nestedLinkRoot . '/src/Chain.php');
+    $nestedLinkRun = runCli($nestedLinkRoot, $baseArgs);
+    checkSame(2, $nestedLinkRun['exit'], 'Incremental validation refuses an external symlink behind an ignored link.');
+    checkContains('symlinks leaving the workspace: src/Chain.php', $nestedLinkRun['stderr'], 'The nested external-symlink refusal is explicit.');
 } else {
     echo "External symlink incremental probe skipped: symbolic links are unavailable.\n";
 }
