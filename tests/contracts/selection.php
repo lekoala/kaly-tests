@@ -552,6 +552,39 @@ check($selection->isEmpty(), 'A deleted unmapped document selects nothing.');
 check(!$selection->fullRun, 'A deleted unmapped document remains inert.');
 
 [$root] = repository();
+put($root, 'tests/README.md', "# Test notes\n");
+$selection = select($root, $config);
+check($selection->isEmpty(), 'Unmapped Markdown inside the test inventory remains inert documentation.');
+check(!$selection->fullRun, 'Unmapped test documentation does not force a full run.');
+
+[$root] = repository();
+$config = SelectionConfig::create()
+    ->tests('tests')
+    ->map('tests/fixtures/', 'tests/View/');
+put($root, 'tests/fixtures/list.md', "# Render fixture\n");
+$selection = select($root, $config);
+checkSame(['tests/View/List.test.php'], $selection->files, 'A mapped Markdown fixture inside the test inventory selects its mapped tests.');
+check(!$selection->fullRun, 'A mapped Markdown fixture inside the test inventory does not force a full run.');
+
+[$root] = repository();
+$config = SelectionConfig::create()
+    ->tests('tests')
+    ->map('fixtures/', 'tests/View/');
+put($root, 'fixtures/view.test.php', "<?php // fixture input\n");
+git($root, ['add', 'fixtures/view.test.php']);
+git($root, ['commit', '-m', 'add test fixture input']);
+put($root, 'fixtures/view.test.php', "<?php // changed fixture input\n");
+$selection = select($root, $config);
+checkSame(['tests/View/List.test.php'], $selection->files, 'A modified mapped test-looking fixture selects its mapped tests.');
+check(!$selection->fullRun, 'A modified mapped test-looking fixture does not force a full run.');
+
+git($root, ['reset', '--hard']);
+git($root, ['rm', 'fixtures/view.test.php']);
+$selection = select($root, $config);
+checkSame(['tests/View/List.test.php'], $selection->files, 'A deleted mapped test-looking fixture selects its mapped tests.');
+check(!$selection->fullRun, 'A deleted mapped test-looking fixture does not force a full run.');
+
+[$root] = repository();
 put($root, 'templates/mail.md', "# Mail\n");
 git($root, ['add', '-A']);
 git($root, ['commit', '-m', 'mail template']);

@@ -121,14 +121,6 @@ final class ChangedSelector
             $isUnderTest,
             &$unclassified,
         ): void {
-            // A support file has no declared impact boundary. Any change below
-            // the test inventory therefore remains conservatively global.
-            if ($isUnderTest($path)) {
-                $markFull('test support file changed: ' . $path);
-
-                return;
-            }
-
             $mapped = $this->selectMappedPath($path, $maps, $selectPrefix);
 
             if ($mapped['missing'] !== []) {
@@ -142,6 +134,17 @@ final class ChangedSelector
             // source; an explicit map or invalidation path remains the way to
             // declare that a Markdown asset participates in behavior.
             if (!$mapped['matched'] && $this->isDocumentation($path)) {
+                return;
+            }
+
+            // A support file has no declared impact boundary. Any non-test
+            // change below the test inventory therefore remains conservatively
+            // global unless an explicit map already gave it a narrower impact.
+            if ($isUnderTest($path)) {
+                if (!$mapped['matched']) {
+                    $markFull('test support file changed: ' . $path);
+                }
+
                 return;
             }
 
@@ -221,11 +224,21 @@ final class ChangedSelector
                 // test-side move handled above, plus the ordinary impact of
                 // the non-test path. This is the same union rule as every
                 // other rename, not a source-specific full-run exception.
-                if ($change->status === Change::RENAMED) {
-                    foreach (array_unique(array_filter([$oldPath, $path])) as $impactPath) {
-                        if (!str_ends_with($impactPath, '.test.php')) {
+                foreach (array_unique(array_filter([$oldPath, $path])) as $impactPath) {
+                    if (!str_ends_with($impactPath, '.test.php')) {
+                        if ($change->status === Change::RENAMED) {
                             $selectNonTestImpact($impactPath);
                         }
+
+                        continue;
+                    }
+
+                    // A `*.test.php` path outside the test inventory is not a
+                    // runnable definition. It can still be a fixture or other
+                    // support input; an explicit map is what gives that input
+                    // a narrower impact than the conservative fallback.
+                    if (!$isUnderTest($impactPath) && $this->matchesAnyMap($impactPath, $maps)) {
+                        $selectNonTestImpact($impactPath);
                     }
                 }
 
@@ -536,6 +549,18 @@ final class ChangedSelector
     private function isLocalState(string $path): bool
     {
         return $path === '.kaly-tests' || str_starts_with($path, '.kaly-tests/');
+    }
+
+    /** @param list<array{source: string, target: string}> $maps */
+    private function matchesAnyMap(string $path, array $maps): bool
+    {
+        foreach ($maps as $map) {
+            if ($this->matchesPath($path, $map['source'])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

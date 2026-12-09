@@ -159,16 +159,18 @@ counts as full inventory validation.
 
 - A changed or added `.test.php` file inside the configured test directories
   selects that file. A `.test.php` outside them is reported and ignored, like
-  the full run ignores it.
+  the full run ignores it, unless an explicit `map()` declares that path as a
+  fixture or support input; the mapped impact then applies normally.
 - A deleted test file selects the remaining tests in the same conventional
   module (`tests/<module>/`) and any surviving tests under an explicit map for
   the corresponding source module.
 - A renamed test file selects its new path.
-- A changed file under the test directory that is not a test file forces a full
-  run (support fixtures are not analyzed). Keep probes outside the inventory;
-  see [Exploration](exploration.md#where-probes-live). A support file renamed
-  out of the test directory is treated as a deletion and also forces a full
-  run.
+- A changed file under the test directory that is neither a test file nor
+  inert documentation forces a full run when no explicit map gives it a
+  narrower impact (support fixtures are not analyzed). Keep probes outside the
+  inventory; see [Exploration](exploration.md#where-probes-live). A support
+  file renamed out of the test directory is treated as a deletion and also
+  forces a full run.
 - Non-test changes use one additive impact rule: an addition or modification
   contributes the impact of its path, a deletion contributes the impact of its
   old path, and a rename contributes the union of both paths. A deletion or
