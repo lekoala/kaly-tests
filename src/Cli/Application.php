@@ -27,6 +27,7 @@ use Kaly\Tests\Reporting\EventStream;
 use Kaly\Tests\Reporting\JsonPlanReporter;
 use Kaly\Tests\Reporting\JsonReporter;
 use Kaly\Tests\Reporting\JUnitReporter;
+use Kaly\Tests\Reporting\OutputPathGuard;
 use Kaly\Tests\Reporting\ProgressReporter;
 use Kaly\Tests\Reporting\PlanReporter;
 use Kaly\Tests\Reporting\TextReporter;
@@ -143,9 +144,12 @@ final class Application
 
     private bool $shutdownGuardRegistered = false;
 
+    private readonly OutputPathGuard $outputPathGuard;
+
     public function __construct(private readonly string $root)
     {
         $this->runId = bin2hex(random_bytes(8));
+        $this->outputPathGuard = new OutputPathGuard($root);
     }
 
     /** @param list<string> $argv */
@@ -328,6 +332,42 @@ final class Application
             $options['plan'] ? null : $options['junit'],
             $options['events'],
         );
+
+        $protectedInputs = [
+            'tests/config.php' => $this->absolute('tests/config.php'),
+        ];
+
+        foreach ([
+            'the project bootstrap' => $bootstrapPath,
+            'the resource definitions' => $resourcesPath,
+            'the selection configuration' => $selectionPath,
+            'the active catalog' => $catalogAbsolutePath,
+            'the targeted test file' => $targetFile,
+        ] as $label => $inputPath) {
+            if ($inputPath !== null) {
+                $protectedInputs[$label] = $inputPath;
+            }
+        }
+
+        // Outputs are opened before discovery executes user definitions. A
+        // side-effect-free filesystem inventory is enough to protect catalog
+        // scenarios, exact identities and filtered tests alike. Runs without
+        // machine-readable outputs do not pay for or depend on that inventory.
+        if ($options['json'] !== null || $options['junit'] !== null || $options['events'] !== null) {
+            foreach ($this->outputPathGuard->testInputFiles($inventoryDirectories) as $testInputFile) {
+                $protectedInputs['the test input file ' . $this->relativeToRoot($testInputFile)] = $testInputFile;
+            }
+        }
+
+        foreach ([
+            '--json' => $options['json'],
+            '--junit' => $options['junit'],
+            '--events' => $options['events'],
+        ] as $option => $outputPath) {
+            if ($outputPath !== null) {
+                $this->outputPathGuard->validate($outputPath, $option, $protectedInputs);
+            }
+        }
 
         $eventStream = null;
 
@@ -1462,6 +1502,14 @@ final class Application
             $seenOutputs[$absolute] = $option;
         }
 
+        foreach ($reportOutputs as $option => $path) {
+            if ($path !== null) {
+                $this->outputPathGuard->validate($path, $option, [
+                    'tests/config.php' => $configPath,
+                ]);
+            }
+        }
+
         return $options;
     }
 
@@ -2531,31 +2579,7 @@ final class Application
 
     private function writeFile(string $path, string $contents, string $label): void
     {
-        $absolute = $this->absolute($path);
-
-        if (is_dir($absolute)) {
-            throw new InvalidArgumentException('Cannot write ' . $label . ' to a directory: ' . $absolute);
-        }
-
-        $directory = dirname($absolute);
-
-        if (!is_dir($directory) && !mkdir($directory, 0o777, true) && !is_dir($directory)) {
-            throw new InvalidArgumentException('Cannot create report directory: ' . $directory);
-        }
-
-        set_error_handler(static function (int $severity, string $message): bool {
-            throw new InvalidArgumentException($message);
-        });
-
-        try {
-            $written = file_put_contents($absolute, $contents);
-        } finally {
-            restore_error_handler();
-        }
-
-        if ($written === false) {
-            throw new InvalidArgumentException('Cannot write ' . $label . ': ' . $absolute);
-        }
+        $this->outputPathGuard->writeAtomic($path, $contents, $label);
     }
 
     private function absolute(string $path): string
@@ -2572,81 +2596,7 @@ final class Application
 
     private function samePath(string $left, string $right): bool
     {
-        $left = $this->canonicalExistingPath($left);
-        $right = $this->canonicalExistingPath($right);
-
-        return PHP_OS_FAMILY === 'Windows'
-            ? strtolower($left) === strtolower($right)
-            : $left === $right;
-    }
-
-    /**
-     * Collapse lexical aliases, then resolve the existing file or its nearest
-     * existing parent so symlinked report directories compare correctly even
-     * when the output file itself does not exist yet.
-     */
-    private function canonicalExistingPath(string $path, int $depth = 0): string
-    {
-        $path = $this->normalizePath($path);
-
-        if ($depth >= 10) {
-            return $this->canonicalPath($path);
-        }
-
-        if (is_link($path)) {
-            $target = readlink($path);
-
-            if (is_string($target)) {
-                $target = $this->normalizePath($target);
-
-                if (!str_starts_with($target, '/') && preg_match('/^[A-Za-z]:\//', $target) !== 1) {
-                    $target = dirname($path) . '/' . $target;
-                }
-
-                return $this->canonicalExistingPath($target, $depth + 1);
-            }
-        }
-
-        $missing = [];
-        $current = $path;
-
-        $steps = 0;
-
-        while ($steps < 64) {
-            $steps++;
-            $real = realpath($current);
-
-            if ($real !== false) {
-                $resolved = $this->normalizePath($real);
-
-                for ($index = count($missing) - 1; $index >= 0; $index--) {
-                    $resolved .= '/' . $missing[$index];
-                }
-
-                return $this->canonicalPath($resolved);
-            }
-
-            $base = basename($current);
-            $parent = dirname($current);
-
-            if ($base === '' || $parent === $current) {
-                break;
-            }
-
-            $missing[] = $base;
-            $current = $parent;
-        }
-
-        return $this->canonicalPath($path);
-    }
-
-    /**
-     * Collapse `.` and `..` segments without touching the filesystem, so an
-     * output path that does not exist yet can still be compared.
-     */
-    private function canonicalPath(string $path): string
-    {
-        return TestSource::canonicalPath($path);
+        return $this->outputPathGuard->samePath($left, $right);
     }
 
     private function usage(): string

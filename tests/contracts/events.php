@@ -426,6 +426,101 @@ checkSame(2, $unwritable['exit'], 'An event file that cannot be opened fails exp
 check(str_contains($unwritable['stderr'], 'Cannot open event stream'), 'Event open failure is explicit.');
 check(!is_file($root . '/missing-dir/events.ndjson'), 'An unopened event path is not silently advertised.');
 
+// Reports refuse known inputs and Git-tracked files before any output is opened.
+$trackedRoot = makeTempDir('kaly-events-tracked-output-');
+writeBasicFixture($trackedRoot);
+putFile($trackedRoot, 'tests/resources.php', <<<'PHP_FIXTURE'
+<?php
+declare(strict_types=1);
+
+return Kaly\Tests\Resource\ResourceDefinitions::create();
+PHP_FIXTURE);
+runGit($trackedRoot, ['init', '-q']);
+runGit($trackedRoot, ['add', '--', 'tests/basic.test.php']);
+$trackedTestBefore = file_get_contents($trackedRoot . '/tests/basic.test.php');
+$trackedCollision = runCli($trackedRoot, ['--json=tests/basic.test.php', '--no-failed-history']);
+checkSame(2, $trackedCollision['exit'], 'A JSON report cannot overwrite a Git-tracked test file.');
+check(str_contains($trackedCollision['stderr'], 'Git-tracked file'), 'Tracked-file collision diagnostics are explicit.');
+checkSame($trackedTestBefore, file_get_contents($trackedRoot . '/tests/basic.test.php'), 'The tracked test file remains byte-for-byte unchanged.');
+$resourceBefore = file_get_contents($trackedRoot . '/tests/resources.php');
+$resourceCollision = runCli($trackedRoot, ['--events=tests/resources.php', '--no-failed-history']);
+checkSame(2, $resourceCollision['exit'], 'An event stream cannot overwrite the resource definitions.');
+check(str_contains($resourceCollision['stderr'], 'resource definitions'), 'Input collision diagnostics are explicit.');
+checkSame($resourceBefore, file_get_contents($trackedRoot . '/tests/resources.php'), 'The resource definitions remain byte-for-byte unchanged.');
+
+$submoduleSource = makeTempDir('kaly-events-submodule-source-');
+runGit($submoduleSource, ['init', '-q']);
+putFile($submoduleSource, 'input.txt', "submodule input\n");
+runGit($submoduleSource, ['add', '--', 'input.txt']);
+runGit($submoduleSource, ['commit', '-qm', 'submodule input']);
+runGit($trackedRoot, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', $submoduleSource, 'modules/sub']);
+$submoduleInputBefore = file_get_contents($trackedRoot . '/modules/sub/input.txt');
+$submoduleCollision = runCli($trackedRoot, ['--json=modules/sub/input.txt', '--no-failed-history']);
+checkSame(2, $submoduleCollision['exit'], 'A JSON report cannot overwrite a tracked file inside an initialized submodule.');
+check(str_contains($submoduleCollision['stderr'], 'Git-tracked file'), 'Submodule tracked-file collision diagnostics are explicit.');
+checkSame($submoduleInputBefore, file_get_contents($trackedRoot . '/modules/sub/input.txt'), 'The tracked submodule file remains byte-for-byte unchanged.');
+
+putFile($trackedRoot, 'notes.txt', "notes\n");
+$notesBefore = file_get_contents($trackedRoot . '/notes.txt');
+$trailingSlash = runCli($trackedRoot, ['--json=notes.txt/', '--no-failed-history']);
+checkSame(2, $trailingSlash['exit'], 'A report path with a trailing slash is rejected as a directory path.');
+check(str_contains($trailingSlash['stderr'], 'directory path'), 'The trailing-slash report diagnostic is explicit.');
+checkSame($notesBefore, file_get_contents($trackedRoot . '/notes.txt'), 'A trailing-slash report path leaves the sibling file unchanged.');
+
+if (PHP_OS_FAMILY !== 'Windows') {
+    check(symlink($trackedRoot . '/tests/basic.test.php', $trackedRoot . '/report-alias.json'), 'Tracked output alias symlink can be created.');
+    $trackedAliasCollision = runCli($trackedRoot, ['--json=report-alias.json', '--no-failed-history']);
+    checkSame(2, $trackedAliasCollision['exit'], 'A symlinked report path cannot overwrite a Git-tracked file.');
+    checkSame($trackedTestBefore, file_get_contents($trackedRoot . '/tests/basic.test.php'), 'The symlinked tracked file remains unchanged.');
+
+    putFile($trackedRoot, 'linked-report.json', "{\"old\":true}\n");
+    check(chmod($trackedRoot . '/linked-report.json', 0o600), 'The linked report permissions can be restricted.');
+    check(symlink($trackedRoot . '/linked-report.json', $trackedRoot . '/report-link.json'), 'Untracked report alias symlink can be created.');
+    $linkedReport = runCli($trackedRoot, ['--json=report-link.json', '--no-failed-history']);
+    checkSame(1, $linkedReport['exit'], 'A report can be written through an untracked output symlink.');
+    check(is_link($trackedRoot . '/report-link.json'), 'Atomic report publication preserves the output symlink.');
+    $linkedReportJson = json_decode((string) file_get_contents($trackedRoot . '/linked-report.json'), true);
+    check(is_array($linkedReportJson) && ($linkedReportJson['kind'] ?? null) === 'run', 'The symlink target receives the new JSON report.');
+    checkSame(0o600, fileperms($trackedRoot . '/linked-report.json') & 0o777, 'Atomic report publication preserves restrictive permissions.');
+
+    $unreadableRoot = makeTempDir('kaly-events-unreadable-inventory-');
+    mkdir($unreadableRoot . '/tests/a-unreadable', 0o777, true);
+    putFile($unreadableRoot, 'tests/z-input.test.php', <<<'PHP_FIXTURE'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return test('unselected input', function (): void {
+    expect(1)->toBe(1);
+});
+PHP_FIXTURE);
+    putFile($unreadableRoot, 'tests/passing.test.php', <<<'PHP_FIXTURE'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return test('passing case', function (): void {
+    expect(1)->toBe(1);
+});
+PHP_FIXTURE);
+    chmod($unreadableRoot . '/tests/a-unreadable', 0o000);
+    $zInputBefore = file_get_contents($unreadableRoot . '/tests/z-input.test.php');
+    $targetedWithoutOutput = runCli($unreadableRoot, ['tests/passing.test.php', '--no-failed-history']);
+    $targetedWithOutput = runCli($unreadableRoot, ['tests/passing.test.php', '--json=report.json', '--no-failed-history']);
+    $unselectedCollision = runCli($unreadableRoot, ['tests/passing.test.php', '--json=tests/z-input.test.php', '--no-failed-history']);
+    chmod($unreadableRoot . '/tests/a-unreadable', 0o700);
+    checkSame(0, $targetedWithoutOutput['exit'], 'A targeted run without reports ignores an unreadable inventory sibling.');
+    checkSame(0, $targetedWithOutput['exit'], 'A targeted report run ignores an unreadable inventory sibling.');
+    check(is_file($unreadableRoot . '/report.json'), 'The targeted report is still written.');
+    checkSame(2, $unselectedCollision['exit'], 'Inventory protection continues after an unreadable sibling.');
+    check(str_contains($unselectedCollision['stderr'], 'test input file'), 'The unselected test input collision remains explicit.');
+    checkSame($zInputBefore, file_get_contents($unreadableRoot . '/tests/z-input.test.php'), 'The readable test input remains byte-for-byte unchanged.');
+}
+
 // Without opt-in flags, stdout/stderr contracts remain unchanged: no progress lines or event file.
 $default = runCli($root, ['--no-failed-history']);
 checkSame(1, $default['exit'], 'Default mixed run behavior is unchanged.');

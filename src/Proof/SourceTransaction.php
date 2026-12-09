@@ -4,8 +4,13 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Proof;
 
+use JsonException;
+use Kaly\Tests\Definition\TestSource;
 use RuntimeException;
 
+use function array_diff;
+use function array_keys;
+use function bin2hex;
 use function chmod;
 use function dirname;
 use function fclose;
@@ -24,20 +29,27 @@ use function is_string;
 use function json_decode;
 use function json_encode;
 use function mkdir;
+use function preg_match;
+use function random_bytes;
+use function realpath;
 use function register_shutdown_function;
 use function rename;
 use function restore_error_handler;
 use function rtrim;
 use function set_error_handler;
-use function getmypid;
 use function sprintf;
+use function str_replace;
+use function str_starts_with;
 use function strlen;
+use function strtolower;
+use function substr;
 use function unlink;
 
 use const JSON_THROW_ON_ERROR;
 use const LOCK_EX;
 use const LOCK_NB;
 use const LOCK_UN;
+use const PHP_OS_FAMILY;
 use const STDERR;
 
 /**
@@ -45,25 +57,32 @@ use const STDERR;
  *
  * The journal is written before the mutation. A later proof invocation can
  * therefore recover after a hard interruption without using Git or assuming
- * that the workspace was clean beforehand.
+ * that the workspace was clean beforehand. The journal is intentionally
+ * minimal: the backup location is runner-owned and never configurable by the
+ * interrupted state file.
  *
  * @internal Experimental implementation, not part of the public engine surface.
  */
 final class SourceTransaction
 {
+    private const JOURNAL_VERSION = 1;
+
+    private readonly string $root;
+
     private readonly string $proofDir;
 
     /** @var resource|null */
     private mixed $lockHandle = null;
 
-    /** @var array{file: string, backup: string, originalHash: string, mutatedHash: string}|null */
+    /** @var array{file: string, relativeFile: string, originalHash: string, mutatedHash: string}|null */
     private ?array $active = null;
 
     private bool $shutdownRegistered = false;
 
     public function __construct(string $root)
     {
-        $this->proofDir = rtrim($root, '/') . '/.kaly-tests/proof';
+        $this->root = rtrim(str_replace('\\', '/', $root), '/');
+        $this->proofDir = $this->root . '/.kaly-tests/proof';
     }
 
     public function __destruct()
@@ -125,32 +144,37 @@ final class SourceTransaction
             throw new RuntimeException('A proof source transaction is already active.');
         }
 
-        $source = $this->readBytes($challenge->file);
+        $file = $this->canonicalWorkspaceFile($challenge->file);
+        $source = $this->readBytes($file);
         $mutated = $challenge->applyTo($source);
-        $backup = $this->proofDir . '/original.bin';
         $state = [
-            'file' => $challenge->file,
-            'backup' => $backup,
+            'file' => $file,
+            'relativeFile' => $this->relativeWorkspaceFile($file),
             'originalHash' => hash('sha256', $source),
             'mutatedHash' => hash('sha256', $mutated),
         ];
 
-        $this->writeBytes($backup, $source);
-        $this->writeJournal($state);
+        $this->writeBytes($this->backupPath(), $source);
+        $this->writeJournal([
+            'version' => self::JOURNAL_VERSION,
+            'file' => $state['relativeFile'],
+            'originalHash' => $state['originalHash'],
+            'mutatedHash' => $state['mutatedHash'],
+        ]);
 
         // Mark the transaction active before touching the source: a failed or
         // partial write is still recoverable through the shutdown hook or the
         // next proof invocation.
         $this->active = $state;
 
-        if (hash('sha256', $this->readBytes($challenge->file)) !== $state['originalHash']) {
-            throw new RuntimeException('Refusing to mutate ' . $challenge->file . ' because it changed while the proof was prepared.');
+        if (hash('sha256', $this->readBytes($file)) !== $state['originalHash']) {
+            throw new RuntimeException('Refusing to mutate ' . $file . ' because it changed while the proof was prepared.');
         }
 
-        $this->replaceBytesAtomically($challenge->file, $mutated);
+        $this->replaceBytesAtomically($file, $mutated);
 
-        if (hash('sha256', $this->readBytes($challenge->file)) !== $state['mutatedHash']) {
-            throw new RuntimeException('The mutated source could not be verified after writing: ' . $challenge->file);
+        if (hash('sha256', $this->readBytes($file)) !== $state['mutatedHash']) {
+            throw new RuntimeException('The mutated source could not be verified after writing: ' . $file);
         }
     }
 
@@ -172,27 +196,57 @@ final class SourceTransaction
             return;
         }
 
-        $decoded = json_decode($this->readBytes($journal), true, 512, JSON_THROW_ON_ERROR);
-
-        if (!is_array($decoded)
-            || !is_string($decoded['file'] ?? null)
-            || !is_string($decoded['backup'] ?? null)
-            || !is_string($decoded['originalHash'] ?? null)
-            || !is_string($decoded['mutatedHash'] ?? null)
-        ) {
-            throw new RuntimeException('The interrupted proof transaction journal is invalid: ' . $journal);
+        try {
+            $decoded = json_decode($this->readBytes($journal), true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new RuntimeException($this->invalidJournalMessage($journal), 0, $exception);
         }
 
-        $state = [
-            'file' => $decoded['file'],
-            'backup' => $decoded['backup'],
-            'originalHash' => $decoded['originalHash'],
-            'mutatedHash' => $decoded['mutatedHash'],
-        ];
-        $this->restoreState($state);
+        if (!is_array($decoded)) {
+            throw new RuntimeException($this->invalidJournalMessage($journal));
+        }
+
+        $this->restoreState($this->stateFromJournal($decoded, $journal));
     }
 
-    /** @param array{file: string, backup: string, originalHash: string, mutatedHash: string} $state */
+    /**
+     * @param array<array-key, mixed> $decoded
+     * @return array{file: string, relativeFile: string, originalHash: string, mutatedHash: string}
+     */
+    private function stateFromJournal(array $decoded, string $journal): array
+    {
+        $required = ['version', 'file', 'originalHash', 'mutatedHash'];
+        $keys = array_keys($decoded);
+
+        if (array_diff($required, $keys) !== [] || array_diff($keys, $required) !== []) {
+            throw new RuntimeException($this->invalidJournalMessage($journal));
+        }
+
+        $file = $decoded['file'];
+        $originalHash = $decoded['originalHash'];
+        $mutatedHash = $decoded['mutatedHash'];
+
+        if ($decoded['version'] !== self::JOURNAL_VERSION
+            || !is_string($file)
+            || !is_string($originalHash)
+            || !is_string($mutatedHash)
+            || !$this->isSha256($originalHash)
+            || !$this->isSha256($mutatedHash)
+        ) {
+            throw new RuntimeException($this->invalidJournalMessage($journal));
+        }
+
+        $relativeFile = $this->canonicalRelativeFile($file, $journal);
+
+        return [
+            'file' => $this->workspaceRoot() . '/' . $relativeFile,
+            'relativeFile' => $relativeFile,
+            'originalHash' => $originalHash,
+            'mutatedHash' => $mutatedHash,
+        ];
+    }
+
+    /** @param array{file: string, relativeFile: string, originalHash: string, mutatedHash: string} $state */
     private function restoreState(array $state): void
     {
         if (!is_file($state['file'])) {
@@ -201,46 +255,161 @@ final class SourceTransaction
             );
         }
 
-        $current = $this->readBytes($state['file']);
+        // Resolve the file at restoration time rather than trusting a path or
+        // symlink alias recorded in the journal. A link escaping the workspace
+        // is outside the automatic recovery contract.
+        $file = $this->canonicalWorkspaceFile($state['file']);
+        $current = $this->readBytes($file);
         $currentHash = hash('sha256', $current);
+        $backup = $this->backupPath();
 
         if ($currentHash === $state['mutatedHash']) {
-            $original = $this->readBytes($state['backup']);
-
-            if (hash('sha256', $original) !== $state['originalHash']) {
+            if (!is_file($backup)) {
                 throw new RuntimeException(
-                    'Cannot restore ' . $state['file'] . ' because the proof backup is corrupted: ' . $state['backup'],
+                    'Cannot restore ' . $file . ' because the proof backup is missing: ' . $backup,
                 );
             }
 
-            $this->replaceBytesAtomically($state['file'], $original);
-            $restoredHash = hash('sha256', $this->readBytes($state['file']));
+            $original = $this->readBytes($backup);
+
+            if (hash('sha256', $original) !== $state['originalHash']) {
+                throw new RuntimeException(
+                    'Cannot restore ' . $file . ' because the proof backup is corrupted: ' . $backup,
+                );
+            }
+
+            $this->replaceBytesAtomically($file, $original);
+            $restoredHash = hash('sha256', $this->readBytes($file));
 
             if ($restoredHash !== $state['originalHash']) {
-                throw new RuntimeException('The restored source could not be verified: ' . $state['file']);
+                throw new RuntimeException('The restored source could not be verified: ' . $file);
             }
         } elseif ($currentHash !== $state['originalHash']) {
             throw new RuntimeException(sprintf(
                 'Refusing to restore %s because it changed concurrently. The byte-exact original is preserved at %s.',
-                $state['file'],
-                $state['backup'],
+                $file,
+                $backup,
             ));
         }
 
         $this->removeIfExists($this->proofDir . '/transaction.json');
-        $this->removeIfExists($state['backup']);
+        $this->removeIfExists($backup);
     }
 
-    /** @param array{file: string, backup: string, originalHash: string, mutatedHash: string} $state */
+    /** @param array{version: int, file: string, originalHash: string, mutatedHash: string} $state */
     private function writeJournal(array $state): void
     {
         $journal = $this->proofDir . '/transaction.json';
-        $temporary = $this->proofDir . '/transaction.json.tmp';
+        $temporary = $this->proofDir . '/transaction.json.tmp-' . bin2hex(random_bytes(6));
         $this->writeBytes($temporary, json_encode($state, JSON_THROW_ON_ERROR));
 
         if (!rename($temporary, $journal)) {
+            $this->removeIfExists($temporary);
+
             throw new RuntimeException('Cannot publish proof transaction journal: ' . $journal);
         }
+    }
+
+    private function backupPath(): string
+    {
+        return $this->proofDir . '/original.bin';
+    }
+
+    private function workspaceRoot(): string
+    {
+        $root = realpath($this->root);
+
+        if ($root === false) {
+            throw new RuntimeException('Cannot resolve the mutation workspace: ' . $this->root);
+        }
+
+        return rtrim(str_replace('\\', '/', $root), '/');
+    }
+
+    private function canonicalWorkspaceFile(string $path): string
+    {
+        $real = realpath($path);
+
+        if ($real === false) {
+            throw new RuntimeException('Cannot resolve mutation source file: ' . $path);
+        }
+
+        $file = str_replace('\\', '/', $real);
+        $root = $this->workspaceRoot();
+
+        if (!$this->withinPath($file, $root)) {
+            throw new RuntimeException('Mutation recovery refuses a source file outside the workspace: ' . $file);
+        }
+
+        $proofState = $root . '/.kaly-tests/proof';
+
+        if ($this->withinPath($file, $proofState)) {
+            throw new RuntimeException('Mutation recovery refuses to treat proof state as a source file: ' . $file);
+        }
+
+        return $file;
+    }
+
+    private function relativeWorkspaceFile(string $file): string
+    {
+        $root = $this->workspaceRoot();
+        $prefix = PHP_OS_FAMILY === 'Windows' ? strtolower($root) . '/' : $root . '/';
+        $candidate = PHP_OS_FAMILY === 'Windows' ? strtolower($file) : $file;
+
+        if (!str_starts_with($candidate, $prefix)) {
+            throw new RuntimeException('Mutation source file is outside the workspace: ' . $file);
+        }
+
+        return substr($file, strlen($root) + 1);
+    }
+
+    private function canonicalRelativeFile(string $file, string $journal): string
+    {
+        $file = str_replace('\\', '/', $file);
+
+        if ($file === ''
+            || str_starts_with($file, '/')
+            || preg_match('/^[A-Za-z]:\//', $file) === 1
+        ) {
+            throw new RuntimeException($this->invalidJournalMessage($journal));
+        }
+
+        $canonical = TestSource::canonicalPath($file);
+
+        if ($canonical !== $file
+            || $canonical === '..'
+            || str_starts_with($canonical, '../')
+            || $canonical === '.kaly-tests/proof'
+            || str_starts_with($canonical, '.kaly-tests/proof/')
+        ) {
+            throw new RuntimeException($this->invalidJournalMessage($journal));
+        }
+
+        return $canonical;
+    }
+
+    private function isSha256(string $hash): bool
+    {
+        return preg_match('/\A[0-9a-f]{64}\z/', $hash) === 1;
+    }
+
+    private function invalidJournalMessage(string $journal): string
+    {
+        return 'The interrupted proof transaction journal is invalid: ' . $journal
+            . '. Automatic recovery is refused; restore the source manually if needed, then remove transaction.json and original.bin.';
+    }
+
+    private function withinPath(string $path, string $directory): bool
+    {
+        $path = str_replace('\\', '/', $path);
+        $directory = str_replace('\\', '/', $directory);
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            $path = strtolower($path);
+            $directory = strtolower($directory);
+        }
+
+        return $path === $directory || str_starts_with($path, rtrim($directory, '/') . '/');
     }
 
     private function readBytes(string $path): string
@@ -277,7 +446,7 @@ final class SourceTransaction
 
     private function replaceBytesAtomically(string $path, string $contents): void
     {
-        $temporary = dirname($path) . '/.kaly-proof-' . getmypid() . '.tmp';
+        $temporary = dirname($path) . '/.kaly-proof-' . bin2hex(random_bytes(6)) . '.tmp';
         $permissions = fileperms($path);
 
         try {

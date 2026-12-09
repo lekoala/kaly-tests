@@ -5,20 +5,17 @@ declare(strict_types=1);
 namespace Kaly\Tests\Proof;
 
 use InvalidArgumentException;
-use RuntimeException;
+use Kaly\Tests\Reporting\OutputPathGuard;
 use Throwable;
 
 use function array_map;
 use function dirname;
 use function explode;
-use function file_put_contents;
 use function fwrite;
 use function implode;
 use function in_array;
-use function is_dir;
 use function is_string;
 use function json_encode;
-use function mkdir;
 use function preg_match;
 use function preg_replace;
 use function realpath;
@@ -45,10 +42,14 @@ use const STDOUT;
  */
 final class MutationCommand
 {
+    private readonly OutputPathGuard $outputPathGuard;
+
     public function __construct(
         private readonly string $root,
         private readonly string $binaryPath,
-    ) {}
+    ) {
+        $this->outputPathGuard = new OutputPathGuard($root);
+    }
 
     /** @param list<string> $argv */
     public function run(array $argv): int
@@ -70,7 +71,7 @@ final class MutationCommand
             $this->assertSafeMutationTarget($file, $runnerArgs);
 
             if ($jsonPath !== null) {
-                $this->assertSafeReportPath($jsonPath, $file);
+                $this->assertSafeReportPath($jsonPath, $file, $runnerArgs);
             }
 
             $transaction = new SourceTransaction($this->root);
@@ -93,6 +94,17 @@ final class MutationCommand
             fwrite(STDOUT, $this->render($report, $file, $startLine, $endLine, $requireDetected));
 
             if ($jsonPath !== null) {
+                $executedInputs = [];
+
+                foreach ($report->baseline->caseStatuses as $id => $_status) {
+                    $testFile = explode('::', $id, 2)[0];
+
+                    if (str_ends_with($testFile, '.test.php')) {
+                        $executedInputs['the executed test file ' . $testFile] = $this->absolute($testFile);
+                    }
+                }
+
+                $this->assertSafeReportPath($jsonPath, $file, $runnerArgs, $executedInputs);
                 $this->writeJson($jsonPath, $this->document($report, $file, $startLine, $endLine, $requireDetected));
             }
 
@@ -447,21 +459,55 @@ final class MutationCommand
         }
     }
 
-    private function assertSafeReportPath(string $path, string $target): void
+    /**
+     * @param list<string> $runnerArgs
+     * @param array<string, string> $additionalInputs Input label => path
+     */
+    private function assertSafeReportPath(string $path, string $target, array $runnerArgs, array $additionalInputs = []): void
     {
-        $absolute = $this->absolute($path);
-        $existing = realpath($absolute);
-        $normalized = $existing === false ? $absolute : $existing;
+        $proofState = $this->root . '/.kaly-tests/proof';
+        $protectedInputs = [
+            'the mutation target' => $target,
+            'tests/config.php' => $this->absolute('tests/config.php'),
+            'proof recovery state' => $proofState . '/transaction.json',
+            'the proof backup' => $proofState . '/original.bin',
+            'the proof lock' => $proofState . '/proof.lock',
+        ] + $additionalInputs;
+        $inventoryPaths = [];
 
-        if ($normalized === realpath($target)) {
-            throw new InvalidArgumentException('The mutation JSON report cannot overwrite the mutation target.');
+        foreach ($runnerArgs as $argument) {
+            if ($argument !== '' && !str_starts_with($argument, '-')) {
+                $selected = preg_replace('/:\d+$/', '', $argument) ?? $argument;
+                $protectedInputs['the selected test file'] = $this->absolute($selected);
+
+                continue;
+            }
+
+            foreach ([
+                '--resources=' => 'the resource definitions',
+                '--selection=' => 'the selection configuration',
+                '--bootstrap=' => 'the project bootstrap',
+                '--catalog=' => 'the active catalog',
+            ] as $prefix => $label) {
+                if (str_starts_with($argument, $prefix)) {
+                    $protectedInputs[$label] = $this->absolute(substr($argument, strlen($prefix)));
+                }
+            }
+
+            if (str_starts_with($argument, '--tests=')) {
+                $inventoryPaths[] = substr($argument, strlen('--tests='));
+            }
         }
 
-        $root = realpath($this->root);
-
-        if ($root !== false && $this->withinPath($normalized, $root . '/.kaly-tests/proof')) {
-            throw new InvalidArgumentException('The mutation JSON report cannot overwrite proof recovery state.');
+        // Exact identities and filters do not name their files lexically. Scan
+        // the explicit or conventional inventory without loading user code; the
+        // post-run validation below additionally uses the executed identities,
+        // which covers custom selection inventories before the report is opened.
+        foreach ($this->outputPathGuard->testInputFiles($inventoryPaths === [] ? ['tests'] : $inventoryPaths) as $testInputFile) {
+            $protectedInputs['the test input file ' . $testInputFile] = $testInputFile;
         }
+
+        $this->outputPathGuard->validate($path, '--json', $protectedInputs);
     }
 
     private function withinPath(string $path, string $directory): bool
@@ -484,18 +530,9 @@ final class MutationCommand
     /** @param array<string, mixed> $document */
     private function writeJson(string $path, array $document): void
     {
-        $absolute = $this->absolute($path);
-        $directory = dirname($absolute);
-
-        if (!is_dir($directory) && !mkdir($directory, 0o777, true) && !is_dir($directory)) {
-            throw new RuntimeException('Cannot create mutation report directory: ' . $directory);
-        }
-
         $json = json_encode($document, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
 
-        if (file_put_contents($absolute, $json) === false) {
-            throw new RuntimeException('Cannot write mutation JSON report: ' . $absolute);
-        }
+        $this->outputPathGuard->writeAtomic($path, $json, 'mutation JSON report');
     }
 
     private function absolute(string $path): string

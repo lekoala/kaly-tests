@@ -220,6 +220,9 @@ unlink($interruptErr);
 usleep(600000);
 
 check(is_file($interruptRoot . '/.kaly-tests/proof/transaction.json'), 'A real interruption leaves the recovery journal.');
+$interruptedJournal = readJson($interruptRoot . '/.kaly-tests/proof/transaction.json');
+checkSame(['version', 'file', 'originalHash', 'mutatedHash'], array_keys($interruptedJournal), 'The recovery journal contains only its minimal recovery contract.');
+checkSame('src/Price.php', $interruptedJournal['file'] ?? null, 'The recovery journal stores a workspace-relative source path.');
 $interruptedRecovery = mutationCli($interruptRoot, [
     '--mutate=src/Price.php:7',
     'tests/price.test.php',
@@ -232,8 +235,8 @@ $mutated = str_replace('>= 100', '> 100', $recoverySource);
 $backup = $recoveryRoot . '/.kaly-tests/proof/original.bin';
 putFile($recoveryRoot, '.kaly-tests/proof/original.bin', $recoverySource);
 putFile($recoveryRoot, '.kaly-tests/proof/transaction.json', json_encode([
-    'file' => $recoveryRoot . '/src/Price.php',
-    'backup' => $backup,
+    'version' => 1,
+    'file' => 'src/Price.php',
     'originalHash' => hash('sha256', $recoverySource),
     'mutatedHash' => hash('sha256', $mutated),
 ], JSON_THROW_ON_ERROR));
@@ -253,8 +256,8 @@ $concurrent = $conflictMutation . "// concurrent\n";
 $conflictBackup = $conflictRoot . '/.kaly-tests/proof/original.bin';
 putFile($conflictRoot, '.kaly-tests/proof/original.bin', $conflictSource);
 putFile($conflictRoot, '.kaly-tests/proof/transaction.json', json_encode([
-    'file' => $conflictRoot . '/src/Price.php',
-    'backup' => $conflictBackup,
+    'version' => 1,
+    'file' => 'src/Price.php',
     'originalHash' => hash('sha256', $conflictSource),
     'mutatedHash' => hash('sha256', $conflictMutation),
 ], JSON_THROW_ON_ERROR));
@@ -269,6 +272,79 @@ checkContains('changed concurrently', $conflict['stderr'], 'Concurrent modificat
 checkSame($concurrent, file_get_contents($conflictRoot . '/src/Price.php'), 'Concurrently modified source is never overwritten silently.');
 checkSame($conflictSource, file_get_contents($conflictBackup), 'The byte-exact backup remains available after a conflict.');
 
+[$hostileRoot, $hostileSource] = mutationProject('kaly-mutation-hostile-journal-', true);
+$hostileMutation = str_replace('>= 100', '> 100', $hostileSource);
+$hostileBackup = tempnam(sys_get_temp_dir(), 'kaly-hostile-backup-');
+check(is_string($hostileBackup), 'A hostile external backup fixture can be created.');
+file_put_contents($hostileBackup, $hostileSource);
+putFile($hostileRoot, '.kaly-tests/proof/transaction.json', json_encode([
+    'file' => $hostileRoot . '/src/Price.php',
+    'backup' => $hostileBackup,
+    'originalHash' => hash('sha256', $hostileSource),
+    'mutatedHash' => hash('sha256', $hostileMutation),
+], JSON_THROW_ON_ERROR));
+putFile($hostileRoot, 'src/Price.php', $hostileMutation);
+$hostile = mutationCli($hostileRoot, [
+    '--mutate=src/Price.php:7',
+    'tests/price.test.php',
+]);
+
+checkSame(2, $hostile['exit'], 'A journal carrying a configurable backup path is invalid.');
+checkContains('journal is invalid', $hostile['stderr'], 'The invalid journal is explicit.');
+checkContains('restore the source manually', $hostile['stderr'], 'The invalid journal explains the manual intervention.');
+checkSame($hostileMutation, file_get_contents($hostileRoot . '/src/Price.php'), 'An invalid journal never mutates or restores the source.');
+checkSame($hostileSource, file_get_contents($hostileBackup), 'An invalid journal never reads or writes its injected backup path.');
+unlink($hostileBackup);
+
+foreach (['missing' => null, 'corrupted' => 'corrupted backup'] as $backupState => $backupContents) {
+    [$backupRoot, $backupSource] = mutationProject('kaly-mutation-' . $backupState . '-backup-', true);
+    $backupMutation = str_replace('>= 100', '> 100', $backupSource);
+
+    if ($backupContents !== null) {
+        putFile($backupRoot, '.kaly-tests/proof/original.bin', $backupContents);
+    }
+
+    putFile($backupRoot, '.kaly-tests/proof/transaction.json', json_encode([
+        'version' => 1,
+        'file' => 'src/Price.php',
+        'originalHash' => hash('sha256', $backupSource),
+        'mutatedHash' => hash('sha256', $backupMutation),
+    ], JSON_THROW_ON_ERROR));
+    putFile($backupRoot, 'src/Price.php', $backupMutation);
+    $backupResult = mutationCli($backupRoot, [
+        '--mutate=src/Price.php:7',
+        'tests/price.test.php',
+    ]);
+
+    checkSame(2, $backupResult['exit'], 'A ' . $backupState . ' proof backup stops recovery.');
+    checkContains('proof backup is ' . $backupState, $backupResult['stderr'], 'A ' . $backupState . ' proof backup is explicit.');
+    checkSame($backupMutation, file_get_contents($backupRoot . '/src/Price.php'), 'A ' . $backupState . ' backup never overwrites the current source.');
+}
+
+if (PHP_OS_FAMILY !== 'Windows') {
+    [$symlinkRoot, $symlinkSource] = mutationProject('kaly-mutation-symlink-recovery-', true);
+    $externalRoot = makeTempDir('kaly-mutation-external-');
+    $externalFile = $externalRoot . '/Outside.php';
+    putFile($externalRoot, 'Outside.php', $symlinkSource);
+    check(symlink($externalFile, $symlinkRoot . '/src/Linked.php'), 'A workspace source symlink can be created.');
+    $symlinkMutation = str_replace('>= 100', '> 100', $symlinkSource);
+    file_put_contents($externalFile, $symlinkMutation);
+    putFile($symlinkRoot, '.kaly-tests/proof/original.bin', $symlinkSource);
+    putFile($symlinkRoot, '.kaly-tests/proof/transaction.json', json_encode([
+        'version' => 1,
+        'file' => 'src/Linked.php',
+        'originalHash' => hash('sha256', $symlinkSource),
+        'mutatedHash' => hash('sha256', $symlinkMutation),
+    ], JSON_THROW_ON_ERROR));
+    $symlinkRecovery = mutationCli($symlinkRoot, [
+        '--mutate=src/Price.php:7',
+        'tests/price.test.php',
+    ]);
+
+    checkSame(2, $symlinkRecovery['exit'], 'Recovery refuses a source symlink escaping the workspace.');
+    checkContains('outside the workspace', $symlinkRecovery['stderr'], 'The workspace escape is explicit.');
+    checkSame($symlinkMutation, file_get_contents($externalFile), 'The escaping symlink target is never overwritten.');
+}
 
 [$technicalRoot] = mutationProject('kaly-mutation-technical-', false);
 putFile($technicalRoot, 'src/Price.php', <<<'PHP'
@@ -491,6 +567,56 @@ checkContains(
 );
 checkSame(0, $emptyTags['exit'], 'Empty tag filters do not restrict a targeted mutation proof.');
 checkContains('Baseline · 1 tests · PASS', $emptyTags['stdout'], 'A targeted mutation proof with empty tag filters executes normally.');
+
+putFile($targetSafetyRoot, 'tests/config.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    return ['failedHistory' => false];
+    PHP);
+$mutationTargetBefore = file_get_contents($targetSafetyRoot . '/src/Price.php');
+$mutationTestBefore = file_get_contents($targetSafetyRoot . '/tests/price.test.php');
+$mutationConfigBefore = file_get_contents($targetSafetyRoot . '/tests/config.php');
+$overwriteTarget = mutationCli($targetSafetyRoot, [
+    '--mutate=src/Price.php:7',
+    'tests/price.test.php',
+    '--json=src/Price.php',
+]);
+$overwriteSelectedTest = mutationCli($targetSafetyRoot, [
+    '--mutate=src/Price.php:7',
+    'tests/price.test.php',
+    '--json=tests/price.test.php',
+]);
+$overwriteConfig = mutationCli($targetSafetyRoot, [
+    '--mutate=src/Price.php:7',
+    'tests/price.test.php',
+    '--json=tests/config.php',
+]);
+$overwriteIdentityTest = mutationCli($targetSafetyRoot, [
+    '--mutate=src/Price.php:7',
+    '--id=tests/price.test.php::boundary',
+    '--json=tests/price.test.php',
+]);
+$overwriteFilteredTest = mutationCli($targetSafetyRoot, [
+    '--mutate=src/Price.php:7',
+    '--filter=/boundary/',
+    '--json=tests/price.test.php',
+]);
+
+checkSame(2, $overwriteTarget['exit'], 'The mutation report cannot overwrite the mutation target.');
+checkContains('mutation target', $overwriteTarget['stderr'], 'The mutation target report collision is explicit.');
+checkSame(2, $overwriteSelectedTest['exit'], 'The mutation report cannot overwrite the selected test file.');
+checkContains('selected test file', $overwriteSelectedTest['stderr'], 'The selected test report collision is explicit.');
+checkSame(2, $overwriteConfig['exit'], 'The mutation report cannot overwrite implicit test configuration.');
+checkContains('tests/config.php', $overwriteConfig['stderr'], 'The implicit configuration collision is explicit.');
+checkSame(2, $overwriteIdentityTest['exit'], 'The mutation report cannot overwrite a test resolved through --id.');
+checkContains('test input file', $overwriteIdentityTest['stderr'], 'The identity input collision is explicit.');
+checkSame(2, $overwriteFilteredTest['exit'], 'The mutation report cannot overwrite a test resolved through --filter.');
+checkContains('test input file', $overwriteFilteredTest['stderr'], 'The filtered input collision is explicit.');
+checkSame($mutationTargetBefore, file_get_contents($targetSafetyRoot . '/src/Price.php'), 'A rejected mutation report leaves the target unchanged.');
+checkSame($mutationTestBefore, file_get_contents($targetSafetyRoot . '/tests/price.test.php'), 'A rejected mutation report leaves the selected test unchanged.');
+checkSame($mutationConfigBefore, file_get_contents($targetSafetyRoot . '/tests/config.php'), 'A rejected mutation report leaves the implicit configuration unchanged.');
 
 printf("Mutation contract harness passed (%d checks).\n", ContractHarnessState::$checks);
 exit(0);

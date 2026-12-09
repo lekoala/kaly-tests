@@ -124,13 +124,19 @@ and plan mode are rejected in mutation mode.
 ## Restoration and interruption safety
 
 The original source is copied byte for byte to `.kaly-tests/proof/original.bin`
-before mutation. `.kaly-tests/proof/transaction.json` records the expected
-original and mutated hashes before the source is touched. Source replacement
-uses a verified temporary file and atomic rename where the platform supports
-it, preserving the existing permission bits. After a hard interruption, the
-next mutation invocation attempts recovery before generating new mutations.
-Mutation targets must be workspace files; test definitions, runner internals,
-proof state and report paths that would overwrite protected files are rejected.
+before mutation. `.kaly-tests/proof/transaction.json` is a minimal versioned
+journal containing only the workspace-relative source path and the expected
+original and mutated hashes; the backup location is runner-owned and is never
+read from the journal. Source replacement uses a verified temporary file and
+atomic rename where the platform supports it, preserving the existing
+permission bits. After a hard interruption, the next mutation invocation
+attempts recovery before generating new mutations. Recovery canonicalizes the
+source path, refuses workspace escapes and proof-state files, and verifies the
+fixed backup hash before replacing anything. An invalid journal, missing or
+corrupted backup, or unexpected current content stops recovery with a manual
+intervention diagnostic. Mutation targets must be workspace files; test
+definitions, runner internals, proof state and report paths that would
+overwrite protected files are rejected.
 
 If the current file changed concurrently and matches neither hash, Kaly Tests
 refuses to overwrite it silently. The conflicting file is left untouched and
