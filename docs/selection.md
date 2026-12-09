@@ -161,8 +161,9 @@ incomplete full-run marker and never counts as full inventory validation.
 - A changed or added `.test.php` file inside the configured test directories
   selects that file. A `.test.php` outside them is reported and ignored, like
   the full run ignores it.
-- A deleted test file selects the remaining tests in the same module
-  (`tests/<module>/`).
+- A deleted test file selects the remaining tests in the same conventional
+  module (`tests/<module>/`) and any surviving tests under an explicit map for
+  the corresponding source module.
 - A renamed test file selects its new path and prunes the old failure identity.
 - A changed file under the test directory that is not a test file forces a full
   run (support fixtures are not analyzed). Keep probes outside the inventory;

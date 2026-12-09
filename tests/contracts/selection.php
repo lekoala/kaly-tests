@@ -683,6 +683,18 @@ check(!$selection->fullRun, 'A deleted mapped test file does not require a full 
 [$root] = repository();
 $config = SelectionConfig::create()
     ->tests('tests')
+    ->map($moduleMapSource, 'tests/Custom');
+put($root, 'tests/Custom/Coverage.test.php', "<?php\n");
+git($root, ['add', 'tests/Custom/Coverage.test.php']);
+git($root, ['commit', '-m', 'add custom module coverage']);
+unlink($root . '/tests/Booking/Other.test.php');
+$selection = select($root, $config);
+checkContains('tests/Booking/Service.test.php', implode(',', $selection->files), 'A deleted test keeps its conventional module siblings.');
+checkContains('tests/Custom/Coverage.test.php', implode(',', $selection->files), 'A deleted test keeps surviving explicit module coverage.');
+
+[$root] = repository();
+$config = SelectionConfig::create()
+    ->tests('tests')
     ->map($moduleMapSource, 'tests/Missing')
     ->module('Booking', 'Shared');
 put($root, 'src/Shared/Util.php', "<?php // missing consumer target\n");

@@ -363,7 +363,7 @@ final class ChangedSelector
             $module = $this->moduleOfPath($oldPath ?? $change->path);
 
             if ($module !== null) {
-                foreach ($this->defaultTestPrefixesForModule($module) as $prefix) {
+                foreach ($this->deletionTestPrefixesForModule($module, $this->config->maps()) as $prefix) {
                     $selectPrefix($prefix, 'test file deleted: ' . $change->path);
                 }
             }
@@ -470,19 +470,7 @@ final class ChangedSelector
      */
     private function testPrefixEntriesForModule(string $module, array $maps): array
     {
-        $source = $this->moduleRootPrefix() . $module . '/';
-        $prefixes = [];
-
-        foreach ($maps as $map) {
-            $mapSource = $this->pathPrefix($map['source']);
-            $sameSource = PHP_OS_FAMILY === 'Windows'
-                ? strcasecmp($mapSource, $source) === 0
-                : $mapSource === $source;
-
-            if ($sameSource && !in_array($map['target'], $prefixes, true)) {
-                $prefixes[] = $map['target'];
-            }
-        }
+        $prefixes = $this->explicitTestTargetsForModule($module, $maps);
 
         if ($prefixes !== []) {
             $entries = [];
@@ -501,6 +489,44 @@ final class ChangedSelector
         }
 
         return $entries;
+    }
+
+    /**
+     * A deleted test must preserve both conventional sibling coverage and any
+     * explicit module coverage living outside that conventional directory.
+     *
+     * @param list<array{source: string, target: string}> $maps
+     * @return list<string>
+     */
+    private function deletionTestPrefixesForModule(string $module, array $maps): array
+    {
+        return array_values(array_unique(array_merge(
+            $this->defaultTestPrefixesForModule($module),
+            $this->explicitTestTargetsForModule($module, $maps),
+        )));
+    }
+
+    /**
+     * @param list<array{source: string, target: string}> $maps
+     * @return list<string>
+     */
+    private function explicitTestTargetsForModule(string $module, array $maps): array
+    {
+        $source = $this->moduleRootPrefix() . $module . '/';
+        $targets = [];
+
+        foreach ($maps as $map) {
+            $mapSource = $this->pathPrefix($map['source']);
+            $sameSource = PHP_OS_FAMILY === 'Windows'
+                ? strcasecmp($mapSource, $source) === 0
+                : $mapSource === $source;
+
+            if ($sameSource && !in_array($map['target'], $targets, true)) {
+                $targets[] = $map['target'];
+            }
+        }
+
+        return $targets;
     }
 
     /** @return list<string> */
