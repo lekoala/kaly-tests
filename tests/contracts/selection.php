@@ -585,6 +585,31 @@ checkSame(['tests/View/List.test.php'], $selection->files, 'A deleted mapped tes
 check(!$selection->fullRun, 'A deleted mapped test-looking fixture does not force a full run.');
 
 [$root] = repository();
+put($root, 'src/Booking/Other.test.php', "<?php\n");
+put($root, 'src/Booking/Service.test.php', "<?php\n");
+put($root, 'src/Billing/Invoice.test.php', "<?php\n");
+put($root, 'src/View/List.test.php', "<?php\n");
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'add colocated module tests']);
+$config = SelectionConfig::create()
+    ->tests('src')
+    ->map('src/Booking', 'src/View/')
+    ->module('Billing', 'Booking');
+put($root, 'src/Booking/Service.php', "<?php // colocated module probe\n");
+$selection = select($root, $config);
+checkSame(
+    [
+        'src/Billing/Invoice.test.php',
+        'src/Booking/Other.test.php',
+        'src/Booking/Service.test.php',
+        'src/View/List.test.php',
+    ],
+    $selection->files,
+    'A mapped module source below a source-colocated inventory keeps conventional and consumer impact.',
+);
+check(!$selection->fullRun, 'A mapped module source below a source-colocated inventory does not force a full run.');
+
+[$root] = repository();
 put($root, 'templates/mail.md', "# Mail\n");
 git($root, ['add', '-A']);
 git($root, ['commit', '-m', 'mail template']);

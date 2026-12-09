@@ -137,17 +137,6 @@ final class ChangedSelector
                 return;
             }
 
-            // A support file has no declared impact boundary. Any non-test
-            // change below the test inventory therefore remains conservatively
-            // global unless an explicit map already gave it a narrower impact.
-            if ($isUnderTest($path)) {
-                if (!$mapped['matched']) {
-                    $markFull('test support file changed: ' . $path);
-                }
-
-                return;
-            }
-
             if (($module = $this->moduleOfSourcePath($path)) !== null) {
                 $missingModuleTargets = [];
 
@@ -173,6 +162,20 @@ final class ChangedSelector
                 if (!$selectedImpact && $mapped['missing'] === []) {
                     $markFull('source module has no tests or consumers: ' . $module);
                     $unclassified[] = $path;
+                }
+
+                return;
+            }
+
+            // A support file has no declared impact boundary. Any non-test
+            // change below the test inventory therefore remains conservatively
+            // global unless an explicit map already gave it a narrower impact.
+            // This fallback runs after module classification: when the test
+            // inventory is the workspace root, module source still contributes
+            // its conventional and dependency impact in addition to any map.
+            if ($isUnderTest($path)) {
+                if (!$mapped['matched']) {
+                    $markFull('test support file changed: ' . $path);
                 }
 
                 return;

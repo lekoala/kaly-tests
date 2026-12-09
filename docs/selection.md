@@ -166,8 +166,8 @@ counts as full inventory validation.
   the corresponding source module.
 - A renamed test file selects its new path.
 - A changed file under the test directory that is neither a test file nor
-  inert documentation forces a full run when no explicit map gives it a
-  narrower impact (support fixtures are not analyzed). Keep probes outside the
+  inert documentation forces a full run when neither an explicit map nor
+  module conventions give it a narrower impact (support fixtures are not analyzed). Keep probes outside the
   inventory; see [Exploration](exploration.md#where-probes-live). A support
   file renamed out of the test directory is treated as a deletion and also
   forces a full run.
