@@ -322,6 +322,24 @@ $selection = select($root, $config);
 checkContains('tests/Booking/Service.test.php', implode(',', $selection->files), 'A deleted dependency module still propagates consumer impact.');
 checkContains('tests/Shared/Util.test.php', implode(',', $selection->files), 'A deleted dependency module keeps its own logical impact.');
 
+git($root, ['reset', '--hard']);
+git($root, ['rm', '-r', 'src']);
+$selection = select($root, $config);
+checkContains('tests/Booking/Service.test.php', implode(',', $selection->files), 'Deleting the whole module root still propagates consumer impact.');
+checkContains('tests/Shared/Util.test.php', implode(',', $selection->files), 'Deleting the whole module root keeps logical module impact.');
+
+[$root] = repository();
+put($root, 'src/Orphan/Mapper.php', "<?php\n");
+put($root, 'src/Orphan/Service.php', "<?php\n");
+git($root, ['add', 'src/Orphan']);
+git($root, ['commit', '-m', 'add orphan module']);
+$config = SelectionConfig::create()
+    ->tests('tests')
+    ->map('src/Orphan/Mapper.php', 'tests/Booking/Service.test.php');
+put($root, 'src/Orphan/Service.php', "<?php // unmapped sibling\n");
+$selection = select($root, $config);
+check($selection->fullRun, 'An unrelated nested map cannot stand in for an unmapped module change.');
+
 [$root] = repository();
 $config = SelectionConfig::create()
     ->tests('tests')

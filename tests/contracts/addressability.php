@@ -145,12 +145,18 @@ final class AcquisitionProbe
 {
 }
 
+final class TaggedProbe
+{
+}
+
 return ResourceDefinitions::create()
     ->factory(AcquisitionProbe::class, static function (): AcquisitionProbe {
         file_put_contents(__DIR__ . '/acquired.txt', 'acquired');
 
         return new AcquisitionProbe();
-    });
+    })
+    ->factory(TaggedProbe::class, static fn (): TaggedProbe => new TaggedProbe())
+    ->tag(TaggedProbe::class, 'database');
 PHP);
 
 put($root, 'tests/Addressing/shared-callback.php', <<<'PHP'
@@ -290,6 +296,23 @@ return [
     }),
     test('planning broken', function (UnknownHistoryResource $resource): void {
         expect($resource)->toBeInstanceOf(UnknownHistoryResource::class);
+    }),
+];
+PHP);
+
+put($root, 'tests/Addressing/FilteredPlanning.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('filtered valid', function (TaggedProbe $probe): void {
+        expect($probe)->toBeInstanceOf(TaggedProbe::class);
+    }),
+    test('filtered broken', function (UnknownFilteredResource $resource): void {
+        expect($resource)->toBeInstanceOf(UnknownFilteredResource::class);
     }),
 ];
 PHP);
@@ -641,6 +664,13 @@ $result = cli($root, [$target, '--tests=tests']);
 checkSame(0, $result['exit'], 'A positional target composes with its explicit inventory.');
 $result = cli($root, [$target, '--without=database']);
 checkSame(0, $result['exit'], 'A positional target composes with non-excluding resource constraints.');
+
+$result = cli($root, ['tests/Addressing/FilteredPlanning.test.php', '--without=database', '--json=filtered-planning.json']);
+checkSame(1, $result['exit'], 'A resource-filtered exact target still reports its planning error.');
+check(is_file($root . '/filtered-planning.json'), 'The filtered exact-target planning error is written to the JSON report.');
+$filteredPlanning = jsonDocument($root . '/filtered-planning.json');
+checkSame(1, count($filteredPlanning['planningErrors'] ?? []), 'The filtered exact target keeps one planning error.');
+checkContains('filtered broken', $filteredPlanning['planningErrors'][0]['id'] ?? '', 'The reported planning error belongs to the exact target.');
 
 // Restricted targeting remains precise in a mixed inventory.
 
