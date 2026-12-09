@@ -28,8 +28,11 @@
 - Unified changed-file selection around additive impact edges: explicit maps no
   longer replace conventional module impact, documentation remains inert unless
   explicitly mapped (including inside the test inventory), and module/path matching uses one
-  case-sensitive Git-path contract on every platform. Additions, modifications,
-  deletions and renames now use one path-impact union rule; deletion and rename
+  case-sensitive Git-path contract on every platform. Unknown or differently
+  cased module references are configuration errors instead of silently narrower
+  impact, dependency propagation includes file-level and directory-level maps
+  nested inside consumer modules, additions, modifications,
+  deletions and renames now use one path-impact union rule, and deletion and rename
   no longer carry a blanket full-run exception when their impact is known.
 - Machine-readable run reports now expose authoritative top-level `complete`
   and `successful` verdicts. A restricted or filtered scope can be successful

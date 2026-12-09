@@ -22,6 +22,7 @@ use function is_dir;
 use function is_file;
 use function preg_match;
 use function rtrim;
+use function scandir;
 use function sort;
 use function str_ends_with;
 use function str_replace;
@@ -60,6 +61,7 @@ final class ChangedSelector
     public function select(array $changes, string $root): Selection
     {
         $root = rtrim(str_replace('\\', '/', $root), '/');
+        $this->assertDeclaredModulesExist($root);
         $testDirectories = $this->inventoryDirectories();
         $conventions = $this->conventions;
         /** @var list<string> $inventory */
@@ -443,6 +445,60 @@ final class ChangedSelector
         }
 
         return array_values($entries);
+    }
+
+    /**
+     * Module dependencies are semantic declarations. A reference to a module
+     * absent from the workspace cannot participate in impact propagation; it
+     * is therefore a configuration error rather than a silently narrower
+     * selection. Comparison is exact because Git paths are case-sensitive.
+     */
+    private function assertDeclaredModulesExist(string $root): void
+    {
+        $dependencies = $this->config->moduleDependencies();
+
+        if ($dependencies === []) {
+            return;
+        }
+
+        $moduleRoot = rtrim($this->config->moduleRootPath(), '/');
+        $relativeRoot = $moduleRoot === '.' ? '' : $moduleRoot;
+        $absoluteRoot = $root . ($relativeRoot === '' ? '' : '/' . $relativeRoot);
+        $displayRoot = $relativeRoot === '' ? '.' : $relativeRoot;
+
+        if (!is_dir($absoluteRoot)) {
+            throw new SelectionError('Module root required by module declarations does not exist: ' . $displayRoot);
+        }
+
+        $entries = scandir($absoluteRoot);
+
+        if ($entries === false) {
+            throw new SelectionError('Module root required by module declarations cannot be read: ' . $displayRoot);
+        }
+
+        $modules = [];
+
+        foreach ($entries as $entry) {
+            if ($entry !== '.' && $entry !== '..' && is_dir($absoluteRoot . '/' . $entry)) {
+                $modules[] = $entry;
+            }
+        }
+
+        $references = [];
+
+        foreach ($dependencies as $module => $moduleDependencies) {
+            $references[] = (string) $module;
+
+            foreach ($moduleDependencies as $dependency) {
+                $references[] = $dependency;
+            }
+        }
+
+        foreach (array_unique($references) as $reference) {
+            if (!in_array($reference, $modules, true)) {
+                throw new SelectionError('Unknown module reference in selection configuration: ' . $reference);
+            }
+        }
     }
 
     /**

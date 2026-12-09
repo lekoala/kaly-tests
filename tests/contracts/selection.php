@@ -321,6 +321,10 @@ $config = SelectionConfig::create()
     ->moduleRoot('modules')
     ->module('Booking', 'Shared')
     ->module('Billing', 'Shared');
+put($root, 'modules/Booking/Service.php', "<?php\n");
+put($root, 'modules/Billing/Invoice.php', "<?php\n");
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'add configurable module fixtures']);
 put($root, 'modules/Shared/Util.php', "<?php // changed\n");
 $selection = select($root, $config);
 checkContains('tests/Shared/Util.test.php', implode(',', $selection->files), 'A configurable module root selects the changed module tests.');
@@ -497,9 +501,14 @@ try {
 [$root] = repository();
 $config = SelectionConfig::create()->tests('tests')->module('booking', 'Shared');
 put($root, 'src/Shared/Util.php', "<?php // case probe\n");
-$selection = select($root, $config);
 
-check(!in_array('tests/Booking/Service.test.php', $selection->files, true), 'Module dependency matching uses one case-sensitive Git-path contract.');
+try {
+    select($root, $config);
+    check(false, 'A case-mismatched module reference is rejected.');
+} catch (SelectionError $exception) {
+    check(str_contains($exception->getMessage(), 'Unknown module reference'), 'The case-mismatched module error is explicit.');
+    check(str_contains($exception->getMessage(), 'booking'), 'The case-mismatched module name is reported.');
+}
 
 [$root] = repository();
 $config = SelectionConfig::create()->tests('tests')->map('src/Booking', 'tests/Custom')->module('booking', 'Shared');
@@ -507,9 +516,25 @@ put($root, 'tests/Custom/Consumer.test.php', "<?php\n");
 git($root, ['add', 'tests/Custom/Consumer.test.php']);
 git($root, ['commit', '-m', 'add custom consumer test']);
 put($root, 'src/Shared/Util.php', "<?php // mapped case probe\n");
-$selection = select($root, $config);
 
-check(!in_array('tests/Custom/Consumer.test.php', $selection->files, true), 'A differently cased consumer does not use a case-mismatched map.');
+try {
+    select($root, $config);
+    check(false, 'A case-mismatched mapped module reference is rejected.');
+} catch (SelectionError $exception) {
+    check(str_contains($exception->getMessage(), 'Unknown module reference'), 'The mapped case-mismatched module error is explicit.');
+}
+
+[$root] = repository();
+$config = SelectionConfig::create()->tests('tests')->module('Booking', 'Shard');
+put($root, 'src/Shared/Util.php', "<?php // invalid dependency probe\n");
+
+try {
+    select($root, $config);
+    check(false, 'An unknown module dependency is rejected.');
+} catch (SelectionError $exception) {
+    check(str_contains($exception->getMessage(), 'Unknown module reference'), 'The unknown module-dependency error is explicit.');
+    check(str_contains($exception->getMessage(), 'Shard'), 'The unknown module-dependency name is reported.');
+}
 
 [$root] = repository();
 put($root, 'src/2025/Service.php', "<?php\n");
