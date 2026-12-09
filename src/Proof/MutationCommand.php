@@ -131,24 +131,6 @@ final class MutationCommand
         $runnerArgs = [];
 
         foreach ($argv as $argument) {
-            if (str_starts_with($argument, '--mutate=')) {
-                if ($target !== null) {
-                    throw new InvalidArgumentException('Only one --mutate target is supported.');
-                }
-
-                $target = substr($argument, 9);
-
-                if (trim($target) === '') {
-                    throw new InvalidArgumentException('--mutate requires FILE:LINE or FILE:START-END.');
-                }
-
-                continue;
-            }
-
-            if ($argument === '--mutate') {
-                throw new InvalidArgumentException('--mutate requires FILE:LINE or FILE:START-END.');
-            }
-
             if ($argument === '--require-detected') {
                 $requireDetected = true;
                 continue;
@@ -179,6 +161,11 @@ final class MutationCommand
                 continue;
             }
 
+            if (!str_starts_with($argument, '-') && $target === null) {
+                $target = $argument;
+                continue;
+            }
+
             $this->assertAllowedRunnerArgument($argument);
             $runnerArgs[] = $argument;
         }
@@ -188,7 +175,7 @@ final class MutationCommand
         }
 
         if ($target === null) {
-            throw new InvalidArgumentException('Missing required --mutate=FILE:LINE target.');
+            throw new InvalidArgumentException('Missing required mutation target FILE:LINE or FILE:START-END.');
         }
 
         $this->assertRunnerArgumentCombinations($runnerArgs);
@@ -201,9 +188,7 @@ final class MutationCommand
     {
         $positional = false;
         $id = false;
-        $tests = false;
         $filter = false;
-        $tagRestricted = false;
 
         foreach ($runnerArgs as $argument) {
             if (!str_starts_with($argument, '-')) {
@@ -212,11 +197,7 @@ final class MutationCommand
             }
 
             $id = $id || str_starts_with($argument, '--id=');
-            $tests = $tests || str_starts_with($argument, '--tests=');
             $filter = $filter || str_starts_with($argument, '--filter=');
-            $tagRestricted = $tagRestricted
-                || $this->hasTagValues($argument, '--without=')
-                || $this->hasTagValues($argument, '--requires=');
         }
 
         if ($positional && $id) {
@@ -224,40 +205,21 @@ final class MutationCommand
         }
 
         $targeted = $positional || $id;
-        if ($targeted && $tests) {
-            throw new InvalidArgumentException('A positional test target or --id cannot be combined with --tests.');
-        }
         if ($targeted && $filter) {
             throw new InvalidArgumentException('A positional test target or --id cannot be combined with --filter.');
         }
-        if ($targeted && $tagRestricted) {
-            throw new InvalidArgumentException('A positional test target or --id cannot be combined with --without or --requires.');
-        }
-    }
-
-    private function hasTagValues(string $argument, string $prefix): bool
-    {
-        if (!str_starts_with($argument, $prefix)) {
-            return false;
-        }
-
-        foreach (explode(',', substr($argument, strlen($prefix))) as $tag) {
-            if (trim($tag) !== '') {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private function assertAllowedRunnerArgument(string $argument): void
     {
+        if (in_array($argument, ['run', 'plan', 'catalog', 'mutate'], true)) {
+            throw new InvalidArgumentException('The ' . $argument . ' command cannot be nested in mutation mode.');
+        }
+
         $disabledPrefixes = [
             '--json',
             '--junit',
             '--events',
-            '--failed-history',
-            '--incremental',
         ];
 
         foreach ($disabledPrefixes as $prefix) {
@@ -266,7 +228,7 @@ final class MutationCommand
             }
         }
 
-        foreach (['--plan', '--changed', '--catalog-check', '--require-complete'] as $flag) {
+        foreach (['--changed', '--require-complete'] as $flag) {
             if ($argument === $flag || str_starts_with($argument, $flag . '=')) {
                 throw new InvalidArgumentException($flag . ' is not available in mutation mode.');
             }
@@ -283,7 +245,7 @@ final class MutationCommand
         $separator = strrpos($target, ':');
 
         if ($separator === false) {
-            throw new InvalidArgumentException('--mutate requires FILE:LINE or FILE:START-END.');
+            throw new InvalidArgumentException('A mutation target requires FILE:LINE or FILE:START-END.');
         }
 
         $file = substr($target, 0, $separator);
@@ -291,14 +253,14 @@ final class MutationCommand
         $matches = [];
 
         if ($file === '' || preg_match('/^(\d+)(?:-(\d+))?$/', $range, $matches) !== 1) {
-            throw new InvalidArgumentException('--mutate requires FILE:LINE or FILE:START-END.');
+            throw new InvalidArgumentException('A mutation target requires FILE:LINE or FILE:START-END.');
         }
 
         $start = (int) $matches[1];
         $end = isset($matches[2]) && $matches[2] !== '' ? (int) $matches[2] : $start;
 
         if ($start < 1 || $end < $start) {
-            throw new InvalidArgumentException('Invalid --mutate line range: ' . $range);
+            throw new InvalidArgumentException('Invalid mutation line range: ' . $range);
         }
 
         return [$this->absolute($file), $start, $end];
@@ -469,7 +431,6 @@ final class MutationCommand
         $proofState = $this->root . '/.kaly-tests/proof';
         $protectedInputs = [
             'the mutation target' => $target,
-            'tests/config.php' => $this->absolute('tests/config.php'),
             'proof recovery state' => $proofState . '/transaction.json',
             'the proof backup' => $proofState . '/original.bin',
             'the proof lock' => $proofState . '/proof.lock',
@@ -560,11 +521,10 @@ final class MutationCommand
     private function usage(): string
     {
         return <<<'TEXT'
-Usage: kaly-tests --mutate=FILE:LINE|--mutate=FILE:START-END [test selection options]
+Usage: kaly-tests mutate FILE:LINE|FILE:START-END [test selection options]
 
-  --mutate=FILE:LINE    Generate independent lexical mutations for one line
-  --mutate=FILE:START-END
-                        Generate independent lexical mutations for a line range
+  FILE:LINE             Generate independent lexical mutations for one line
+  FILE:START-END        Generate independent lexical mutations for a line range
   --json=FILE           Write a machine-readable mutation proof report
   --require-detected    Fail the command when any generated mutation survives
   --mutation-timeout=SEC
@@ -573,9 +533,8 @@ Usage: kaly-tests --mutate=FILE:LINE|--mutate=FILE:START-END [test selection opt
 
 Ordinary test selection options such as --id, --filter, --tests, --resources,
 --selection and a positional test file target are forwarded to each isolated
-test execution. Failure history, evidence reuse, ordinary run reports and
-worker internals are disabled or rejected so mutation runs cannot contaminate
-ordinary runs.
+test execution. Ordinary run reports and worker internals are disabled or
+rejected so mutation runs cannot contaminate ordinary runs.
 
 TEXT;
     }

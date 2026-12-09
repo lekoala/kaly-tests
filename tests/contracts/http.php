@@ -163,13 +163,13 @@ return [
 ];
 TEST);
 $bin = dirname(__DIR__, 2) . '/bin/kaly-tests';
-$run = runProcess([PHP_BINARY, $bin, '--tests=tests', '--filter=/http response/', '--workers=2', '--json=report.json', '--junit=report.xml'], $root);
+$run = runProcess([PHP_BINARY, $bin, '--filter=/http response/', '--workers=2', '--json=report.json', '--junit=report.xml'], $root);
 checkSame(0, $run['exit'], 'HTTP assertions execute successfully in parallel.');
 check(str_contains($run['stdout'], 'assertions: 5'), 'Runner reports exactly five HTTP assertions.');
 $report = json_decode((string) file_get_contents($root . '/report.json'), true);
 checkSame(5, $report['totals']['assertions'] ?? null, 'JSON reporting preserves HTTP assertion counts.');
 check(str_contains((string) file_get_contents($root . '/report.xml'), '<testsuite'), 'JUnit output is written for HTTP assertions.');
-$failedRun = runProcess([PHP_BINARY, $bin, '--tests=tests', '--filter=/http failure/'], $root);
+$failedRun = runProcess([PHP_BINARY, $bin, '--filter=/http failure/'], $root);
 checkSame(1, $failedRun['exit'], 'A failed HTTP expectation fails the run.');
 check(str_contains($failedRun['stdout'], 'tests/http-failure.test.php:'), 'Runner failure output preserves the consumer file and line.');
 check(str_contains($failedRun['stdout'], 'missing response: Expected response status 200, got 404.'), 'Runner failure output preserves context and reason.');

@@ -134,7 +134,7 @@ checkout because example support classes use `autoload-dev`.
 ```sh
 vendor/bin/kaly-tests                         # full validation
 vendor/bin/kaly-tests --workers=4             # persistent parallel workers
-vendor/bin/kaly-tests --changed --plan        # inspect working-tree selection
+vendor/bin/kaly-tests plan --changed          # inspect working-tree selection
 vendor/bin/kaly-tests --changed               # validate working-tree changes
 vendor/bin/kaly-tests --changed=origin/main   # include committed branch changes
 vendor/bin/kaly-tests tests/Service.test.php:42
@@ -169,7 +169,7 @@ When a boundary or regression test matters, ask whether it would notice small
 operator changes in the implementation line it protects:
 
 ```sh
-vendor/bin/kaly-tests --mutate=src/Price.php:42 tests/Price.test.php
+vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php
 ```
 
 Kaly Tests generates independent lexical mutations with PHP's native tokenizer,
@@ -179,7 +179,7 @@ source byte for byte and reports each mutation as `DETECTED`, `UNDETECTED` or
 surviving mutation fails the command:
 
 ```sh
-vendor/bin/kaly-tests --mutate=src/Price.php:42 tests/Price.test.php --require-detected
+vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php --require-detected
 ```
 
 This is targeted evidence, not a project-wide mutation score. See
@@ -222,7 +222,7 @@ test('Q04', function (DemoApp $demo): void {
 Inspect implementation completeness:
 
 ```sh
-vendor/bin/kaly-tests --catalog-check
+vendor/bin/kaly-tests catalog
 ```
 
 ```text
@@ -257,23 +257,6 @@ Use this to reproduce or inspect behavior. When a probe reveals a defect worth
 protecting, add the smallest durable regression test in the runner that owns
 your permanent suite.
 
-## Experimental incremental validation
-
-`--incremental` is an opt-in development workflow that remembers complete
-successful test-file validation in a local store and revalidates files affected
-by workspace changes:
-
-```sh
-vendor/bin/kaly-tests --incremental
-vendor/bin/kaly-tests --incremental --workers=4
-```
-
-It reuses the ordinary selection mappings, planner, resource composition and
-execution engine. The default invocation still executes freshly; periodic full
-fresh validation remains the integration safety net. Reused results are reported
-explicitly and never become fresh execution records. See
-[Experimental incremental validation](docs/incremental-validation.md).
-
 ## Progressive adoption
 
 Kaly Tests can run next to PHPUnit, Pest or another existing runner. Start by
@@ -293,11 +276,11 @@ includes when introducing the first tests. See [Analyze tests with Mago](docs/ge
 - [Workspace selection](docs/selection.md) — changed-file selection, planning and targeting
 - [Exploration](docs/exploration.md) — temporary verification with `Runtime`
 - [Test catalogs](docs/catalog.md) — optional lightweight specifications and implementation completeness
-- [Incremental validation](docs/incremental-validation.md) — experimental local validation reuse
 - [Targeted mutation proof](docs/mutation-proof.md) — operator challenges for focused tests
 - [PSR-7 assertions](docs/http-assertions.md) — optional response expectations
 - [Semantic web testing](docs/web-testing.md) — in-process documents, forms and navigation
 - [Public API](docs/public-api.md) — exact compatibility surface
+- [Upgrade guide](UPGRADE.md) — breaking-change migration notes
 - [Agent guide](docs/agent-guide.md) — validation policy for coding agents
 - [Design](docs/design.md) — architecture and explicit boundaries
 

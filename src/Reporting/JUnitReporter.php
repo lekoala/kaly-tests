@@ -29,7 +29,7 @@ use const ENT_XML1;
  */
 final class JUnitReporter
 {
-    public function report(RunResult $result, bool $allowRisky = false): string
+    public function report(RunResult $result): string
     {
         $composition = $result->runContext?->composition ?? 'default';
         /** @var array<string, list<TestResult>> $byFile */
@@ -69,14 +69,7 @@ final class JUnitReporter
                 );
 
                 if ($case->status === TestStatus::Passed) {
-                    if ($case->evidenceReused) {
-                        $marker = 'validation reuse';
-                        $casesXml[] = '    <testcase ' . $attributes . ">\n"
-                            . '      <system-out>' . $marker . '</system-out>' . "\n"
-                            . '    </testcase>';
-                    } else {
-                        $casesXml[] = '    <testcase ' . $attributes . '/>';
-                    }
+                    $casesXml[] = '    <testcase ' . $attributes . '/>';
 
                     continue;
                 }
@@ -90,12 +83,6 @@ final class JUnitReporter
                     $casesXml[] = '    <testcase ' . $attributes . ">\n"
                         . '      <skipped' . $skipAttr . "/>\n"
                         . '    </testcase>';
-
-                    continue;
-                }
-
-                if ($case->status === TestStatus::Risky && $allowRisky) {
-                    $casesXml[] = '    <testcase ' . $attributes . '/>';
 
                     continue;
                 }

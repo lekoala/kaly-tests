@@ -10,8 +10,7 @@ clone of PHPUnit.
 3. Validate signatures, datasets and the resource dependency graph.
 4. Acquire only requested resources in dependency order.
 5. Invoke scenarios; release Test resources and finally Worker resources.
-6. Report failures, including lifecycle failures, and maintain unresolved failure
-   history where appropriate.
+6. Report failures, including lifecycle failures, from the fresh current run.
 
 Discovery may load definitions but must not boot the application, acquire
 resources, perform fixture setup or execute tests. Definition files are
@@ -40,6 +39,11 @@ nature of a database, mailer, HTTP client or other resource.
   rather than narrows the run.
 - An independent contract harness: the runner should not be the sole judge of
   its own correctness.
+- Explicit orchestration commands instead of interacting mode flags: ordinary
+  validation is `run` (or the bare binary), `plan` inspects without execution,
+  `catalog` inspects specification completeness, and `mutate` isolates targeted
+  proof mechanics. Persistent validation memory remains outside the correctness
+  boundary: no prior verdict may widen, narrow or prove a later run.
 - Experimental web navigation as composition, not framework coupling: BrowserKit
   remains the single owner of cookies, redirects, current URL and history; Kaly
   adds only the in-process PSR-15 transport, strict document/form semantics and
@@ -81,9 +85,8 @@ framework-specific core. Targeted lexical mutation proof is a narrowly scoped
 surgical validation feature rather than a mutation-testing framework. New
 behavior should follow demonstrated friction in applications.
 
-Parallel execution and structured events are implemented features. Incremental
-validation is implemented as an experimental opt-in development workflow rather
-than production-proven evidence.
+Parallel execution and structured events are implemented features. There is no
+incremental validation memory in the correctness model.
 
 ## Evidence and limits
 

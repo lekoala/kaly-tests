@@ -6,19 +6,51 @@
 
 - `skipIf()` applies a static skip to several test definitions while preserving
   their individual identities and datasets.
-- Optional `tests/config.php` can disable failure history for a project.
-  `--failed-history` enables it for a single invocation.
+
+### Removed
+
+- Experimental simplification prototype: removed automatic failure history,
+  `tests/config.php`, `--incremental`, portable validation evidence and
+  `--allow-risky` from the validation model. A run verdict is derived only from
+  the current execution scope and result; interrupted or incomplete runs remain
+  failures for that invocation and do not widen later selections implicitly.
+  JSON, JUnit, text and event outputs no longer expose validation-reuse
+  provenance because every reported case is part of the current run.
 
 ### Documentation
 
 - Documented how to include Kaly Tests in Mago analysis.
+- Added a concise upgrade guide for the command-oriented CLI and removal of
+  validation memory.
 
 ### Changed
 
+- Unified changed-file selection around additive impact edges: explicit maps no
+  longer replace conventional module impact, documentation remains inert unless
+  explicitly mapped (including inside the test inventory), and module/path matching uses one
+  case-sensitive Git-path contract on every platform. Unknown or differently
+  cased module references are configuration errors instead of silently narrower
+  impact, dependency propagation includes file-level and directory-level maps
+  nested inside consumer modules, additions, modifications,
+  deletions and renames now use one path-impact union rule, and deletion and rename
+  no longer carry a blanket full-run exception when their impact is known.
+- Machine-readable run reports now expose authoritative top-level `complete`
+  and `successful` verdicts. A restricted or filtered scope can be successful
+  without implying successful full-project validation, and `no_tests_found` is
+  never successful. Empty-run verdicts now share one canonical representation
+  across JSON, JUnit, CLI exits and events.
+- Consolidated CLI orchestration around explicit `run`, `plan`, `catalog` and
+  `mutate` commands. Bare `kaly-tests` remains equivalent to `run`; the former
+  `--plan`, `--catalog-check` and `--mutate` mode flags are removed. `plan`
+  rejects execution-only reports, events, progress and worker configuration.
+  `--filter` is the single case-id scope constructor: it composes with
+  inventory restriction and resource-composition constraints, but not with
+  changed or exact targeting. Exact targets may also compose with inventory
+  and resource constraints, while a resource constraint that removes the exact
+  target is an explicit invocation error rather than a successful empty run.
 - Semantic web testing and targeted mutation proof are documented as supported,
   narrowly scoped features rather than feature-level experiments. The project
-  remains `0.x`; incremental validation and portable validation evidence keep
-  their explicit experimental status.
+  remains `0.x`.
 - Hardened filesystem integrity for reports and mutation proofs: interrupted
   mutation recovery uses a minimal versioned journal with runner-owned backup
   locations and conservative workspace-canonical restoration, while report
@@ -27,18 +59,13 @@
   through exclusively created temporary files; event streams remain progressive.
 - Hardened validation integrity: selection configuration paths use one lexical
   canonical form without requiring file existence, paths outside the workspace
-  and invalid module names are explicit configuration errors, corrupt failure
-  history widens `--changed` instead of behaving like an empty history and may
-  be rebuilt only by a complete successful unrestricted validation, an unmatched
-  `--filter` is an invocation error even when combined with tag filters,
-  invalid UTF-8 no longer breaks JSON reports or event streams, service probes
-  are rechecked before incremental publication, incremental symlinks are limited
-  conservatively to direct links to Git-owned files, Git selection commands are
+  and invalid module names are explicit configuration errors, invalid UTF-8 no
+  longer breaks JSON reports or event streams, Git selection commands are
   bounded and insensitive to pager, filesystem-monitor and external-diff
   configuration, explicit consumer module targets without tests widen
   conservatively, deleted tests keep conventional and explicitly mapped sibling
-  coverage, and independent contract harnesses must complete with an
-  explicit positive-check marker or an explicitly authorized skip.
+  coverage, and independent contract harnesses must complete with an explicit
+  positive-check marker or an explicitly authorized skip.
 
 ## 0.12.0 - 2026-12-06
 

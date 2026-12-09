@@ -13,7 +13,7 @@ composer install
 # composition, test-scoped storage and worker-scoped immutable state.
 php bin/kaly-tests --tests=examples/invitations
 php bin/kaly-tests --tests=examples/invitations --workers=4
-php bin/kaly-tests --tests=examples/invitations --changed --plan
+php bin/kaly-tests plan --tests=examples/invitations --changed
 php examples/exploration/invitations.php
 
 # A test file with no external dependency.
@@ -21,8 +21,7 @@ php bin/kaly-tests --tests=examples/basic
 
 # Resource factories, datasets and per-case cleanup.
 php bin/kaly-tests --tests=examples/resources
-php bin/kaly-tests --tests=examples/resources --plan
-php bin/kaly-tests --tests=examples/resources --filter=Price
+php bin/kaly-tests plan --tests=examples/resources
 
 # The same composition outside the runner.
 php examples/exploration/runtime.php

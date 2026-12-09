@@ -15,7 +15,6 @@ function selectSelfTestRepository(TemporaryGitRepository $repository): Selection
 {
     return (new ChangedSelector($repository->config()))->select(
         (new GitChanges())->read($repository->root()),
-        [],
         $repository->root(),
     );
 }

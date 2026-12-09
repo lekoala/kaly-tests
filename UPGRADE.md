@@ -1,0 +1,105 @@
+# Upgrade guide
+
+Kaly Tests is experimental (`0.x`). This file records breaking changes that
+require action in consuming projects.
+
+## Unreleased — fresh scoped validation model
+
+The validation model was simplified around explicit scope, explicit resource
+composition and fresh execution. There is no validation memory: a reported
+verdict is evidence only for the invocation and scope that produced it.
+
+### Command invocation
+
+| Previous invocation | Current invocation |
+| --- | --- |
+| `kaly-tests --plan ...` | `kaly-tests plan ...` |
+| `kaly-tests --catalog-check ...` | `kaly-tests catalog ...` |
+| `kaly-tests --mutate=src/Price.php:42 tests/Price.test.php` | `kaly-tests mutate src/Price.php:42 tests/Price.test.php` |
+
+`kaly-tests` without a command remains equivalent to `kaly-tests run`. Composer
+scripts should use the command-oriented form:
+
+```json
+{
+    "scripts": {
+        "test": "kaly-tests run",
+        "test:changed": "kaly-tests run --changed",
+        "plan:changed": "kaly-tests plan --changed",
+        "catalog": "kaly-tests catalog --bootstrap=tests/bootstrap.php --catalog=docs/test-catalog.md"
+    }
+}
+```
+
+`plan` accepts composition and selection options plus `--json`, but rejects
+execution-only output, events, progress and worker configuration. `catalog`
+accepts project definition inputs such as `--bootstrap`, `--resources` and the
+conventional selection definition because it inventories the configured suite;
+it rejects execution options and scope restrictions. Use `catalog
+--require-complete` for strict implementation completeness.
+
+### Removed validation memory
+
+Removed without replacement:
+
+- `--incremental` and incremental validation state;
+- automatic failure-history selection;
+- portable validation evidence;
+- `tests/config.php` runner configuration;
+- `--allow-risky`.
+
+Do not replace these mechanisms with a project-local cache or journal. To
+re-run a focused validation, select that scope explicitly with a path target,
+`FILE:LINE`, `--id`, `--filter` or `--changed`. Use a full fresh run as the
+integration and release safety net. Risky cases now fail a run whenever they
+are encountered; fix the assertionless or non-performative test instead of
+allowing the outcome globally.
+
+State files left by the removed mechanisms under `.kaly-tests/` are ignored.
+Do not delete the whole directory while a mutation proof is active: mutation
+recovery still uses runner-owned operational state there.
+
+### Selection behavior
+
+`--filter` is the case-id validation scope. It cannot be combined with
+`--changed`, a positional target or `--id`, because those are competing scope
+constructors. It may be combined with `--tests` inventory restriction and with
+resource-composition constraints:
+
+```sh
+kaly-tests run --filter='invoice total' --without=external-service
+```
+
+Changed-file selection is additive: additions and modifications contribute the
+impact of their path, deletions the impact of their old path, and renames the
+union of both paths. Known deletion and rename impact no longer forces a full
+run. If a migration exposes an unmapped dependency, add an explicit `map()` or
+module declaration in `tests/selection.php`; do not rely on the former broad
+fallback.
+
+### Reports
+
+JSON run reports remain experimental but now expose authoritative top-level
+`complete` and `successful` fields. Interpret them together with `scope`: a
+successful filtered, targeted, changed or inventory-restricted run is not
+evidence of successful full-project validation. `no_tests_found` is never
+successful. `no_tests_found` also uses one canonical `<discovery>` runtime
+error across JSON, JUnit and event reporting; other empty scopes remain empty
+but successful only with their explicit `emptyReason`. Reports no longer contain
+validation-reuse provenance because every reported case belongs to the current
+invocation.
+
+### Migration checklist
+
+1. Replace removed mode flags in Composer scripts, CI and documentation using
+   the command table above.
+2. Remove `--incremental`, failure-history options, portable-evidence options,
+   `tests/config.php` and `--allow-risky` usage.
+3. Keep `--bootstrap`, `--resources` and `tests/selection.php`; they are
+   composition and inventory inputs, not removed validation memory.
+4. Update any use of `--filter` that intersected it with `--changed` or exact
+   targeting. Choose one scope constructor; `--tests` remains an inventory input
+   and `--without`/`--requires` remain resource-composition inputs.
+5. Run `kaly-tests plan --changed` before relying on a changed selection in a
+   project with deletions, renames or newly mapped support files.
+6. Finish with a full fresh `kaly-tests run` before integration or release.

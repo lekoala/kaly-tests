@@ -53,7 +53,7 @@ or boundary test protects an operator-sensitive implementation line, run it
 after the test passes:
 
 ```sh
-vendor/bin/kaly-tests --mutate=src/Price.php:42 tests/Price.test.php
+vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php
 ```
 
 Analyze `UNDETECTED` results before strengthening the test: they can be real
@@ -112,14 +112,14 @@ When the project has an active catalog, `--id=Q04` targets the definition that
 implements that scenario, with all its cases. Prefer these targets to rerunning
 the full suite or writing a throwaway script while iterating.
 
-Use `--changed --plan` to inspect candidate cases and resources, then
+Use `plan --changed` to inspect candidate cases and resources, then
 `--changed` to execute the selection when it covers the behavior. Use
 `--changed=REF` to include changes since the merge base with that Git ref.
 If the plan omits a relevant case or the dependency mapping is uncertain, check
 the mappings and widen the run. An empty plan provides no execution evidence.
-Read the installed `selection.md` for fallback and failure-history behavior.
+Read the installed `selection.md` for impact, fallback and empty-selection behavior.
 
-When tooling needs structured output, use `--plan --json=FILE` for a plan and
+When tooling needs structured output, use `plan --json=FILE` for a plan and
 `--events=FILE` for live execution events where supported. Use distinct files
 for plans, run reports and events. Review the final text report's slowest-case
 and resource-cost sections before starting separate profiling; where supported,
@@ -133,27 +133,21 @@ Run the project's required integration checks across all required compositions.
 Safety nets such as the full fresh suite and the project's static analysis keep
 their normal scope even during work that uses changed-file selection locally.
 
-## Optional catalogs and incremental validation
+## Optional catalogs and fresh evidence
 
 - If the project uses a supported test catalog, follow its scenario identifier
   conventions and name the implementing definition with the exact catalog ID.
   Keep the behavioral intent and the PHP assertions in sync. Use
-  `--catalog-check` with the full configured inventory to inspect implementation
-  presence. That inspection plans definitions; use a test run to verify
+  the `catalog` command with the full configured inventory to inspect
+  implementation presence. That inspection plans definitions; use a test run to verify
   behavior. Read the installed `catalog.md` for details.
-- If the project enables experimental incremental validation, read the installed
-  `incremental-validation.md` before relying on reuse. Use `--incremental`
-  explicitly in a usable Git worktree, keep periodic fresh full validation, and
-  treat reused results as local development provenance rather than release
-  evidence. Git tracking and ignore rules define the snapshot boundary. Do not
-  make behavioral expectations depend on ignored personal files such as
-  `.env.local` or incidental shell variables; keep behavioral configuration
-  distributed with the project and supply only infrastructure connection details
-  explicitly when they do not change the behavior under test. Prefer fresh
-  execution when the selection boundary, compatibility contract or workspace
-  stability is uncertain.
+- Treat every verdict as fresh evidence for the explicit scope that produced
+  it. Do not infer full-project validation from a scoped run, and do not rely on
+  persistent validation memory: an interrupted, incomplete or failed run is not
+  proof for a later invocation. Choose a wider or full scope explicitly when the
+  impact boundary is uncertain.
 
 Report which commands ran, which behavior and compositions they covered, and
 the results. Call out failures, skipped or risky cases, and required checks you
-could not run. When applicable, distinguish catalog findings and reused results
-from fresh execution.
+could not run. When applicable, distinguish catalog findings and scoped execution
+from full fresh validation.

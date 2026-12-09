@@ -213,9 +213,10 @@ function planError(string $code, ResourceDefinitions $resources, string $needle)
 }
 
 /** @return array{exit: int, stdout: string, stderr: string} */
-function cli(array $arguments): array
+function cli(array $arguments, ?string $cwd = null): array
 {
     $root = dirname(__DIR__, 2);
+    $workingDirectory = $cwd ?? $root;
     $command = array_merge([PHP_BINARY, $root . '/bin/kaly-tests'], $arguments);
     $stderrFile = tempnam(sys_get_temp_dir(), 'kaly-engine-cli-err-');
 
@@ -227,7 +228,7 @@ function cli(array $arguments): array
         $command,
         [1 => ['pipe', 'w'], 2 => ['file', $stderrFile, 'w']],
         $pipes,
-        $root,
+        $workingDirectory,
     );
 
     if (!is_resource($process)) {
@@ -468,15 +469,14 @@ checkSame(TestStatus::Skipped, $byId['test.test.php::skipped']->status, 'A skipp
 checkSame('later', $byId['test.test.php::skipped']->message, 'A skipped test keeps its reason.');
 checkSame(TestStatus::Risky, $byId['test.test.php::risky']->status, 'A test without assertions is risky.');
 checkSame(1, $byId['test.test.php::pass']->assertions, 'Passing assertions are counted.');
-check(!$result->isSuccessful(false), 'A suite with failures is not successful.');
+check(!$result->isSuccessful(), 'A suite with failures is not successful.');
 
 [, $riskyResult] = runCode(
     'return [\Kaly\Tests\test("risky", function (): void {})];',
     ResourceDefinitions::create(),
 );
 checkSame(TestStatus::Risky, $riskyResult->results[0]->status, 'A lone risky test is risky.');
-check(!$riskyResult->isSuccessful(false), 'Risky is a failure by default.');
-check($riskyResult->isSuccessful(true), 'Risky can be accepted explicitly.');
+check(!$riskyResult->isSuccessful(), 'Risky is a failure.');
 
 // ---------------------------------------------------------------------------
 // Assertion surface
@@ -578,7 +578,7 @@ checkSame(TestStatus::Skipped, $surface['test.test.php::skip inside toThrow']->s
 checkSame(TestStatus::Failed, $surface['test.test.php::assertion inside toThrow']->status, 'An assertion failure traverses toThrow.');
 checkContains('Expected 2', $surface['test.test.php::assertion inside toThrow']->message, 'The inner assertion keeps its message.');
 
-$surfaceText = (new TextReporter())->report($surfaceResult, true);
+$surfaceText = (new TextReporter())->report($surfaceResult);
 checkContains('        at ', $surfaceText, 'The text report prints the location.');
 
 // ---------------------------------------------------------------------------
@@ -639,15 +639,6 @@ $timingResult = new RunResult(
             cleanupMs: 0.2,
         ),
         new TestResult(
-            'timing.test.php::reused case',
-            TestStatus::Passed,
-            durationMs: 999.0,
-            acquisitionMs: 100.0,
-            testMs: 899.0,
-            cleanupMs: 0.0,
-            evidenceReused: true,
-        ),
-        new TestResult(
             'timing.test.php::never executed',
             TestStatus::Error,
             durationMs: 0.0,
@@ -666,7 +657,7 @@ $timingResult = new RunResult(
     ],
 );
 
-$timingText = (new TextReporter())->report($timingResult, true);
+$timingText = (new TextReporter())->report($timingResult);
 checkContains('Slowest cases:', $timingText, 'The text report contains a slow-case section.');
 $slowStart = strpos($timingText, "Slowest cases:\n");
 check(is_int($slowStart), 'The slow-case section start can be isolated.');
@@ -692,24 +683,17 @@ checkSame(<<<'TEXT'
   2.0 ms BetaResource (test scope, 3 acquisitions, acquisition 1.0 ms, cleanup 1.0 ms)
 TEXT, rtrim($resourceSection, "\n"), 'Resource costs use deterministic ordering and compact aggregate durations.');
 
-$limitedText = (new TextReporter())->report($timingResult, true, slowest: 2);
+$limitedText = (new TextReporter())->report($timingResult, slowest: 2);
 checkContains('  20.0 ms timing.test.php::rows::a tie', $limitedText, 'The configured limit keeps the first tie.');
 check(!str_contains($limitedText, '  20.0 ms timing.test.php::rows::b tie'), 'The configured limit truncates slow cases.');
 check(!str_contains($limitedText, 'BetaResource'), 'The configured limit truncates resource costs.');
 
-$disabledText = (new TextReporter())->report($timingResult, true, slowest: 0);
+$disabledText = (new TextReporter())->report($timingResult, slowest: 0);
 check(!str_contains($disabledText, 'Slowest cases:'), '--slowest=0 disables slow-case reporting.');
 check(!str_contains($disabledText, 'Resource costs:'), '--slowest=0 disables resource-cost reporting.');
 
 $noExecutedResult = new RunResult(
     [
-        new TestResult(
-            'timing.test.php::reused only',
-            TestStatus::Passed,
-            durationMs: 999.0,
-            testMs: 999.0,
-            evidenceReused: true,
-        ),
         new TestResult(
             'timing.test.php::never executed only',
             TestStatus::Error,
@@ -724,8 +708,8 @@ $noExecutedResult = new RunResult(
         'ZeroResource' => ['scope' => 'test', 'acquisitions' => 1, 'acquisitionMs' => 0.0, 'cleanupMs' => 0.0],
     ],
 );
-$noExecutedText = (new TextReporter())->report($noExecutedResult, true);
-check(!str_contains($noExecutedText, 'Slowest cases:'), 'Reused and never-executed cases do not create a slow-case section.');
+$noExecutedText = (new TextReporter())->report($noExecutedResult);
+check(!str_contains($noExecutedText, 'Slowest cases:'), 'Never-executed cases do not create a slow-case section.');
 check(!str_contains($noExecutedText, 'Resource costs:'), 'Zero-cost resource statistics do not create a resource section.');
 
 // ---------------------------------------------------------------------------
@@ -963,7 +947,7 @@ planError(
 checkSame(TestStatus::Passed, $workerCleanup->results[0]->status, 'The case itself passes when worker cleanup fails.');
 checkSame(1, count($workerCleanup->runtimeErrors), 'A worker cleanup failure is a run-level error.');
 check(str_contains($workerCleanup->runtimeErrors[0]['message'], 'Worker cleanup failed'), 'The worker cleanup failure is reported.');
-check(!$workerCleanup->isSuccessful(true), 'A worker cleanup failure makes the run unsuccessful.');
+check(!$workerCleanup->isSuccessful(), 'A worker cleanup failure makes the run unsuccessful.');
 
 WorkerResource::reset();
 PerCaseResource::reset();
@@ -1054,7 +1038,7 @@ checkSame(TestStatus::Error, $compromisedWorker->results[1]->status, 'A worker r
 check(str_contains($compromisedWorker->results[1]->message, 'invalidated after a test cleanup failure'), 'The worker invalidation is reported.');
 checkSame(TestStatus::Passed, $compromisedWorker->results[2]->status, 'A pure case still runs after the worker is invalidated.');
 checkSame(0, WorkerResource::$constructed, 'No worker resource is acquired after a test cleanup failure.');
-check(!$compromisedWorker->isSuccessful(true), 'A test cleanup failure makes the run unsuccessful.');
+check(!$compromisedWorker->isSuccessful(), 'A test cleanup failure makes the run unsuccessful.');
 
 // ---------------------------------------------------------------------------
 // Runtime outside the runner
@@ -1183,7 +1167,10 @@ $incomplete = new RunResult(
 check(!$incomplete->isComplete(), 'A missing result makes the run incomplete.');
 checkSame(['b'], $incomplete->missingIds(), 'The missing id is reported.');
 check(!$incomplete->isSuccessful(), 'An incomplete run is not successful.');
-checkContains('MISSING b', (new TextReporter())->report($incomplete, false), 'The text report lists the missing case.');
+$incompleteDocument = (new \Kaly\Tests\Reporting\JsonReporter())->document($incomplete, []);
+checkSame(false, $incompleteDocument['complete'] ?? null, 'The JSON report exposes an incomplete result.');
+checkSame(false, $incompleteDocument['successful'] ?? null, 'The JSON report exposes an unsuccessful incomplete run.');
+checkContains('MISSING b', (new TextReporter())->report($incomplete), 'The text report lists the missing case.');
 
 $duplicate = new RunResult(
     [
@@ -1202,26 +1189,55 @@ check(!$duplicate->isComplete(), 'A duplicate result id makes the run incomplete
 // CLI integration
 // ---------------------------------------------------------------------------
 
-$plan = cli(['--tests=examples/resources', '--plan']);
-checkSame(0, $plan['exit'], 'CLI --plan exits successfully.');
-check(str_contains($plan['stdout'], 'Price includes VAT'), 'CLI --plan lists definitions.');
+$plan = cli(['plan', '--tests=examples/resources']);
+checkSame(0, $plan['exit'], 'CLI plan exits successfully.');
+check(str_contains($plan['stdout'], 'Price includes VAT'), 'CLI plan lists definitions.');
 
-$without = cli(['--tests=examples/resources', '--without=database', '--plan']);
+$explicitRun = cli(['run', '--tests=examples/resources']);
+checkSame(0, $explicitRun['exit'], 'The explicit run command executes successfully.');
+$legacyPlan = cli(['--plan']);
+checkSame(2, $legacyPlan['exit'], 'The removed --plan mode flag is rejected.');
+$legacyCatalog = cli(['--catalog-check']);
+checkSame(2, $legacyCatalog['exit'], 'The removed --catalog-check mode flag is rejected.');
+$legacyMutation = cli(['--mutate=src/Price.php:1']);
+checkSame(2, $legacyMutation['exit'], 'The removed --mutate mode flag is rejected with a command diagnostic.');
+check(str_contains($legacyMutation['stderr'], 'mutate FILE:LINE'), 'The mutation diagnostic names the mutate command.');
+
+$without = cli(['plan', '--tests=examples/resources', '--without=database']);
 checkSame(0, $without['exit'], 'CLI --without exits successfully.');
 check(str_contains($without['stdout'], 'Price includes VAT'), 'CLI --without keeps unrelated tests.');
 check(!str_contains($without['stdout'], 'Repository returns active users'), 'CLI --without excludes tagged tests.');
 
-$filtered = cli(['--tests=examples/resources', '--filter=Negative']);
-checkSame(0, $filtered['exit'], 'CLI --filter exits successfully.');
-check(str_contains($filtered['stdout'], 'Negative price is rejected'), 'CLI --filter keeps the matching test.');
-check(!str_contains($filtered['stdout'], 'Price includes VAT'), 'CLI --filter drops other tests.');
+$filterRoot = sys_get_temp_dir() . '/kaly-filter-' . bin2hex(random_bytes(6));
+mkdir($filterRoot . '/tests', 0o777, true);
+file_put_contents($filterRoot . '/tests/filter.test.php', <<<'PHP'
+<?php
+declare(strict_types=1);
 
-$required = cli(['--tests=examples/resources', '--requires=database', '--plan']);
+return [
+    \Kaly\Tests\test('matching case', function (): void {
+        \Kaly\Tests\expect(1)->toBe(1);
+    }),
+    \Kaly\Tests\test('other case', function (): void {
+        \Kaly\Tests\expect(1)->toBe(1);
+    }),
+];
+PHP);
+$filtered = cli(['--filter=matching'], $filterRoot);
+checkSame(0, $filtered['exit'], 'CLI --filter exits successfully.');
+check(str_contains($filtered['stdout'], 'matching case'), 'CLI --filter keeps the matching test.');
+check(!str_contains($filtered['stdout'], 'other case'), 'CLI --filter drops other tests.');
+$restrictedFilter = cli(['--filter=matching', '--tests=tests'], $filterRoot);
+checkSame(0, $restrictedFilter['exit'], 'CLI --filter composes with an explicit inventory.');
+check(str_contains($restrictedFilter['stdout'], 'matching case'), 'CLI --filter applies inside the explicit inventory.');
+check(!str_contains($restrictedFilter['stdout'], 'other case'), 'CLI --filter still drops other tests inside the explicit inventory.');
+
+$required = cli(['plan', '--tests=examples/resources', '--requires=database']);
 checkSame(0, $required['exit'], 'CLI --requires exits successfully.');
 check(str_contains($required['stdout'], 'Repository returns active users'), 'CLI --requires keeps tagged tests.');
 check(!str_contains($required['stdout'], 'Price includes VAT'), 'CLI --requires drops unrelated tests.');
 
-$mergedWithout = cli(['--tests=examples/resources', '--without=database', '--without=missing', '--plan']);
+$mergedWithout = cli(['plan', '--tests=examples/resources', '--without=database', '--without=missing']);
 checkSame(0, $mergedWithout['exit'], 'Repeated --without exits successfully.');
 check(!str_contains($mergedWithout['stdout'], 'Repository returns active users'), 'Repeated --without accumulates tags.');
 
@@ -1233,7 +1249,7 @@ $emptyTests = cli(['--tests=']);
 checkSame(2, $emptyTests['exit'], 'CLI refuses an empty --tests directory.');
 check(str_contains($emptyTests['stderr'], 'non-empty directory'), 'The empty --tests directory is reported.');
 
-$invalidRegex = cli(['--tests=examples/basic', '--filter=/[/']);
+$invalidRegex = cli(['--filter=/[/']);
 checkSame(2, $invalidRegex['exit'], 'CLI refuses an invalid --filter expression.');
 check(str_contains($invalidRegex['stderr'], 'InvalidArgumentException'), 'The CLI reports the exception class.');
 
@@ -1243,7 +1259,7 @@ file_put_contents(
     $bootstrap,
     '<?php file_put_contents(' . var_export($bootstrapMarker, true) . ', "loaded");',
 );
-$bootstrapped = cli(['--bootstrap=' . $bootstrap, '--tests=examples/resources', '--plan']);
+$bootstrapped = cli(['plan', '--bootstrap=' . $bootstrap, '--tests=examples/resources']);
 checkSame(0, $bootstrapped['exit'], 'CLI accepts a bootstrap file.');
 check(is_file($bootstrapMarker), 'CLI loads the bootstrap file before discovery.');
 
@@ -1294,9 +1310,16 @@ check(str_contains($missingTestsHelp['stdout'], 'Usage:'), 'CLI --help still pri
 $emptyTestsDirectory = sys_get_temp_dir() . '/kaly-empty-tests-' . bin2hex(random_bytes(5));
 mkdir($emptyTestsDirectory, 0o777, true);
 SmokeState::$fixtures[] = $emptyTestsDirectory;
-$emptyRun = cli(['--tests=' . $emptyTestsDirectory]);
+$emptyJsonPath = sys_get_temp_dir() . '/kaly-empty-report-' . bin2hex(random_bytes(5)) . '.json';
+$emptyRun = cli(['--tests=' . $emptyTestsDirectory, '--json=' . $emptyJsonPath]);
 checkSame(1, $emptyRun['exit'], 'A full run without any test file exits with 1.');
 check(str_contains($emptyRun['stdout'], 'No tests selected (no_tests_found)'), 'The empty inventory is reported.');
+$emptyDocument = json_decode((string) file_get_contents($emptyJsonPath), true);
+checkSame(false, $emptyDocument['successful'] ?? null, 'An empty inventory is never a successful validation.');
+checkSame('no_tests_found', $emptyDocument['emptyReason'] ?? null, 'The empty inventory keeps its explicit reason.');
+checkSame(1, count($emptyDocument['runtimeErrors'] ?? []), 'An empty inventory uses the canonical run error in JSON.');
+checkSame('<discovery>', $emptyDocument['runtimeErrors'][0]['id'] ?? null, 'The canonical empty-inventory error is shared by run reporters.');
+unlink($emptyJsonPath);
 
 $jsonPath = sys_get_temp_dir() . '/kaly-tests-smoke-report-' . bin2hex(random_bytes(6)) . '.json';
 $jsonRun = cli(['--tests=examples/resources', '--json=' . $jsonPath]);
@@ -1324,6 +1347,8 @@ checkSame(null, $document['emptyReason'] ?? null, 'A non-empty JSON report has n
 checkSame('full', $document['scope']['selection'] ?? null, 'The JSON report exposes a full selection.');
 checkSame(true, $document['scope']['inventoryRestricted'] ?? null, 'The JSON report exposes a custom inventory without a selection file as restricted.');
 checkSame(false, $document['scope']['filtered'] ?? null, 'The JSON report exposes no filters.');
+checkSame(true, $document['complete'] ?? null, 'The JSON report exposes a complete result.');
+checkSame(true, $document['successful'] ?? null, 'The JSON report exposes the consolidated success verdict.');
 check(isset($document['phases']['discoveryMs'], $document['phases']['planningMs'], $document['phases']['acquisitionMs']), 'The JSON report exposes phases.');
 
 $temporaryCase = null;

@@ -376,7 +376,7 @@ $datasetDeclaration = lineOf($targetFile, "test('dataset cases'");
 $datasetBody = lineOf($targetFile, 'expect($value)->toBe($value);');
 
 // File selection discovers one file only and exposes navigation metadata.
-$result = cli($root, [$target, '--plan', '--json=plan.json']);
+$result = cli($root, ['plan', $target, '--json=plan.json']);
 checkSame(0, $result['exit'], 'A positional file target plans successfully.');
 check(!is_file($root . '/tests/Addressing/other-loaded.txt'), 'File selection does not load unrelated definition files.');
 $plan = jsonDocument($root . '/plan.json');
@@ -414,12 +414,12 @@ checkSame(
 );
 
 // A targeted plan still performs no resource acquisition.
-$result = cli($root, ['tests/Addressing/ResourceTarget.test.php', '--plan']);
+$result = cli($root, ['plan', 'tests/Addressing/ResourceTarget.test.php']);
 checkSame(0, $result['exit'], 'A targeted resource plan succeeds.');
 check(!is_file($root . '/tests/acquired.txt'), 'Targeted planning does not acquire resources.');
 
 // Executing a file resolves the inherited composition and writes normal reports.
-$result = cli($root, [$target, '--json=run.json', '--junit=run.xml', '--no-failed-history']);
+$result = cli($root, [$target, '--json=run.json', '--junit=run.xml']);
 checkSame(0, $result['exit'], 'A positional file target executes successfully.');
 check(!is_file($root . '/tests/Addressing/other-loaded.txt'), 'File execution still does not load unrelated definitions.');
 check(is_file($root . '/run.xml'), 'A targeted run writes a JUnit report.');
@@ -429,82 +429,82 @@ checkSame('targeted', $run['scope']['selection'] ?? null, 'The execution report 
 checkSame($target, $run['tests'][0]['definitionLocation']['file'] ?? null, 'The execution report exposes project-relative definition locations.');
 checkSame($target, $run['tests'][0]['callbackLocation']['file'] ?? null, 'The execution report exposes project-relative callback locations.');
 
-$result = cli($root, ['tests/Addressing/ResourceTarget.test.php', '--no-failed-history']);
+$result = cli($root, ['tests/Addressing/ResourceTarget.test.php']);
 checkSame(0, $result['exit'], 'A targeted file uses the inherited resource composition.');
 check(is_file($root . '/tests/acquired.txt'), 'A real targeted run acquires the composed resource.');
 unlink($root . '/tests/acquired.txt');
 
 // Declaration and callback-body lines select exactly one definition.
 foreach ([$inlineDeclaration, $inlineBody] as $line) {
-    $result = cli($root, [$target . ':' . $line, '--plan', '--json=line.json']);
+    $result = cli($root, ['plan', $target . ':' . $line, '--json=line.json']);
     checkSame(0, $result['exit'], 'A declaration or callback body line plans successfully.');
     $linePlan = jsonDocument($root . '/line.json');
     checkSame(1, count($linePlan['tests']), 'A source line selects one definition.');
     checkSame($target . '::inline multiline', $linePlan['tests'][0]['id'], 'A source line selects the inline definition.');
 }
 
-$result = cli($root, [$target . ':' . $arrowLine, '--plan', '--json=line.json']);
+$result = cli($root, ['plan', $target . ':' . $arrowLine, '--json=line.json']);
 checkSame(0, $result['exit'], 'An arrow function line plans successfully.');
 checkSame($target . '::arrow passes', jsonDocument($root . '/line.json')['tests'][0]['id'], 'An arrow function line selects its definition.');
 
-$result = cli($root, [$target . ':' . $sharedDeclaration, '--plan', '--json=line.json']);
+$result = cli($root, ['plan', $target . ':' . $sharedDeclaration, '--json=line.json']);
 checkSame(0, $result['exit'], 'A reusable callback declaration line plans successfully.');
 checkSame($target . '::shared callback', jsonDocument($root . '/line.json')['tests'][0]['id'], 'A declaration line selects a test whose callback lives elsewhere.');
 
 foreach ([$datasetDeclaration, $datasetBody] as $line) {
-    $result = cli($root, [$target . ':' . $line, '--plan', '--json=line.json']);
+    $result = cli($root, ['plan', $target . ':' . $line, '--json=line.json']);
     checkSame(0, $result['exit'], 'A dataset definition line plans successfully.');
     $linePlan = jsonDocument($root . '/line.json');
     checkSame(2, $linePlan['tests'][0]['cases'] ?? null, 'Line selection executes all dataset cases.');
 }
 
-$result = cli($root, [$target . ':1', '--plan']);
+$result = cli($root, ['plan', $target . ':1']);
 checkSame(2, $result['exit'], 'A location outside definitions is rejected.');
 checkContains('No test definition is declared', $result['stderr'], 'A missing location is explicit.');
 
 $ambiguousLine = lineOf($root . '/tests/Addressing/AmbiguousLine.test.php', 'same line one');
-$result = cli($root, ['tests/Addressing/AmbiguousLine.test.php:' . $ambiguousLine, '--plan']);
+$result = cli($root, ['plan', 'tests/Addressing/AmbiguousLine.test.php:' . $ambiguousLine]);
 checkSame(2, $result['exit'], 'An ambiguous location is rejected.');
 checkContains('Ambiguous source location', $result['stderr'], 'An ambiguous location diagnostic is explicit.');
 
 // Exact identities select definitions and cases literally, never by regex or substring.
-$result = cli($root, ['--id=' . $target . '::dataset cases', '--plan', '--json=id.json']);
+$result = cli($root, ['plan', '--id=' . $target . '::dataset cases', '--json=id.json']);
 checkSame(0, $result['exit'], 'An exact definition identity plans successfully.');
 $idPlan = jsonDocument($root . '/id.json');
 checkSame(2, $idPlan['tests'][0]['cases'] ?? null, 'An exact definition identity selects all dataset cases.');
 
 foreach (['#1', 'named'] as $caseName) {
-    $result = cli($root, ['--id=' . $target . '::dataset cases::' . $caseName, '--plan', '--json=id.json']);
+    $result = cli($root, ['plan', '--id=' . $target . '::dataset cases::' . $caseName, '--json=id.json']);
     checkSame(0, $result['exit'], 'An exact case identity plans successfully.');
     $idPlan = jsonDocument($root . '/id.json');
     checkSame([$target . '::dataset cases::' . $caseName], $idPlan['tests'][0]['caseIds'], 'An exact case identity selects one case.');
 }
 
-$result = cli($root, ['--id=' . $target . '::exact alpha', '--plan', '--json=id.json']);
+$result = cli($root, ['plan', '--id=' . $target . '::exact alpha', '--json=id.json']);
 checkSame(0, $result['exit'], 'An exact identity with a longer sibling succeeds.');
 $idPlan = jsonDocument($root . '/id.json');
 checkSame(1, count($idPlan['tests']), 'Exact identity selection does not use substring matching.');
 checkSame($target . '::exact alpha', $idPlan['tests'][0]['id'], 'The exact sibling is selected.');
 
-$result = cli($root, ['--id=' . $target . '::regex (one)', '--plan', '--json=id.json']);
+$result = cli($root, ['plan', '--id=' . $target . '::regex (one)', '--json=id.json']);
 checkSame(0, $result['exit'], 'An exact identity containing regex punctuation succeeds.');
 checkSame($target . '::regex (one)', jsonDocument($root . '/id.json')['tests'][0]['id'], 'Regex punctuation is literal in --id.');
 
-$result = cli($root, ['--id=' . $target . '::missing', '--plan']);
+$result = cli($root, ['plan', '--id=' . $target . '::missing']);
 checkSame(2, $result['exit'], 'An unknown exact identity is rejected.');
 checkContains('Unknown exact test or case identity', $result['stderr'], 'An unknown identity diagnostic is explicit.');
 
-$result = cli($root, ['--id=tests/Addressing/IdentityCollision.test.php::shared::child', '--plan']);
+$result = cli($root, ['plan', '--id=tests/Addressing/IdentityCollision.test.php::shared::child']);
 checkSame(2, $result['exit'], 'An ambiguous exact identity is rejected.');
 checkContains('Ambiguous exact identity', $result['stderr'], 'An ambiguous identity diagnostic is explicit.');
 
-$result = cli($root, ['--id=missing-identity', '--plan']);
+$result = cli($root, ['plan', '--id=missing-identity']);
 checkSame(2, $result['exit'], 'An identity without a file separator is rejected.');
 
 // Sequential and parallel targeted execution expose the same logical results and locations.
-$result = cli($root, [$target, '--workers=1', '--json=sequential.json', '--no-failed-history']);
+$result = cli($root, [$target, '--workers=1', '--json=sequential.json']);
 checkSame(0, $result['exit'], 'A targeted sequential run succeeds.');
-$result = cli($root, [$target, '--workers=2', '--json=parallel.json', '--no-failed-history']);
+$result = cli($root, [$target, '--workers=2', '--json=parallel.json']);
 checkSame(0, $result['exit'], 'A targeted parallel run succeeds.');
 $sequential = jsonDocument($root . '/sequential.json');
 $parallel = jsonDocument($root . '/parallel.json');
@@ -521,11 +521,11 @@ checkSame(
 );
 
 // Moving a definition changes navigation metadata, not its logical identity.
-$result = cli($root, ['tests/Addressing/Moving.test.php', '--plan', '--json=moving-before.json']);
+$result = cli($root, ['plan', 'tests/Addressing/Moving.test.php', '--json=moving-before.json']);
 checkSame(0, $result['exit'], 'The initial moving fixture plans successfully.');
 $before = jsonDocument($root . '/moving-before.json')['tests'][0];
 put($root, 'tests/Addressing/Moving.test.php', str_replace('return test(', "\n\n\nreturn test(", $initialMoving));
-$result = cli($root, ['tests/Addressing/Moving.test.php', '--plan', '--json=moving-after.json']);
+$result = cli($root, ['plan', 'tests/Addressing/Moving.test.php', '--json=moving-after.json']);
 checkSame(0, $result['exit'], 'The moved fixture plans successfully.');
 $after = jsonDocument($root . '/moving-after.json')['tests'][0];
 checkSame($before['id'], $after['id'], 'Moving a definition does not change its logical identity.');
@@ -533,12 +533,12 @@ check($after['line'] > $before['line'], 'Moving a definition updates its navigat
 
 // Exact identities preserve whitespace and can be round-tripped from a JSON plan.
 $whitespaceFile = 'tests/Addressing/WhitespaceTarget.test.php';
-$result = cli($root, ['--id=' . $whitespaceFile . ':: spaced identity ', '--plan', '--json=whitespace-plan.json']);
+$result = cli($root, ['plan', '--id=' . $whitespaceFile . ':: spaced identity ', '--json=whitespace-plan.json']);
 checkSame(0, $result['exit'], 'An exact identity with significant whitespace plans successfully.');
 $whitespacePlan = jsonDocument($root . '/whitespace-plan.json');
 $whitespaceId = $whitespacePlan['tests'][0]['id'];
 checkSame($whitespaceFile . ':: spaced identity ', $whitespaceId, 'The plan preserves significant whitespace in identities.');
-$result = cli($root, ['--id=' . $whitespaceId, '--json=whitespace-run.json', '--no-failed-history']);
+$result = cli($root, ['--id=' . $whitespaceId, '--json=whitespace-run.json']);
 checkSame(0, $result['exit'], 'A whitespace identity round-tripped from JSON executes successfully.');
 checkSame(1, jsonDocument($root . '/whitespace-run.json')['totals']['passed'] ?? null, 'The whitespace identity selects one case.');
 
@@ -549,7 +549,7 @@ $collisionFiles = [
 ];
 
 foreach ($collisionFiles as $collisionFile) {
-    $result = cli($root, ['--id=' . $collisionFile . '::shared::child', '--no-failed-history']);
+    $result = cli($root, ['--id=' . $collisionFile . '::shared::child']);
     checkSame(2, $result['exit'], 'An ambiguous colliding exact identity is rejected in both declaration orders.');
     checkContains('Ambiguous exact identity', $result['stderr'], 'The collision ambiguity diagnostic is explicit.');
 }
@@ -557,7 +557,7 @@ foreach ($collisionFiles as $collisionFile) {
 $datasetFirstFile = 'tests/Addressing/CollisionDatasetFirst.test.php';
 $datasetFirstTargetLine = lineOf($root . '/' . $datasetFirstFile, "test('shared::child'");
 foreach (['1', '2'] as $workers) {
-    $result = cli($root, [$datasetFirstFile . ':' . $datasetFirstTargetLine, '--workers=' . $workers, '--no-failed-history']);
+    $result = cli($root, [$datasetFirstFile . ':' . $datasetFirstTargetLine, '--workers=' . $workers]);
     checkSame(1, $result['exit'], 'A colliding later definition remains a planning error with workers=' . $workers . '.');
     checkContains('PLAN    ' . $datasetFirstFile . '::shared::child', $result['stdout'], 'The colliding definition is the planning error.');
 }
@@ -565,15 +565,15 @@ foreach (['1', '2'] as $workers) {
 $definitionFirstFile = 'tests/Addressing/CollisionDefinitionFirst.test.php';
 $definitionFirstDatasetLine = lineOf($root . '/' . $definitionFirstFile, "test('shared',");
 foreach (['1', '2'] as $workers) {
-    $result = cli($root, [$definitionFirstFile . ':' . $definitionFirstDatasetLine, '--workers=' . $workers, '--no-failed-history']);
+    $result = cli($root, [$definitionFirstFile . ':' . $definitionFirstDatasetLine, '--workers=' . $workers]);
     checkSame(1, $result['exit'], 'A colliding later dataset definition remains a planning error with workers=' . $workers . '.');
     checkContains('PLAN    ' . $definitionFirstFile . '::shared', $result['stdout'], 'The colliding dataset definition is the planning error.');
 }
 
 $definitionFirstPassingLine = lineOf($root . '/' . $definitionFirstFile, "test('shared::child'");
-$result = cli($root, [$definitionFirstFile . ':' . $definitionFirstPassingLine, '--workers=1', '--json=collision-sequential.json', '--no-failed-history']);
+$result = cli($root, [$definitionFirstFile . ':' . $definitionFirstPassingLine, '--workers=1', '--json=collision-sequential.json']);
 checkSame(0, $result['exit'], 'The non-colliding side of a reversed declaration executes sequentially.');
-$result = cli($root, [$definitionFirstFile . ':' . $definitionFirstPassingLine, '--workers=2', '--json=collision-parallel.json', '--no-failed-history']);
+$result = cli($root, [$definitionFirstFile . ':' . $definitionFirstPassingLine, '--workers=2', '--json=collision-parallel.json']);
 checkSame(0, $result['exit'], 'The non-colliding side of a reversed declaration executes in parallel.');
 $selectCollisionResult = static fn (array $case): array => [
     $case['id'],
@@ -593,7 +593,7 @@ checkSame(
 );
 
 // Lexical target paths are canonicalized before resource lookup, while filesystem aliases still resolve source lines.
-$result = cli($root, ['tests/Decoy/../Addressing/Target.test.php:' . $inlineDeclaration, '--plan', '--json=canonical-target.json']);
+$result = cli($root, ['plan', 'tests/Decoy/../Addressing/Target.test.php:' . $inlineDeclaration, '--json=canonical-target.json']);
 checkSame(0, $result['exit'], 'A lexical parent segment in a positional target is canonicalized.');
 check(!is_file($root . '/tests/Decoy/decoy-loaded.txt'), 'A canonicalized target does not load an unrelated composition.');
 checkSame(
@@ -609,16 +609,16 @@ checkSame(
 
 if (PHP_OS_FAMILY !== 'Windows') {
     check(symlink('Target.test.php', $root . '/tests/Addressing/Alias.test.php'), 'The alias fixture symlink is created.');
-    $result = cli($root, ['tests/Addressing/Alias.test.php:' . $inlineDeclaration, '--plan', '--json=alias.json']);
+    $result = cli($root, ['plan', 'tests/Addressing/Alias.test.php:' . $inlineDeclaration, '--json=alias.json']);
     checkSame(0, $result['exit'], 'A symlinked positional target still resolves its declaration line.');
     checkSame(1, count(jsonDocument($root . '/alias.json')['tests']), 'A symlinked positional target selects one definition.');
 }
 
 // Windows separators are normalized, and a drive letter is not mistaken for a line separator.
-$result = cli($root, ['tests\\Addressing\\Target.test.php:' . $inlineDeclaration, '--plan', '--json=windows.json']);
+$result = cli($root, ['plan', 'tests\\Addressing\\Target.test.php:' . $inlineDeclaration, '--json=windows.json']);
 checkSame(0, $result['exit'], 'Windows relative separators are accepted.');
 checkSame($target . '::inline multiline', jsonDocument($root . '/windows.json')['tests'][0]['id'], 'Windows separators resolve the same definition.');
-$result = cli($root, ['C:\\missing\\tests\\Target.test.php:42', '--plan']);
+$result = cli($root, ['plan', 'C:\\missing\\tests\\Target.test.php:42']);
 checkSame(2, $result['exit'], 'A missing Windows drive path is rejected.');
 checkContains('Targeted test file not found', $result['stderr'], 'A Windows drive letter does not become a line separator.');
 
@@ -627,10 +627,8 @@ foreach ([
     ['tests/Addressing/Missing.test.php'],
     ['tests/Addressing/shared-callback.php'],
     ['other/Outside.test.php'],
-    [$target, '--tests=tests'],
     [$target, '--changed'],
     [$target, '--filter=inline'],
-    [$target, '--without=database'],
     [$target, '--id=' . $target . '::inline multiline'],
     [$target, 'tests/Addressing/Moving.test.php'],
     ['--id=' . $target . '::inline multiline', '--filter=inline'],
@@ -639,62 +637,40 @@ foreach ([
     checkSame(2, $result['exit'], 'Invalid or conflicting target arguments are rejected: ' . implode(' ', $arguments));
 }
 
-// Failure history is preserved by restricted runs, including incomplete markers.
+$result = cli($root, [$target, '--tests=tests']);
+checkSame(0, $result['exit'], 'A positional target composes with its explicit inventory.');
+$result = cli($root, [$target, '--without=database']);
+checkSame(0, $result['exit'], 'A positional target composes with non-excluding resource constraints.');
+
+// Restricted targeting remains precise in a mixed inventory.
+
 $result = cli($root, []);
 checkSame(1, $result['exit'], 'The fixture full run contains the expected failure.');
-$historyPath = $root . '/.kaly-tests/failed.json';
-check(is_file($historyPath), 'The fixture full run writes failure history.');
-$history = jsonDocument($historyPath);
-$failingId = 'tests/Addressing/Failing.test.php::failing case';
-check(in_array($failingId, $history['failed'], true), 'The full run records the failing case.');
-$history['failed'][] = 'tests/Missing.test.php::gone';
-$history['marker'] = ['runId' => 'contract-incomplete', 'reasons' => ['missing_results'], 'at' => gmdate('c')];
-$history['generation'] = (int) ($history['generation'] ?? 0) + 1;
-file_put_contents($historyPath, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 
 $passFailFile = 'tests/Addressing/HistoryPassFail.test.php';
 $passFailPassingId = $passFailFile . '::history passing';
-$passFailFailingId = $passFailFile . '::history failing';
 $passFailPassingLine = lineOf($root . '/' . $passFailFile, "test('history passing'");
-check(in_array($passFailFailingId, $history['failed'], true), 'The full run records a failure beside a passing definition.');
 
 $result = cli($root, [$passFailFile . ':' . $passFailPassingLine]);
 checkSame(0, $result['exit'], 'Line targeting one passing definition executes successfully.');
-$history = jsonDocument($historyPath);
-check(in_array($passFailFailingId, $history['failed'], true), 'Line targeting does not prune another definition failure in the same file.');
 
 $result = cli($root, ['--id=' . $passFailPassingId]);
 checkSame(0, $result['exit'], 'Exact-ID targeting one passing definition executes successfully.');
-$history = jsonDocument($historyPath);
-check(in_array($passFailFailingId, $history['failed'], true), 'Exact-ID targeting does not prune another definition failure in the same file.');
 
-$historyBeforeInvalid = (string) file_get_contents($historyPath);
 $result = cli($root, ['--id=' . $passFailPassingId . '::missing']);
 checkSame(2, $result['exit'], 'An unknown dataset identity remains an invalid invocation.');
-checkSame($historyBeforeInvalid, (string) file_get_contents($historyPath), 'An invalid exact-identity invocation does not rewrite failure history.');
 
 $planningFile = 'tests/Addressing/HistoryPlanning.test.php';
 $planningPassingId = $planningFile . '::planning passing';
-$planningBrokenId = $planningFile . '::planning broken';
 $planningPassingLine = lineOf($root . '/' . $planningFile, "test('planning passing'");
-$history = jsonDocument($historyPath);
-check(in_array($planningBrokenId, $history['planning'], true), 'The full run records the retained planning error.');
 
 $result = cli($root, [$planningFile . ':' . $planningPassingLine]);
 checkSame(0, $result['exit'], 'Line targeting a valid definition is not blocked by an unrelated planning error.');
-$history = jsonDocument($historyPath);
-check(in_array($planningBrokenId, $history['planning'], true), 'Line targeting does not prune another definition planning error in the same file.');
 
 $result = cli($root, ['--id=' . $planningPassingId]);
 checkSame(0, $result['exit'], 'Exact-ID targeting a valid definition is not blocked by an unrelated planning error.');
-$history = jsonDocument($historyPath);
-check(in_array($planningBrokenId, $history['planning'], true), 'Exact-ID targeting does not prune another definition planning error in the same file.');
 
 $result = cli($root, ['tests/Addressing/Moving.test.php']);
 checkSame(0, $result['exit'], 'A restricted targeted run succeeds.');
-$history = jsonDocument($historyPath);
-check(in_array($failingId, $history['failed'], true), 'A restricted run preserves unrelated failure entries.');
-check(in_array('tests/Missing.test.php::gone', $history['failed'], true), 'A restricted run does not prune missing unrelated files.');
-checkSame('contract-incomplete', $history['marker']['runId'] ?? null, 'A restricted run never clears an incomplete marker.');
 
 completeContractHarness('addressability');

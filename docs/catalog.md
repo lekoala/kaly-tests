@@ -95,8 +95,8 @@ tests/CustomerList.test.php::Q04
 tests/CustomerList.test.php::Q04::#1
 ```
 
-A title change therefore does not change exact targeting, failure-history
-identity, dataset identity or worker dispatch identity. Dataset cases inherit
+A title change therefore does not change exact targeting, dataset identity or
+worker dispatch identity. Dataset cases inherit
 the title of their parent definition in human-readable and JSON reports.
 
 Ordinary definitions remain valid without a catalog reference:
@@ -120,13 +120,13 @@ validation; ordinary prose names retain their existing meaning.
 | `tests/catalog.md` | Loaded automatically when present |
 | `--catalog=FILE` | Use an explicit catalog path |
 | `--no-catalog` | Disable catalog loading and catalog metadata |
-| `--catalog-check` | Inspect implementation completeness without execution |
-| `--require-complete` | Fail `--catalog-check` when scenarios are missing |
+| `catalog` command | Inspect implementation completeness without execution |
+| `--require-complete` | Fail catalog inspection when scenarios are missing |
 | `--json=FILE` | Write the structured report for the current operation |
 
 Changing `--tests` does not relocate the conventional catalog. An explicit
 missing or unreadable catalog is a configuration error. `--catalog` conflicts
-with `--no-catalog`, and `--require-complete` requires `--catalog-check`.
+with `--no-catalog`, and `--require-complete` requires the `catalog` command.
 
 ## Targeting a scenario
 
@@ -134,13 +134,13 @@ With an active catalog, `--id` also accepts a scenario identifier:
 
 ```sh
 vendor/bin/kaly-tests --id=Q04
-vendor/bin/kaly-tests --id=Q04 --plan
+vendor/bin/kaly-tests plan --id=Q04
 ```
 
 The identifier selects the one definition that implements the scenario and all
 of its dataset cases, so the command survives moving the test to another file.
 It is resolved to that definition's execution identity
-(`tests/one.test.php::Q04`); reports, failure history, evidence and workers only
+(`tests/one.test.php::Q04`); reports and workers only
 ever see execution identities.
 
 Resolution discovers the configured inventory, because uniqueness cannot be
@@ -161,9 +161,9 @@ An identity that contains `::` is always an execution identity, as before.
 ## Inspecting completeness
 
 ```sh
-vendor/bin/kaly-tests --catalog-check
-vendor/bin/kaly-tests --catalog-check --require-complete
-vendor/bin/kaly-tests --catalog-check --json=catalog.json
+vendor/bin/kaly-tests catalog
+vendor/bin/kaly-tests catalog --require-complete
+vendor/bin/kaly-tests catalog --json=catalog.json
 ```
 
 Example output:
@@ -184,9 +184,9 @@ Uncataloged definitions:     7
 MISSING U02 — Enhanced interaction
 ```
 
-`--catalog-check` is a planning-only operation. It discovers and plans the
+The `catalog` command is a planning-only operation. It discovers and plans the
 complete inventory but does not execute callbacks, acquire resources, start
-workers, read or write failure history, use incremental validation state or
+workers or
 produce JUnit results.
 
 One executable scenario maps to one definition. A definition with several
@@ -194,12 +194,11 @@ dataset cases counts once, and a skipped definition still counts as
 implemented. Duplicate implementations are reported separately.
 
 A global completeness conclusion requires the normally configured unrestricted
-inventory. `--catalog-check` therefore rejects selection and execution
+inventory. The `catalog` command therefore rejects selection and execution
 restrictions such as `--changed`, `--filter`, `--without`, `--requires`,
-`--id`, positional targets, `--plan`, `--workers`, `--junit`, `--events`,
-`--progress` and `--incremental`. Options that only affect execution,
-failure history or workers are likewise rejected: `--allow-risky`,
-`--failed-history`, `--worker-timeout` and `--slowest`. An explicit `--tests`
+`--id`, positional targets, `--workers`, `--junit`, `--events` and
+`--progress`. Options that only affect execution or workers are likewise
+rejected: `--worker-timeout` and `--slowest`. An explicit `--tests`
 override is rejected in this version even when it names the same directory.
 
 A catalog may exist before any PHP test. If the inventory is valid but empty,
@@ -224,7 +223,7 @@ selected runs do not discover unrelated test files just to compute completeness.
 They still validate the catalog document and the references they actually
 discover, including duplicates already visible in that selection.
 
-Only `--catalog-check` computes missing scenarios and global implementation
+Only the `catalog` command computes missing scenarios and global implementation
 completeness. A green changed-only execution never implies catalog
 completeness.
 
@@ -253,7 +252,7 @@ are unchanged.
 
 ## Machine-readable catalog reports
 
-`--catalog-check --json=catalog.json` writes a separate document kind:
+`catalog --json=catalog.json` writes a separate document kind:
 
 ```json
 {
@@ -305,9 +304,9 @@ cannot support that conclusion. Actionable `invalid-inventory` diagnostics are
 included where available. A strict completeness failure still writes the valid
 report.
 
-## Catalog changes, selection and portable evidence
+## Catalog changes and selection
 
-For conservative changed-file or incremental validation impact selection, invalidate or map the configured
+For conservative changed-file impact selection, invalidate or map the configured
 catalog path explicitly:
 
 ```php
@@ -315,11 +314,9 @@ SelectionConfig::create()
     ->invalidateOn('tests/catalog.md');
 ```
 
-Whole-document hashing invalidates dependent evidence after any document
-change, including a title-only edit. Selection invalidation and evidence
-invalidation are separate mechanisms. A modified specification may require
-implementation review as well as fresh execution; re-executing a test does not
-prove its assertions were correctly adapted.
+A changed catalog conservatively invalidates selection. A modified specification
+may require implementation review as well as fresh execution; re-executing a test
+does not prove its assertions were correctly adapted.
 
 ## Runnable example
 
@@ -330,8 +327,8 @@ scenario and one ordinary uncataloged test:
 ```sh
 cd examples/catalog
 php ../../bin/kaly-tests
-php ../../bin/kaly-tests --catalog-check
-php ../../bin/kaly-tests --catalog-check --require-complete
+php ../../bin/kaly-tests catalog
+php ../../bin/kaly-tests catalog --require-complete
 ```
 
 Normal execution shows the canonical title next to `tests/behavior.test.php::Q04`.
@@ -344,7 +341,7 @@ uses no application resources or external services.
 Introduce a catalog incrementally:
 
 1. Document one behavior worth preserving.
-2. Run `--catalog-check` and see it as missing.
+2. Run the `catalog` command and see it as missing.
 3. Implement an ordinary PHP definition named with its identifier.
 4. Keep unrelated technical tests uncataloged.
 5. Let the application decide whether CI uses report-only or strict mode.

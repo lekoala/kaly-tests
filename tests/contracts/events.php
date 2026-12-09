@@ -90,7 +90,7 @@ function terminalStatuses(array $events): array
     return $statuses;
 }
 
-function writeBasicFixture(string $root, bool $includeIncremental = false): void
+function writeBasicFixture(string $root, bool $includeLive = false): void
 {
     putFile($root, 'tests/basic.test.php', <<<'PHP_FIXTURE'
 <?php
@@ -112,11 +112,11 @@ return [
     test('skipped case', function (): void {})->skip('not needed'),
 ];
 PHP_FIXTURE);
-    if (!$includeIncremental) {
+    if (!$includeLive) {
         return;
     }
 
-    putFile($root, 'tests/incremental.test.php', <<<'PHP_FIXTURE'
+    putFile($root, 'tests/live.test.php', <<<'PHP_FIXTURE'
 <?php
 declare(strict_types=1);
 
@@ -142,22 +142,22 @@ return [
 PHP_FIXTURE);
 }
 
-// Incremental observation: case:start is visible long before the case result in both execution modes.
-$incrementalRoot = makeTempDir('kaly-events-incremental-');
-writeBasicFixture($incrementalRoot, true);
+// Live observation: case:start is visible long before the case result in both execution modes.
+$liveRoot = makeTempDir('kaly-events-live-');
+writeBasicFixture($liveRoot, true);
 
-foreach ([[], ['--workers=2']] as $modeIndex => $incrementalMode) {
-    $eventPath = $incrementalRoot . '/incremental-' . $modeIndex . '.ndjson';
-    $stdoutFile = $incrementalRoot . '/stdout-' . $modeIndex . '.txt';
-    $stderrFile = $incrementalRoot . '/stderr-' . $modeIndex . '.txt';
+foreach ([[], ['--workers=2']] as $modeIndex => $liveMode) {
+    $eventPath = $liveRoot . '/incremental-' . $modeIndex . '.ndjson';
+    $stdoutFile = $liveRoot . '/stdout-' . $modeIndex . '.txt';
+    $stderrFile = $liveRoot . '/stderr-' . $modeIndex . '.txt';
     $pipes = [];
     $process = proc_open(
-        array_merge([PHP_BINARY, dirname(__DIR__, 2) . '/bin/kaly-tests', 'tests/incremental.test.php', '--events=' . $eventPath, '--no-failed-history'], $incrementalMode),
+        array_merge([PHP_BINARY, dirname(__DIR__, 2) . '/bin/kaly-tests', 'tests/live.test.php', '--events=' . $eventPath], $liveMode),
         [0 => ['pipe', 'r'], 1 => ['file', $stdoutFile, 'w'], 2 => ['file', $stderrFile, 'w']],
         $pipes,
-        $incrementalRoot,
+        $liveRoot,
     );
-    check(is_resource($process), 'Incremental CLI process starts.');
+    check(is_resource($process), 'Live-observation CLI process starts.');
     fclose($pipes[0]);
     $observedStart = false;
     $observedEarlyResult = false;
@@ -177,29 +177,29 @@ foreach ([[], ['--workers=2']] as $modeIndex => $incrementalMode) {
         usleep(20_000);
     }
 
-    putFile($incrementalRoot, 'release-observation', 'release');
+    putFile($liveRoot, 'release-observation', 'release');
     check($observedStart, 'An external observer sees case:start while the long-running case is still executing.');
     check(!$observedEarlyResult, 'The terminal case event is not emitted before execution finishes.');
-    $incrementalExit = proc_close($process);
-    checkSame(0, $incrementalExit, 'The incremental target eventually completes successfully.');
-    $incrementalEvents = readEvents($eventPath);
-    checkSame(1, count(eventsOfType($incrementalEvents, 'case:start')), 'Incremental run emits one case start.');
-    checkSame(1, count(eventsOfType($incrementalEvents, 'case:result')), 'Incremental run emits one terminal result.');
-    checkSame(1, count(eventsOfType($incrementalEvents, 'run:finish')), 'Incremental run ends with exactly one run finish event.');
+    $liveExit = proc_close($process);
+    checkSame(0, $liveExit, 'The live-observation target eventually completes successfully.');
+    $liveEvents = readEvents($eventPath);
+    checkSame(1, count(eventsOfType($liveEvents, 'case:start')), 'Live-observation run emits one case start.');
+    checkSame(1, count(eventsOfType($liveEvents, 'case:result')), 'Live-observation run emits one terminal result.');
+    checkSame(1, count(eventsOfType($liveEvents, 'run:finish')), 'Incremental run ends with exactly one run finish event.');
 }
 
 // Sequential and parallel modes expose the same conceptual event model.
 $root = makeTempDir('kaly-events-basic-');
 writeBasicFixture($root);
 
-foreach ([['--no-failed-history'], ['--no-failed-history', '--workers=2']] as $index => $modeArgs) {
+foreach ([[], ['--workers=2']] as $index => $modeArgs) {
     $parallel = in_array('--workers=2', $modeArgs, true);
     $path = $root . '/events-' . $index . '.ndjson';
     $result = runCli($root, array_merge($modeArgs, ['--events=' . $path, '--progress']));
     checkSame(1, $result['exit'], 'Mixed-outcome run exits 1.');
     check(str_contains($result['stdout'], 'FAILED'), 'Text reporting stays on stdout.');
     check(str_contains($result['stderr'], 'Running 4 case(s)'), 'Progress announces total work on stderr.');
-    check(str_contains($result['stderr'], '1 passed, 1 failed, 1 errors, 1 skipped, 0 reused, 0 risky'), 'Progress distinguishes outcome categories.');
+    check(str_contains($result['stderr'], '1 passed, 1 failed, 1 errors, 1 skipped, 0 risky'), 'Progress distinguishes outcome categories.');
     $events = readEvents($path);
     checkSame(1, count(eventsOfType($events, 'run:start')), 'Run starts exactly once.');
     checkSame(1, count(eventsOfType($events, 'selection:complete')), 'Selection completion is represented once.');
@@ -242,53 +242,6 @@ foreach ([['--no-failed-history'], ['--no-failed-history', '--workers=2']] as $i
     }
 }
 
-// Reused validation evidence is terminal, explicit, and has no fabricated start event.
-$evidenceRoot = makeTempDir('kaly-events-evidence-');
-putFile($evidenceRoot, 'bootstrap.php', <<<'PHP_FIXTURE'
-<?php
-declare(strict_types=1);
-
-$loader = new \Composer\Autoload\ClassLoader();
-$loader->addPsr4('CacheFixture\\', __DIR__ . '/src/');
-$loader->register(true);
-PHP_FIXTURE);
-putFile($evidenceRoot, 'src/Subject.php', <<<'PHP_FIXTURE'
-<?php
-declare(strict_types=1);
-namespace CacheFixture;
-
-final class Subject
-{
-    public static function value(): int
-    {
-        return 42;
-    }
-}
-PHP_FIXTURE);
-putFile($evidenceRoot, 'tests/evidence.test.php', <<<'PHP_FIXTURE'
-<?php
-declare(strict_types=1);
-
-return [
-    \Kaly\Tests\test('reusable value', function (): void {
-        \Kaly\Tests\expect(\CacheFixture\Subject::value())->toBe(42);
-    }),
-];
-PHP_FIXTURE);
-$evidenceGit = runProcess(['git', 'init', '-q'], $evidenceRoot);
-checkSame(0, $evidenceGit['exit'], 'The incremental event fixture is a Git workspace.');
-$write = runCli($evidenceRoot, ['--bootstrap=bootstrap.php', '--incremental', '--no-failed-history']);
-checkSame(0, $write['exit'], 'Incremental validation production succeeds.');
-$reuse = runCli($evidenceRoot, ['--bootstrap=bootstrap.php', '--incremental', '--events=.kaly-tests/reuse.ndjson', '--progress', '--no-failed-history']);
-checkSame(0, $reuse['exit'], 'Incremental validation reuse succeeds.');
-$reuseEvents = readEvents($evidenceRoot . '/.kaly-tests/reuse.ndjson');
-checkSame(0, count(eventsOfType($reuseEvents, 'case:start')), 'A reused case does not pretend to have started execution.');
-$reuseResults = eventsOfType($reuseEvents, 'case:result');
-checkSame(1, count($reuseResults), 'A reused case still has one terminal event.');
-checkSame('validation-reuse', $reuseResults[0]['evidenceStatus'] ?? null, 'A reused terminal event is explicitly identifiable.');
-checkSame(1, eventsOfType($reuseEvents, 'run:finish')[0]['reused'] ?? null, 'Run finish reports reused validation.');
-check(str_contains($reuse['stderr'], '0 passed, 0 failed, 0 errors, 0 skipped, 1 reused'), 'Progress explicitly reports reused validation.');
-
 // Worker crashes remain distinguishable and produce accepted terminal error events.
 $crashRoot = makeTempDir('kaly-events-crash-');
 putFile($crashRoot, 'tests/crash.test.php', <<<'PHP_FIXTURE'
@@ -311,7 +264,7 @@ return [
     }),
 ];
 PHP_FIXTURE);
-$crash = runCli($crashRoot, ['--workers=2', '--events=crash.ndjson', '--no-failed-history']);
+$crash = runCli($crashRoot, ['--workers=2', '--events=crash.ndjson']);
 checkSame(1, $crash['exit'], 'A crashed worker fails the run.');
 $crashEvents = readEvents($crashRoot . '/crash.ndjson');
 $workerErrors = eventsOfType($crashEvents, 'worker:error');
@@ -323,7 +276,7 @@ checkSame(1, count(eventsOfType($crashEvents, 'run:finish')), 'A supervised work
 checkSame(false, eventsOfType($crashEvents, 'run:finish')[0]['successful'] ?? null, 'The finished crashed run is explicitly unsuccessful.');
 
 // Empty selections and planning errors are represented rather than omitted.
-$empty = runCli($root, ['--filter=/no-such-case/', '--events=empty.ndjson', '--no-failed-history']);
+$empty = runCli($root, ['--filter=/no-such-case/', '--events=empty.ndjson']);
 checkSame(2, $empty['exit'], 'An explicit filter matching no case is a configuration error.');
 checkContains('--filter did not match any test case.', $empty['stderr'], 'The unmatched filter error is explicit.');
 
@@ -336,7 +289,7 @@ return [
     \Kaly\Tests\test('broken case', function (int $missing): void {}),
 ];
 PHP_FIXTURE);
-$planning = runCli($planningRoot, ['--events=planning.ndjson', '--no-failed-history']);
+$planning = runCli($planningRoot, ['--events=planning.ndjson']);
 checkSame(1, $planning['exit'], 'Planning errors fail the run.');
 $planningEvents = readEvents($planningRoot . '/planning.ndjson');
 checkSame(1, eventsOfType($planningEvents, 'plan:complete')[0]['planningErrors'] ?? null, 'Planning errors are represented in plan completion.');
@@ -395,31 +348,28 @@ check(str_contains($cleanup['stderr'], '1 passed'), 'Progress reflects the compl
 
 // Output-path collisions and unwritable streams fail explicitly before a run is advertised complete.
 putFile($root, 'same.json', '{}');
-$collision = runCli($root, ['--json=same.json', '--events=same.json', '--no-failed-history']);
+$collision = runCli($root, ['--json=same.json', '--events=same.json']);
 checkSame(2, $collision['exit'], 'Report/event path collision is invalid.');
 check(str_contains($collision['stderr'], 'cannot write to the same file'), 'Path collision diagnostics are explicit.');
-$dotCollision = runCli($root, ['--json=./same.json', '--events=same.json', '--no-failed-history']);
+$dotCollision = runCli($root, ['--json=./same.json', '--events=same.json']);
 checkSame(2, $dotCollision['exit'], 'Dot aliases are rejected as output collisions.');
-$parentCollision = runCli($root, ['--json=reports/../same.json', '--events=same.json', '--no-failed-history']);
+$parentCollision = runCli($root, ['--json=reports/../same.json', '--events=same.json']);
 checkSame(2, $parentCollision['exit'], 'Parent-segment aliases are rejected as output collisions.');
-$absoluteCollision = runCli($root, ['--json=' . $root . '/same.json', '--events=same.json', '--no-failed-history']);
+$absoluteCollision = runCli($root, ['--json=' . $root . '/same.json', '--events=same.json']);
 checkSame(2, $absoluteCollision['exit'], 'Absolute/relative aliases are rejected as output collisions.');
 if (PHP_OS_FAMILY !== 'Windows') {
     $eventsTarget = $root . '/events-target.ndjson';
     $eventsAlias = $root . '/events-alias.ndjson';
     check(symlink($eventsTarget, $eventsAlias), 'Fixture symlink can be created.');
-    $symlinkCollision = runCli($root, ['--json=events-target.ndjson', '--events=events-alias.ndjson', '--no-failed-history']);
+    $symlinkCollision = runCli($root, ['--json=events-target.ndjson', '--events=events-alias.ndjson']);
     checkSame(2, $symlinkCollision['exit'], 'Existing symlink aliases are rejected as output collisions.');
     mkdir($root . '/actual/child', 0o777, true);
     check(symlink($root . '/actual/child', $root . '/alias'), 'Fixture directory symlink can be created.');
     putFile($root, 'actual/same.json', '{}');
-    $symlinkParentCollision = runCli($root, ['--json=actual/same.json', '--events=alias/../same.json', '--no-failed-history']);
+    $symlinkParentCollision = runCli($root, ['--json=actual/same.json', '--events=alias/../same.json']);
     checkSame(2, $symlinkParentCollision['exit'], 'Symlinked parent segments are resolved before dot-dot collapse.');
 }
-$historyCollision = runCli($root, ['--events=.kaly-tests/failed.json']);
-checkSame(2, $historyCollision['exit'], 'Event output cannot overwrite failure history.');
-check(str_contains($historyCollision['stderr'], 'failure history'), 'History collision diagnostics are explicit.');
-$unwritable = runCli($root, ['--events=missing-dir/events.ndjson', '--no-failed-history']);
+$unwritable = runCli($root, ['--events=missing-dir/events.ndjson']);
 checkSame(2, $unwritable['exit'], 'An event file that cannot be opened fails explicitly.');
 check(str_contains($unwritable['stderr'], 'Cannot open event stream'), 'Event open failure is explicit.');
 check(!is_file($root . '/missing-dir/events.ndjson'), 'An unopened event path is not silently advertised.');
@@ -436,12 +386,12 @@ PHP_FIXTURE);
 runGit($trackedRoot, ['init', '-q']);
 runGit($trackedRoot, ['add', '--', 'tests/basic.test.php']);
 $trackedTestBefore = file_get_contents($trackedRoot . '/tests/basic.test.php');
-$trackedCollision = runCli($trackedRoot, ['--json=tests/basic.test.php', '--no-failed-history']);
+$trackedCollision = runCli($trackedRoot, ['--json=tests/basic.test.php']);
 checkSame(2, $trackedCollision['exit'], 'A JSON report cannot overwrite a Git-tracked test file.');
 check(str_contains($trackedCollision['stderr'], 'Git-tracked file'), 'Tracked-file collision diagnostics are explicit.');
 checkSame($trackedTestBefore, file_get_contents($trackedRoot . '/tests/basic.test.php'), 'The tracked test file remains byte-for-byte unchanged.');
 $resourceBefore = file_get_contents($trackedRoot . '/tests/resources.php');
-$resourceCollision = runCli($trackedRoot, ['--events=tests/resources.php', '--no-failed-history']);
+$resourceCollision = runCli($trackedRoot, ['--events=tests/resources.php']);
 checkSame(2, $resourceCollision['exit'], 'An event stream cannot overwrite the resource definitions.');
 check(str_contains($resourceCollision['stderr'], 'resource definitions'), 'Input collision diagnostics are explicit.');
 checkSame($resourceBefore, file_get_contents($trackedRoot . '/tests/resources.php'), 'The resource definitions remain byte-for-byte unchanged.');
@@ -453,28 +403,28 @@ runGit($submoduleSource, ['add', '--', 'input.txt']);
 runGit($submoduleSource, ['commit', '-qm', 'submodule input']);
 runGit($trackedRoot, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', $submoduleSource, 'modules/sub']);
 $submoduleInputBefore = file_get_contents($trackedRoot . '/modules/sub/input.txt');
-$submoduleCollision = runCli($trackedRoot, ['--json=modules/sub/input.txt', '--no-failed-history']);
+$submoduleCollision = runCli($trackedRoot, ['--json=modules/sub/input.txt']);
 checkSame(2, $submoduleCollision['exit'], 'A JSON report cannot overwrite a tracked file inside an initialized submodule.');
 check(str_contains($submoduleCollision['stderr'], 'Git-tracked file'), 'Submodule tracked-file collision diagnostics are explicit.');
 checkSame($submoduleInputBefore, file_get_contents($trackedRoot . '/modules/sub/input.txt'), 'The tracked submodule file remains byte-for-byte unchanged.');
 
 putFile($trackedRoot, 'notes.txt', "notes\n");
 $notesBefore = file_get_contents($trackedRoot . '/notes.txt');
-$trailingSlash = runCli($trackedRoot, ['--json=notes.txt/', '--no-failed-history']);
+$trailingSlash = runCli($trackedRoot, ['--json=notes.txt/']);
 checkSame(2, $trailingSlash['exit'], 'A report path with a trailing slash is rejected as a directory path.');
 check(str_contains($trailingSlash['stderr'], 'directory path'), 'The trailing-slash report diagnostic is explicit.');
 checkSame($notesBefore, file_get_contents($trackedRoot . '/notes.txt'), 'A trailing-slash report path leaves the sibling file unchanged.');
 
 if (PHP_OS_FAMILY !== 'Windows') {
     check(symlink($trackedRoot . '/tests/basic.test.php', $trackedRoot . '/report-alias.json'), 'Tracked output alias symlink can be created.');
-    $trackedAliasCollision = runCli($trackedRoot, ['--json=report-alias.json', '--no-failed-history']);
+    $trackedAliasCollision = runCli($trackedRoot, ['--json=report-alias.json']);
     checkSame(2, $trackedAliasCollision['exit'], 'A symlinked report path cannot overwrite a Git-tracked file.');
     checkSame($trackedTestBefore, file_get_contents($trackedRoot . '/tests/basic.test.php'), 'The symlinked tracked file remains unchanged.');
 
     putFile($trackedRoot, 'linked-report.json', "{\"old\":true}\n");
     check(chmod($trackedRoot . '/linked-report.json', 0o600), 'The linked report permissions can be restricted.');
     check(symlink($trackedRoot . '/linked-report.json', $trackedRoot . '/report-link.json'), 'Untracked report alias symlink can be created.');
-    $linkedReport = runCli($trackedRoot, ['--json=report-link.json', '--no-failed-history']);
+    $linkedReport = runCli($trackedRoot, ['--json=report-link.json']);
     checkSame(1, $linkedReport['exit'], 'A report can be written through an untracked output symlink.');
     check(is_link($trackedRoot . '/report-link.json'), 'Atomic report publication preserves the output symlink.');
     $linkedReportJson = json_decode((string) file_get_contents($trackedRoot . '/linked-report.json'), true);
@@ -507,9 +457,9 @@ return test('passing case', function (): void {
 PHP_FIXTURE);
     chmod($unreadableRoot . '/tests/a-unreadable', 0o000);
     $zInputBefore = file_get_contents($unreadableRoot . '/tests/z-input.test.php');
-    $targetedWithoutOutput = runCli($unreadableRoot, ['tests/passing.test.php', '--no-failed-history']);
-    $targetedWithOutput = runCli($unreadableRoot, ['tests/passing.test.php', '--json=report.json', '--no-failed-history']);
-    $unselectedCollision = runCli($unreadableRoot, ['tests/passing.test.php', '--json=tests/z-input.test.php', '--no-failed-history']);
+    $targetedWithoutOutput = runCli($unreadableRoot, ['tests/passing.test.php']);
+    $targetedWithOutput = runCli($unreadableRoot, ['tests/passing.test.php', '--json=report.json']);
+    $unselectedCollision = runCli($unreadableRoot, ['tests/passing.test.php', '--json=tests/z-input.test.php']);
     chmod($unreadableRoot . '/tests/a-unreadable', 0o700);
     checkSame(0, $targetedWithoutOutput['exit'], 'A targeted run without reports ignores an unreadable inventory sibling.');
     checkSame(0, $targetedWithOutput['exit'], 'A targeted report run ignores an unreadable inventory sibling.');
@@ -520,7 +470,7 @@ PHP_FIXTURE);
 }
 
 // Without opt-in flags, stdout/stderr contracts remain unchanged: no progress lines or event file.
-$default = runCli($root, ['--no-failed-history']);
+$default = runCli($root, []);
 checkSame(1, $default['exit'], 'Default mixed run behavior is unchanged.');
 check(!str_contains($default['stderr'], 'passed,'), 'Progress is disabled by default.');
 check(!is_file($root . '/events.ndjson'), 'No implicit event stream is written.');

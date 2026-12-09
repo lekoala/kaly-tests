@@ -59,13 +59,13 @@
     "scripts": {
         "test": [
             "@php tests/run.php",
-            "@php bin/kaly-tests --tests=tests/unit --no-failed-history"
+            "@php bin/kaly-tests --tests=tests/unit"
         ],
         "test:contracts": "@php tests/run.php",
-        "test:unit": "@php bin/kaly-tests --tests=tests/unit --no-failed-history",
+        "test:unit": "@php bin/kaly-tests --tests=tests/unit",
         "test:no-assertions": [
             "@php -d zend.assertions=-1 tests/run.php",
-            "@php -d zend.assertions=-1 bin/kaly-tests --tests=tests/unit --no-failed-history"
+            "@php -d zend.assertions=-1 bin/kaly-tests --tests=tests/unit"
         ],
         "test:postgres": "@php tests/postgres.php",
         "lint": "mago lint",

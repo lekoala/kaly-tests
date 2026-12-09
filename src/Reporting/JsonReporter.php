@@ -41,6 +41,8 @@ final class JsonReporter
             'runId' => $result->runContext?->id,
             'composition' => $result->runContext?->composition,
             'workerCount' => $result->runContext?->workerCount ?? 1,
+            'complete' => $result->isComplete(),
+            'successful' => $result->isSuccessful(),
             'totals' => $totals,
             'phases' => $phases,
             'planningErrors' => $result->planningErrors,
@@ -67,13 +69,6 @@ final class JsonReporter
                 'cleanupMs' => $case->cleanupMs,
                 'resources' => $case->resources,
                 'workerId' => $case->workerId,
-                'evidenceStatus' => $case->evidenceReused
-                    ? 'validation-reuse'
-                    : 'executed',
-                'evidenceAssertions' => $case->evidenceReused ? $case->evidenceAssertions : null,
-                'evidenceAvoidedMs' => $case->evidenceReused ? $case->evidenceAvoidedMs : null,
-                'evidenceSource' => $case->evidenceReused ? $case->evidenceSource : null,
-                'evidenceProducer' => $case->evidenceReused ? $case->evidenceProducer : null,
                 ...($catalogMetadata === null ? [] : ['catalog' => $catalogMetadata[$case->id] ?? null]),
             ], $result->results),
         ];

@@ -288,7 +288,7 @@ final class ProofRunner
         $command = array_merge(
             [PHP_BINARY, '-d', 'opcache.enable_cli=0', $this->binaryPath],
             $args,
-            ['--workers=1', '--no-failed-history', '--json=' . $reportPath],
+            ['--workers=1', '--json=' . $reportPath],
         );
         $process = $this->runProcess($command, $this->timeoutSeconds);
         $report = null;

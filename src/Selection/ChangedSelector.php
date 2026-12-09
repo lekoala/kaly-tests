@@ -22,13 +22,12 @@ use function is_dir;
 use function is_file;
 use function preg_match;
 use function rtrim;
+use function scandir;
 use function sort;
 use function str_ends_with;
 use function str_replace;
 use function str_starts_with;
-use function strcasecmp;
 use function strlen;
-use function strtolower;
 use function substr;
 
 /**
@@ -58,11 +57,11 @@ final class ChangedSelector
 
     /**
      * @param list<Change> $changes
-     * @param list<string> $previousFailures
      */
-    public function select(array $changes, array $previousFailures, string $root): Selection
+    public function select(array $changes, string $root): Selection
     {
         $root = rtrim(str_replace('\\', '/', $root), '/');
+        $this->assertDeclaredModulesExist($changes, $root);
         $testDirectories = $this->inventoryDirectories();
         $conventions = $this->conventions;
         /** @var list<string> $inventory */
@@ -93,15 +92,10 @@ final class ChangedSelector
         $selectPrefix = static function (string $prefix, string $reason) use ($inventory, &$selected): bool {
             $found = false;
             $base = rtrim($prefix, '/');
-            $caseInsensitive = PHP_OS_FAMILY === 'Windows';
-            $baseKey = $caseInsensitive ? strtolower($base) : $base;
-
             foreach ($inventory as $file) {
                 // A target is a directory prefix or an exact test file; `.`
                 // is the explicit workspace-root prefix.
-                $fileKey = $caseInsensitive ? strtolower($file) : $file;
-
-                if ($base !== '.' && $fileKey !== $baseKey && !str_starts_with($fileKey, $baseKey . '/')) {
+                if ($base !== '.' && $file !== $base && !str_starts_with($file, $base . '/')) {
                     continue;
                 }
 
@@ -121,102 +115,39 @@ final class ChangedSelector
                 || $this->isUnderTestDirectory($candidate, $conventions);
         };
 
-        foreach ($changes as $change) {
-            $path = $change->path;
-            $oldPath = $change->oldPath;
-            $isTestFile = str_ends_with($path, '.test.php');
-            $oldIsTestFile = $oldPath !== null && str_ends_with($oldPath, '.test.php');
-
-            // The failure history and other local state live in .kaly-tests/.
-            // An untracked cache file must not turn the next --changed run into
-            // a full run.
-            if ($this->isLocalState($path) && ($oldPath === null || $this->isLocalState($oldPath))) {
-                continue;
-            }
-
-            // Explicit invalidation paths win over the documentation
-            // exclusion: a changed config or template is not inert just
-            // because its file name ends in .md. Both paths of a rename are
-            // checked: leaving an invalidation path is a full-run change.
-            $invalidated = $this->matchesInvalidation($path, $invalidation)
-                ? $path
-                : ($oldPath !== null && $this->matchesInvalidation($oldPath, $invalidation) ? $oldPath : null);
-
-            if ($invalidated !== null) {
-                $markFull('invalidated by ' . $invalidated);
-                continue;
-            }
-
-            // Both paths of a rename are inspected before the documentation
-            // exclusion: a file may leave a mapped source for an ignored path,
-            // and a deleted Markdown template is still a structural source
-            // change. This also wins over the test-file branch: renaming a
-            // source to *.test.php still removes that source. Only a
-            // modification or an addition is inert documentation.
-            if (($change->status === Change::DELETED || $change->status === Change::RENAMED)
-                && ($this->isSourcePath($path, $maps) || ($oldPath !== null && $this->isSourcePath($oldPath, $maps)))
-            ) {
-                $markFull('source deletion or rename requires a full run: ' . $change->describe());
-                continue;
-            }
-
-            if ($isTestFile || $oldIsTestFile) {
-                $this->selectTestFileChange($change, $selectFile, $selectPrefix, $warnings, $inventory, $root);
-                continue;
-            }
-
-            if ($this->isDocumentation($path) && ($oldPath === null || $this->isDocumentation($oldPath))) {
-                // A mapped source may contain documentation-like assets, such
-                // as Markdown mail templates. The map is explicit, so it wins
-                // over the generic documentation exclusion.
-                if ($change->status === Change::MODIFIED || $change->status === Change::ADDED) {
-                    $mapped = $this->selectMappedPath($path, $maps, $selectPrefix);
-
-                    if ($mapped['matched']) {
-                        if ($mapped['missing'] !== []) {
-                            $markFull('mapped target has no tests: ' . implode(', ', $mapped['missing']) . ' (' . $path . ')');
-                        } elseif (($module = $this->moduleOfSourcePath($path)) !== null) {
-                            $this->selectConsumers($module, $dependencies, $maps, $selectPrefix, $markFull);
-                        }
-                    }
-                }
-
-                continue;
-            }
-
-            // A support file moved out of the test directory is a deletion of
-            // that support file: check the old path too.
-            if ($isUnderTest($path) || ($oldPath !== null && $isUnderTest($oldPath))) {
-                $markFull('test support file changed: ' . $change->describe());
-                continue;
-            }
-
+        $selectNonTestImpact = function (string $path) use (
+            $maps,
+            $dependencies,
+            $selectPrefix,
+            $markFull,
+            $isUnderTest,
+            &$unclassified,
+        ): void {
             $mapped = $this->selectMappedPath($path, $maps, $selectPrefix);
 
             if ($mapped['missing'] !== []) {
                 $markFull('mapped target has no tests: ' . implode(', ', $mapped['missing']) . ' (' . $path . ')');
-                continue;
             }
 
-            if ($mapped['selected']) {
-                if (($module = $this->moduleOfSourcePath($path)) !== null) {
-                    $this->selectConsumers($module, $dependencies, $maps, $selectPrefix, $markFull);
-                }
+            $selectedImpact = $mapped['selected'];
 
-                continue;
+            // Documentation is inert unless an explicit map makes it relevant.
+            // Module conventions do not reclassify documentation as behavioral
+            // source; an explicit map or invalidation path remains the way to
+            // declare that a Markdown asset participates in behavior.
+            if (!$mapped['matched'] && $this->isDocumentation($path)) {
+                return;
             }
 
             if (($module = $this->moduleOfSourcePath($path)) !== null) {
-                $selectedModule = false;
-
                 $missingModuleTargets = [];
 
-                foreach ($this->testPrefixEntriesForModule($module, $maps) as $entry) {
+                foreach ($this->impactTargetsForModule($module, $maps) as $entry) {
                     $found = $selectPrefix(
                         $entry['prefix'],
                         'module ' . $module . ' (' . $path . ')',
                     );
-                    $selectedModule = $found || $selectedModule;
+                    $selectedImpact = $found || $selectedImpact;
 
                     if (!$found && $entry['explicit']) {
                         $missingModuleTargets[] = $entry['prefix'];
@@ -228,43 +159,108 @@ final class ChangedSelector
                 }
 
                 $selectedConsumers = $this->selectConsumers($module, $dependencies, $maps, $selectPrefix, $markFull);
+                $selectedImpact = $selectedConsumers || $selectedImpact;
 
-                if (!$selectedModule && !$selectedConsumers) {
+                if (!$selectedImpact && $mapped['missing'] === []) {
                     $markFull('source module has no tests or consumers: ' . $module);
                     $unclassified[] = $path;
                 }
 
-                continue;
+                return;
+            }
+
+            // A support file has no declared impact boundary. Any non-test
+            // change below the test inventory therefore remains conservatively
+            // global unless an explicit map already gave it a narrower impact.
+            // This fallback runs after module classification: when the test
+            // inventory is the workspace root, module source still contributes
+            // its conventional and dependency impact in addition to any map.
+            if ($isUnderTest($path)) {
+                if (!$mapped['matched']) {
+                    $markFull('test support file changed: ' . $path);
+                }
+
+                return;
+            }
+
+            if ($selectedImpact || $mapped['missing'] !== []) {
+                return;
             }
 
             if (str_starts_with($path, $this->moduleRootPrefix())) {
                 $markFull('source path outside a module: ' . $path);
                 $unclassified[] = $path;
-                continue;
-            }
 
-            if ($this->isDocumentation($path)) {
-                continue;
+                return;
             }
 
             $markFull('unclassified change: ' . $path);
             $unclassified[] = $path;
-        }
+        };
 
-        foreach ($previousFailures as $testId) {
-            $file = TestSource::canonicalPath(explode('::', $testId, 2)[0]);
+        foreach ($changes as $change) {
+            $path = $change->path;
+            $oldPath = $change->oldPath;
+            $isTestFile = str_ends_with($path, '.test.php');
+            $oldIsTestFile = $oldPath !== null && str_ends_with($oldPath, '.test.php');
 
-            if (!$this->isUnderTestDirectory($file, $testDirectories)) {
+            // Runner-local state lives in .kaly-tests/. An untracked artifact
+            // must not turn the next --changed run into a full run.
+            if ($this->isLocalState($path) && ($oldPath === null || $this->isLocalState($oldPath))) {
                 continue;
             }
 
-            if (!is_file($root . '/' . $file)) {
-                $warnings[] = 'Previous failure no longer exists: ' . $testId;
+            // Explicit invalidation paths win over every narrower impact rule.
+            // Both paths of a rename are checked: entering or leaving an
+            // invalidation path is a full-run change.
+            $invalidated = $this->matchesInvalidation($path, $invalidation)
+                ? $path
+                : ($oldPath !== null && $this->matchesInvalidation($oldPath, $invalidation) ? $oldPath : null);
+
+            if ($invalidated !== null) {
+                $markFull('invalidated by ' . $invalidated);
+                continue;
+            }
+
+            if ($isTestFile || $oldIsTestFile) {
+                $this->selectTestFileChange($change, $selectFile, $selectPrefix, $warnings, $inventory, $root);
+
+                // A rename between a test and a non-test has two impacts: the
+                // test-side move handled above, plus the ordinary impact of
+                // the non-test path. This is the same union rule as every
+                // other rename, not a source-specific full-run exception.
+                foreach ($this->changeEndpoints($oldPath, $path) as $impactPath) {
+                    if (!str_ends_with($impactPath, '.test.php')) {
+                        if ($change->status === Change::RENAMED) {
+                            $selectNonTestImpact($impactPath);
+                        }
+
+                        continue;
+                    }
+
+                    // A `*.test.php` path outside the test inventory is not a
+                    // runnable definition. It can still be a fixture or other
+                    // support input; an explicit map is what gives that input
+                    // a narrower impact than the conservative fallback.
+                    if (!$isUnderTest($impactPath) && $this->matchesAnyMap($impactPath, $maps)) {
+                        $selectNonTestImpact($impactPath);
+                    }
+                }
 
                 continue;
             }
 
-            $selectFile($file, 'previous failure');
+            // Addition and modification use the current path. Deletion uses
+            // the old path because Git reports it as the change path. A rename
+            // is the union of both impacts. If neither path has a known
+            // impact, the shared fallback above widens to a full run.
+            $impactPaths = $change->status === Change::RENAMED && $oldPath !== null
+                ? array_unique([$oldPath, $path])
+                : [$path];
+
+            foreach ($impactPaths as $impactPath) {
+                $selectNonTestImpact($impactPath);
+            }
         }
 
         if ($fullReasons !== []) {
@@ -319,31 +315,6 @@ final class ChangedSelector
     }
 
     /**
-     * Selects the whole inventory, used when the previous run was incomplete.
-     *
-     * @param list<Change> $changes
-     */
-    public function fullSelection(array $changes, string $reason, string $root): Selection
-    {
-        $root = rtrim(str_replace('\\', '/', $root), '/');
-        /** @var list<string> $inventory */
-        $inventory = $this->inventory($this->inventoryDirectories(), $root);
-
-        if ($inventory === []) {
-            throw new SelectionError('A full run is required but no test files were found.');
-        }
-
-        /** @var array<string, list<string>> $reasons */
-        $reasons = [];
-
-        foreach ($inventory as $file) {
-            $reasons[$file] = [$reason];
-        }
-
-        return new Selection($inventory, $changes, $reasons, true, [$reason], [], []);
-    }
-
-    /**
      * @param callable(string, string): void $selectFile
      * @param callable(string, string): bool $selectPrefix
      * @param list<string> $warnings
@@ -363,8 +334,8 @@ final class ChangedSelector
             $module = $this->moduleOfPath($oldPath ?? $change->path);
 
             if ($module !== null) {
-                foreach ($this->deletionTestPrefixesForModule($module, $this->config->maps()) as $prefix) {
-                    $selectPrefix($prefix, 'test file deleted: ' . $change->path);
+                foreach ($this->impactTargetsForModule($module, $this->config->maps()) as $entry) {
+                    $selectPrefix($entry['prefix'], 'test file deleted: ' . $change->path);
                 }
             }
 
@@ -372,24 +343,16 @@ final class ChangedSelector
         }
 
         if ($change->status === Change::RENAMED) {
-            if (!str_ends_with($change->path, '.test.php')) {
-                $warnings[] = 'Test file renamed to a non-test file: ' . ($oldPath ?? '?') . ' -> ' . $change->path;
-                $this->selectTestFileChange(
-                    new Change($change->path, Change::DELETED, $oldPath),
-                    $selectFile,
-                    $selectPrefix,
-                    $warnings,
-                    $inventory,
-                    $root,
-                );
+            $invalidRename = null;
 
-                return;
+            if (!str_ends_with($change->path, '.test.php')) {
+                $invalidRename = 'Test file renamed to a non-test file: ';
+            } elseif (!in_array($change->path, $inventory, true)) {
+                $invalidRename = 'Test file renamed outside the configured test directories: ';
             }
 
-            if (!in_array($change->path, $inventory, true)) {
-                $warnings[] = 'Test file renamed outside the configured test directories: '
-                    . ($oldPath ?? '?') . ' -> ' . $change->path;
-
+            if ($invalidRename !== null) {
+                $warnings[] = $invalidRename . ($oldPath ?? '?') . ' -> ' . $change->path;
                 $this->selectTestFileChange(
                     new Change($change->path, Change::DELETED, $oldPath),
                     $selectFile,
@@ -462,48 +425,114 @@ final class ChangedSelector
     }
 
     /**
-     * A module's tests may live in every configured test directory. An
-     * explicit map for src/<module> replaces those default prefixes.
+     * Module conventions and explicit maps are additive impact edges. An
+     * explicit missing target widens selection; an absent conventional target
+     * does not because module conventions are generated rather than declared.
      *
      * @param list<array{source: string, target: string}> $maps
      * @return list<array{prefix: string, explicit: bool}>
      */
-    private function testPrefixEntriesForModule(string $module, array $maps): array
+    private function impactTargetsForModule(string $module, array $maps): array
     {
-        $prefixes = $this->explicitTestTargetsForModule($module, $maps);
-
-        if ($prefixes !== []) {
-            $entries = [];
-
-            foreach ($prefixes as $prefix) {
-                $entries[] = ['prefix' => $prefix, 'explicit' => true];
-            }
-
-            return $entries;
-        }
-
         $entries = [];
 
         foreach ($this->defaultTestPrefixesForModule($module) as $prefix) {
-            $entries[] = ['prefix' => $prefix, 'explicit' => false];
+            $entries[$prefix] = ['prefix' => $prefix, 'explicit' => false];
         }
 
-        return $entries;
+        foreach ($this->explicitTestTargetsForModule($module, $maps) as $prefix) {
+            $entries[$prefix] = ['prefix' => $prefix, 'explicit' => true];
+        }
+
+        return array_values($entries);
     }
 
     /**
-     * A deleted test must preserve both conventional sibling coverage and any
-     * explicit module coverage living outside that conventional directory.
-     *
-     * @param list<array{source: string, target: string}> $maps
-     * @return list<string>
+     * Module dependencies are semantic declarations. A reference to a module
+     * absent from the workspace cannot participate in impact propagation; it
+     * is therefore a configuration error rather than a silently narrower
+     * selection. Comparison is exact because Git paths are case-sensitive.
      */
-    private function deletionTestPrefixesForModule(string $module, array $maps): array
+    /**
+     * @param list<Change> $changes
+     */
+    private function assertDeclaredModulesExist(array $changes, string $root): void
     {
-        return array_values(array_unique(array_merge(
-            $this->defaultTestPrefixesForModule($module),
-            $this->explicitTestTargetsForModule($module, $maps),
-        )));
+        $dependencies = $this->config->moduleDependencies();
+
+        if ($dependencies === []) {
+            return;
+        }
+
+        $moduleRoot = rtrim($this->config->moduleRootPath(), '/');
+        $relativeRoot = $moduleRoot === '.' ? '' : $moduleRoot;
+        $absoluteRoot = $root . ($relativeRoot === '' ? '' : '/' . $relativeRoot);
+        $displayRoot = $relativeRoot === '' ? '.' : $relativeRoot;
+
+        if (!is_dir($absoluteRoot)) {
+            throw new SelectionError('Module root required by module declarations does not exist: ' . $displayRoot);
+        }
+
+        $entries = scandir($absoluteRoot);
+
+        if ($entries === false) {
+            throw new SelectionError('Module root required by module declarations cannot be read: ' . $displayRoot);
+        }
+
+        $modules = [];
+
+        foreach ($entries as $entry) {
+            if ($entry !== '.' && $entry !== '..' && is_dir($absoluteRoot . '/' . $entry)) {
+                $modules[] = $entry;
+            }
+        }
+
+        $references = [];
+
+        foreach ($dependencies as $module => $moduleDependencies) {
+            $references[] = (string) $module;
+
+            foreach ($moduleDependencies as $dependency) {
+                $references[] = $dependency;
+            }
+        }
+
+        foreach (array_unique($references) as $reference) {
+            if (!in_array($reference, $modules, true) && !$this->moduleReferenceChanged($reference, $relativeRoot, $changes)) {
+                throw new SelectionError('Unknown module reference in selection configuration: ' . $reference);
+            }
+        }
+    }
+
+    /** @return list<string> */
+    private function changeEndpoints(?string $oldPath, string $path): array
+    {
+        if ($oldPath === null || $oldPath === $path) {
+            return [$path];
+        }
+
+        return [$oldPath, $path];
+    }
+
+    /**
+     * A module being deleted is absent from the working tree but still has a
+     * logical impact boundary through the deleted paths reported by Git.
+     *
+     * @param list<Change> $changes
+     */
+    private function moduleReferenceChanged(string $reference, string $moduleRoot, array $changes): bool
+    {
+        $prefix = ($moduleRoot === '' ? '' : $moduleRoot . '/') . $reference . '/';
+
+        foreach ($changes as $change) {
+            foreach ($this->changeEndpoints($change->oldPath, $change->path) as $path) {
+                if (str_starts_with($path, $prefix)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -516,12 +545,11 @@ final class ChangedSelector
         $targets = [];
 
         foreach ($maps as $map) {
-            $mapSource = $this->pathPrefix($map['source']);
-            $sameSource = PHP_OS_FAMILY === 'Windows'
-                ? strcasecmp($mapSource, $source) === 0
-                : $mapSource === $source;
+            $mapSource = rtrim($map['source'], '/');
+            $insideModule = $mapSource === rtrim($source, '/')
+                || str_starts_with($mapSource, $source);
 
-            if ($sameSource && !in_array($map['target'], $targets, true)) {
+            if ($insideModule && !in_array($map['target'], $targets, true)) {
                 $targets[] = $map['target'];
             }
         }
@@ -553,7 +581,7 @@ final class ChangedSelector
         $missingTargets = [];
 
         foreach ($this->modulesDependingOn($module, $dependencies) as $consumer) {
-            foreach ($this->testPrefixEntriesForModule($consumer, $maps) as $entry) {
+            foreach ($this->impactTargetsForModule($consumer, $maps) as $entry) {
                 $found = $selectPrefix(
                     $entry['prefix'],
                     'module dependency ' . $consumer . ' -> ' . $module,
@@ -618,12 +646,8 @@ final class ChangedSelector
     }
 
     /** @param list<array{source: string, target: string}> $maps */
-    private function isSourcePath(string $path, array $maps): bool
+    private function matchesAnyMap(string $path, array $maps): bool
     {
-        if (str_starts_with($path, $this->moduleRootPrefix()) || str_starts_with($path, 'templates/')) {
-            return true;
-        }
-
         foreach ($maps as $map) {
             if ($this->matchesPath($path, $map['source'])) {
                 return true;
@@ -700,7 +724,7 @@ final class ChangedSelector
     {
         $result = [];
         $queue = [$module];
-        $seen = [$this->moduleIdentityKey($module) => true];
+        $seen = [$module => true];
 
         while ($queue !== []) {
             $current = array_shift($queue);
@@ -710,16 +734,14 @@ final class ChangedSelector
                 $dependsOnCurrent = false;
 
                 foreach ($declared as $dependency) {
-                    if ($this->sameModuleName($dependency, $current)) {
+                    if ($dependency === $current) {
                         $dependsOnCurrent = true;
                         break;
                     }
                 }
 
-                $consumerKey = $this->moduleIdentityKey($consumer);
-
-                if ($dependsOnCurrent && !isset($seen[$consumerKey])) {
-                    $seen[$consumerKey] = true;
+                if ($dependsOnCurrent && !isset($seen[$consumer])) {
+                    $seen[$consumer] = true;
                     $result[] = $consumer;
                     $queue[] = $consumer;
                 }
@@ -727,16 +749,6 @@ final class ChangedSelector
         }
 
         return $result;
-    }
-
-    private function sameModuleName(string $left, string $right): bool
-    {
-        return PHP_OS_FAMILY === 'Windows' ? strcasecmp($left, $right) === 0 : $left === $right;
-    }
-
-    private function moduleIdentityKey(string $module): string
-    {
-        return PHP_OS_FAMILY === 'Windows' ? strtolower($module) : $module;
     }
 
     /** @return list<string> */

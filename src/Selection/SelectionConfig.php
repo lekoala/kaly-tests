@@ -11,7 +11,6 @@ use function array_values;
 use function preg_match;
 use function str_contains;
 use function str_starts_with;
-use function strcasecmp;
 use function trim;
 
 final class SelectionConfig
@@ -212,7 +211,7 @@ final class SelectionConfig
 
     private function sameModuleName(string $left, string $right): bool
     {
-        return PHP_OS_FAMILY === 'Windows' ? strcasecmp($left, $right) === 0 : $left === $right;
+        return $left === $right;
     }
 
     private function normalize(string $path): string

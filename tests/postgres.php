@@ -934,7 +934,7 @@ register_shutdown_function(static function () use ($c1Directories, $c1DropSchema
 $c1SeqReport = $c1Main . '/report-seq.json';
 $c1SeqRun = finishKalyCli(startKalyCli(
     $c1Main,
-    ['--tests=tests', '--workers=1', '--no-failed-history', '--json=' . $c1SeqReport],
+    ['--tests=tests', '--workers=1', '--json=' . $c1SeqReport],
     ['KALY_TEST_C1_PREFIX' => $c1PrefixSeq, 'KALY_TEST_C1_BARRIER' => '1'],
 ));
 
@@ -948,7 +948,7 @@ $c1Report = $c1Main . '/report.json';
 $c1Junit = $c1Main . '/report.xml';
 $c1Run = finishKalyCli(startKalyCli(
     $c1Main,
-    ['--tests=tests', '--workers=4', '--no-failed-history', '--json=' . $c1Report, '--junit=' . $c1Junit],
+    ['--tests=tests', '--workers=4', '--json=' . $c1Report, '--junit=' . $c1Junit],
     ['KALY_TEST_C1_PREFIX' => $c1PrefixSingle, 'KALY_TEST_C1_BARRIER' => '4'],
 ));
 
@@ -1054,8 +1054,8 @@ $c1EnvConcurrent = [
     'KALY_TEST_C1_BARRIER' => '8',
     'KALY_TEST_C1_RELEASE' => '1',
 ];
-$c1RunA = startKalyCli($c1Main, ['--tests=tests', '--workers=4', '--no-failed-history', '--json=' . $c1ReportA], $c1EnvConcurrent);
-$c1RunB = startKalyCli($c1Main, ['--tests=tests', '--workers=4', '--no-failed-history', '--json=' . $c1ReportB], $c1EnvConcurrent);
+$c1RunA = startKalyCli($c1Main, ['--tests=tests', '--workers=4', '--json=' . $c1ReportA], $c1EnvConcurrent);
+$c1RunB = startKalyCli($c1Main, ['--tests=tests', '--workers=4', '--json=' . $c1ReportB], $c1EnvConcurrent);
 
 $c1Observed = [];
 $c1Deadline = microtime(true) + 20.0;
@@ -1112,7 +1112,7 @@ checkSame(0, (int) c1Scalar($c1Pdo, 'SELECT COUNT(*) FROM information_schema.sch
 $c1FailReport = $c1FailDir . '/report.json';
 $c1FailRun = finishKalyCli(startKalyCli(
     $c1FailDir,
-    ['--tests=tests', '--workers=2', '--no-failed-history', '--json=' . $c1FailReport],
+    ['--tests=tests', '--workers=2', '--json=' . $c1FailReport],
     ['KALY_TEST_C1_PREFIX' => $c1PrefixFailing, 'KALY_TEST_C1_BARRIER' => '1'],
 ));
 

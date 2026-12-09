@@ -27,7 +27,7 @@ use const PHP_OS_FAMILY;
  * Source navigation metadata for a test definition.
  *
  * Locations are metadata only: they never participate in logical test
- * identity, selection identity, failure history or validation fingerprints.
+ * identity, selection identity or validation scope.
  *
  * @internal
  */

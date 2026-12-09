@@ -46,9 +46,9 @@ $agentGuide = documentationFile($root . '/docs/agent-guide.md');
 $design = documentationFile($root . '/docs/design.md');
 $gettingStarted = documentationFile($root . '/docs/getting-started.md');
 $publicApi = documentationFile($root . '/docs/public-api.md');
-$validationEvidence = documentationFile($root . '/docs/incremental-validation.md');
 $selection = documentationFile($root . '/docs/selection.md');
 $releaseProcess = documentationFile($root . '/docs/release-process.md');
+$upgrade = documentationFile($root . '/UPGRADE.md');
 $composerJson = documentationFile($root . '/composer.json');
 $ciWorkflow = documentationFile($root . '/.github/workflows/ci.yml');
 
@@ -68,7 +68,6 @@ foreach ([
     '### Validation artifacts',
     'Temporary investigation',
     'Durable regression test',
-    'Reusable validation record',
     'Full fresh validation',
     '## Project-level verification recipes',
     'verify:full',
@@ -79,7 +78,6 @@ foreach ([
     'worktrees',
     'external service',
     '--changed=REF',
-    'failure-history',
 ] as $required) {
     documentationCheck(str_contains($agentGuideText, $required), 'Agent guide documents: ' . $required);
 }
@@ -90,7 +88,6 @@ foreach ([
     '## Compose typed resources',
     '## Validate and observe',
     '## Explore without a permanent test',
-    '## Experimental incremental validation',
     '## Progressive adoption',
     '## Documentation',
     '## Requirements',
@@ -107,12 +104,37 @@ documentationCheck(str_contains($gettingStarted, 'composer require --dev lekoala
 
 documentationCheck(str_contains($gettingStarted, '## Project verification recipes'), 'Getting started has a project verification section.');
 documentationCheck(str_contains($gettingStarted, '"verify:full"'), 'Getting started documents a full verification recipe.');
-documentationCheck(str_contains($validationEvidence, '# Experimental incremental validation'), 'Incremental validation is explicitly experimental.');
-documentationCheck(str_contains($validationEvidence, '## Limits'), 'Incremental validation keeps a limits section.');
-documentationCheck(str_contains($designText, 'experimental'), 'Design marks incremental validation maturity.');
 documentationCheck(str_contains($design, '## Non-goals'), 'Design keeps an explicit non-goals section.');
 documentationCheck(str_contains($selection, '--changed=REF'), 'Selection documentation distinguishes referenced changed selection.');
-documentationCheck(str_contains($readmeText, 'experimental'), 'README marks incremental validation maturity.');
+documentationCheck(str_contains($selection, '## No validation memory'), 'Selection documents the no-validation-memory boundary.');
+foreach (['| `run` or no command |', '| `plan` |', '| `catalog` |', '| `mutate FILE:LINE` / `mutate FILE:START-END` |'] as $required) {
+    documentationCheck(str_contains($publicApi, $required), 'Public API documents CLI command: ' . $required);
+}
+foreach ([$readme, $agentGuide, $gettingStarted, $publicApi, $selection] as $document) {
+    foreach (['--catalog-check', '--mutate=', '--plan'] as $removedCommand) {
+        documentationCheck(!str_contains($document, $removedCommand), 'Removed command mode is undocumented: ' . $removedCommand);
+    }
+}
+documentationCheck(str_contains(documentationFile($root . '/docs/mutation-proof.md'), 'vendor/bin/kaly-tests mutate src/Price.php:42'), 'Mutation documentation uses the mutate command.');
+documentationCheck(!file_exists($root . '/docs/incremental-validation.md'), 'The removed incremental-validation document is absent.');
+foreach ([
+    '`kaly-tests --plan ...`',
+    '`kaly-tests --catalog-check ...`',
+    '`kaly-tests --mutate=src/Price.php:42 tests/Price.test.php`',
+    '`--incremental` and incremental validation state',
+    'automatic failure-history selection',
+    '`--allow-risky`',
+    '`complete` and `successful`',
+    'full fresh `kaly-tests run`',
+] as $required) {
+    documentationCheck(str_contains($upgrade, $required), 'Upgrade guide documents migration: ' . $required);
+}
+
+foreach ([$readme, $agentGuide, $gettingStarted, $publicApi, $selection] as $document) {
+    foreach (['--incremental', '--failed-history', '--no-failed-history', '--allow-risky', 'validation-reuse'] as $removed) {
+        documentationCheck(!str_contains($document, $removed), 'Removed validation-memory option is undocumented: ' . $removed);
+    }
+}
 
 documentationCheck(str_contains($composerJson, '"lekoala/kaly-di": "^0.6"'), 'Composer requires the supported Kaly DI 0.6 line.');
 documentationCheck(!str_contains($composerJson, '^0.4'), 'Composer no longer declares Kaly DI 0.4 compatibility.');
@@ -139,7 +161,6 @@ foreach ([
     'docs/design.md' => $design,
     'docs/getting-started.md' => $gettingStarted,
     'docs/public-api.md' => $publicApi,
-    'docs/incremental-validation.md' => $validationEvidence,
 ] as $documentName => $contents) {
     foreach ([
         'not part of 0.2',

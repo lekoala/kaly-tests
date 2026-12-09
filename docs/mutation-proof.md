@@ -14,13 +14,13 @@ of code.**
 ## Run a targeted proof
 
 ```sh
-vendor/bin/kaly-tests --mutate=src/Price.php:42 tests/Price.test.php
+vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php
 ```
 
 A line range is supported:
 
 ```sh
-vendor/bin/kaly-tests --mutate=src/Price.php:42-48 --filter='/boundary/'
+vendor/bin/kaly-tests mutate src/Price.php:42-48 --filter='/boundary/'
 ```
 
 Explicit test targeting is required. Use a positional test file, `--id`,
@@ -34,8 +34,8 @@ For a regression test that is expected to kill every generated mutation, opt in
 to strict detection:
 
 ```sh
-vendor/bin/kaly-tests \
-    --mutate=src/Price.php:42 \
+vendor/bin/kaly-tests mutate \
+    src/Price.php:42 \
     tests/Price.test.php \
     --require-detected
 ```
@@ -114,12 +114,11 @@ provide behavioral evidence.
 
 A failing baseline stops the proof before any mutation. A run containing only
 skipped cases, no passing behavioral case or risky assertion-free cases is not
-valid proof evidence, even when `--allow-risky` is forwarded. Restoration
+valid proof evidence. Restoration
 failure stops later mutations and skips the final baseline. A failing or
 different final baseline invalidates the proof because restoration or unrelated
-workspace state cannot be trusted. Ordinary failure history is always disabled
-for mutation executions, and evidence reuse, evidence production, JUnit, events
-and plan mode are rejected in mutation mode.
+workspace state cannot be trusted. Nested executions always use fresh validation;
+JUnit, events, plan inspection and catalog inspection are rejected in mutation mode.
 
 ## Restoration and interruption safety
 
@@ -146,7 +145,7 @@ conflict manually before running the proof again.
 This tool intentionally edits the real workspace for a short time. Use it only
 in a local workspace with exclusive access; do not run it while a web server or
 another process must observe the same source tree. The proof lock excludes other
-`kaly-tests --mutate` invocations, not unrelated tools.
+`kaly-tests mutate` invocations, not unrelated tools.
 
 ## JSON report
 
@@ -154,8 +153,8 @@ another process must observe the same source tree. The proof lock excludes other
 an ordinary run report:
 
 ```sh
-vendor/bin/kaly-tests \
-    --mutate=src/Price.php:42 \
+vendor/bin/kaly-tests mutate \
+    src/Price.php:42 \
     tests/Price.test.php \
     --json=mutation-proof.json
 ```

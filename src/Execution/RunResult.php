@@ -35,6 +35,26 @@ final class RunResult
     ) {}
 
     /**
+     * Builds the canonical empty run used by every output. Inventory absence
+     * is an explicit run error; a scope emptied by an otherwise valid
+     * selection is vacuously successful but remains marked by its empty reason.
+     */
+    public static function emptyRun(string $emptyReason, RunContext $runContext): self
+    {
+        return new self(
+            [],
+            [],
+            0.0,
+            [],
+            $emptyReason === 'no_tests_found'
+                ? [['id' => '<discovery>', 'message' => 'No tests found in configured test directories.']]
+                : [],
+            [],
+            $runContext,
+        );
+    }
+
+    /**
      * Planned case ids that produced no terminal result.
      *
      * Expected ids are supplied by the caller that built the plan. A missing
@@ -113,20 +133,7 @@ final class RunResult
         return $total;
     }
 
-    public function validationReusedCount(): int
-    {
-        $total = 0;
-
-        foreach ($this->results as $result) {
-            if ($result->evidenceReused) {
-                $total++;
-            }
-        }
-
-        return $total;
-    }
-
-    public function isSuccessful(bool $allowRisky = false): bool
+    public function isSuccessful(): bool
     {
         if (!$this->isComplete() || $this->planningErrors !== [] || $this->runtimeErrors !== []) {
             return false;
@@ -137,7 +144,7 @@ final class RunResult
                 return false;
             }
 
-            if ($result->status === TestStatus::Risky && !$allowRisky) {
+            if ($result->status === TestStatus::Risky) {
                 return false;
             }
         }
@@ -145,12 +152,12 @@ final class RunResult
         return true;
     }
 
-    public function exitCode(bool $allowRisky = false): int
+    public function exitCode(): int
     {
-        return $this->isSuccessful($allowRisky) ? 0 : 1;
+        return $this->isSuccessful() ? 0 : 1;
     }
 
-    public function summaryLine(bool $allowRisky = false): string
+    public function summaryLine(): string
     {
         $counts = $this->counts();
         $line = sprintf(
@@ -164,12 +171,6 @@ final class RunResult
             $this->assertions(),
             $this->durationMs,
         );
-        $reused = $this->validationReusedCount();
-
-        if ($reused > 0) {
-            $line .= sprintf(', reused: %d', $reused);
-        }
-
         return $line;
     }
 }

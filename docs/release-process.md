@@ -18,7 +18,7 @@ version-specific gates here; record the result in the release notes or PR.
 - [ ] `composer test` and `composer test:no-assertions` pass with the minimum
       supported Kaly DI 0.6.0 release and with the latest 0.6.x release.
 - [ ] `php bin/kaly-tests --tests=examples/resources` passes.
-- [ ] `cd examples/catalog && php ../../bin/kaly-tests --catalog-check` and the
+- [ ] `cd examples/catalog && php ../../bin/kaly-tests catalog` and the
       strict `--require-complete` variant return the documented exit codes.
 - [ ] `composer analyze`, `composer lint` and `composer validate --strict` exit
       without errors; remaining warnings are reviewed as deliberate.
