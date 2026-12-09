@@ -119,6 +119,10 @@ final class ProjectSnapshot
         $path = str_replace('\\', '/', $path);
         $seen = [];
 
+        if (!is_string(realpath($path))) {
+            return false;
+        }
+
         while (true) {
             $relative = self::workspaceRelativePath($path, $root);
 

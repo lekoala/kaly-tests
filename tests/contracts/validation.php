@@ -395,6 +395,12 @@ if ($externalLinkCreated) {
     $absoluteAliasRun = runCli($absoluteAliasRoot, $baseArgs);
     checkSame(0, $absoluteAliasRun['exit'], 'Incremental validation accepts an absolute target with redundant syntax.');
 
+    $growingCycleRoot = makeProject();
+    symlink($growingCycleRoot . '/src/Loop/child', $growingCycleRoot . '/src/Loop');
+    $growingCycleRun = runCli($growingCycleRoot, $baseArgs);
+    checkSame(2, $growingCycleRun['exit'], 'Incremental validation refuses a symlink that points into itself.');
+    checkContains('src/Loop', $growingCycleRun['stderr'], 'The self-referential symlink refusal is explicit.');
+
     $dotDotAliasRoot = makeProject();
     $externalAliasBase = makeTempDir('kaly-validation-alias-target-');
     mkdir($externalAliasBase . '/sub');
