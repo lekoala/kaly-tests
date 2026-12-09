@@ -213,7 +213,7 @@ final class Application
 
             if ($externalLinks !== []) {
                 throw new InvalidArgumentException(
-                    '--incremental refuses reusable validation across symlinks leaving the workspace: '
+                    '--incremental refuses reusable validation across uncontrolled symlinks: '
                     . implode(', ', $externalLinks),
                 );
             }

@@ -32,7 +32,8 @@ final class ProjectSnapshot
 
         foreach ($files as $relative) {
             if (!str_starts_with($relative, '.kaly-tests/') && !isset($excluded[$relative])) {
-                $inventory[$relative] = true;
+                $inventoryKey = PHP_OS_FAMILY === 'Windows' ? strtolower($relative) : $relative;
+                $inventory[$inventoryKey] = true;
             }
         }
 
@@ -93,144 +94,86 @@ final class ProjectSnapshot
         return $links;
     }
 
-    /** @param array<string, bool> $inventory */
+    /**
+     * Incremental validation intentionally supports only direct symlinks to
+     * snapshot-owned files. Anything more complex is an uncontrolled input:
+     * reusable evidence is optional, while ambiguous filesystem state is not.
+     *
+     * @param array<string, bool> $inventory
+     */
     private static function isExternalLinkTarget(string $root, string $linkPath, string $target, array $inventory): bool
     {
         $root = TestSource::canonicalPath(str_replace('\\', '/', $root));
         $linkPath = str_replace('\\', '/', $linkPath);
         $target = str_replace('\\', '/', $target);
-        $absolute = self::normalizePathSyntax(preg_match('#^(?:[A-Za-z]:[\\\\/]|[\\\\/])#', $target) === 1
+
+        if (!self::simpleLinkTarget($target)) {
+            return true;
+        }
+
+        $absolute = preg_match('#^(?:[A-Za-z]:[\\\\/]|[\\\\/])#', $target) === 1
             ? $target
-            : dirname($linkPath) . '/' . $target);
+            : dirname($linkPath) . '/' . $target;
+        $relative = self::workspaceRelativePath($absolute, $root);
+
+        if ($relative === null || $relative === '') {
+            return true;
+        }
+
+        $resolved = realpath($absolute);
+
+        if (!is_string($resolved) || is_dir($resolved) || !is_file($resolved)) {
+            return true;
+        }
+
+        $resolved = str_replace('\\', '/', $resolved);
         $resolvedRoot = realpath($root);
         $physicalRoot = is_string($resolvedRoot) ? str_replace('\\', '/', $resolvedRoot) : $root;
+        $resolvedRelative = self::workspaceRelativePath($resolved, $physicalRoot);
 
-        return !self::controlledTargetPath($absolute, $root, $physicalRoot, $inventory);
+        if ($resolvedRelative === null) {
+            return true;
+        }
+
+        $inventoryKey = PHP_OS_FAMILY === 'Windows' ? strtolower($resolvedRelative) : $resolvedRelative;
+
+        if (!isset($inventory[$inventoryKey])) {
+            return true;
+        }
+
+        // The target text is simple, so each lexical parent is also the
+        // filesystem parent. Any additional link in that chain makes the input
+        // mutable through state outside the snapshot and is refused.
+        $current = $root;
+
+        foreach (explode('/', $relative) as $segment) {
+            if ($segment === '') {
+                continue;
+            }
+
+            $current .= '/' . $segment;
+
+            if (is_link($current)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
-    /**
-     * Validates a filesystem path without lexically erasing symlinked parent
-     * components before `..` segments.
-     *
-     * @param array<string, bool> $inventory
-     */
-    private static function controlledTargetPath(string $path, string $root, string $physicalRoot, array $inventory): bool
+    private static function simpleLinkTarget(string $target): bool
     {
-        $path = str_replace('\\', '/', $path);
-        $seen = [];
-
-        if (!is_string(realpath($path))) {
+        if ($target === '') {
             return false;
         }
 
-        while (true) {
-            $relative = self::workspaceRelativePath($path, $root);
-
-            if ($relative === null) {
+        foreach (explode('/', $target) as $segment) {
+            if ($segment === '.' || $segment === '..') {
                 return false;
             }
-
-            $segments = explode('/', $relative);
-            $current = $root;
-            $rewritten = false;
-
-            foreach ($segments as $index => $segment) {
-                if ($segment === '' || $segment === '.') {
-                    continue;
-                }
-
-                $current .= '/' . $segment;
-
-                if (!is_link($current)) {
-                    continue;
-                }
-
-                // No earlier component in this rewritten path is a symlink, so
-                // lexical normalization is safe for the link's own identity.
-                $canonicalCurrent = TestSource::canonicalPath($current);
-                $linkRelative = self::workspaceRelativePath($canonicalCurrent, $root);
-                $rest = array_slice($segments, $index + 1);
-                $restKey = implode('/', $rest);
-                $seenKey = $canonicalCurrent . "\0" . $restKey;
-                $seenKey = PHP_OS_FAMILY === 'Windows' ? strtolower($seenKey) : $seenKey;
-
-                if ($linkRelative === null || $linkRelative === '' || !isset($inventory[$linkRelative]) || isset($seen[$seenKey])) {
-                    return false;
-                }
-
-                $seen[$seenKey] = true;
-                $next = readlink($current);
-
-                if (!is_string($next)) {
-                    return false;
-                }
-
-                $next = str_replace('\\', '/', $next);
-                $nextPath = preg_match('#^(?:[A-Za-z]:[\\\\/]|[\\\\/])#', $next) === 1
-                    ? $next
-                    : dirname($canonicalCurrent) . '/' . $next;
-                $path = self::normalizePathSyntax($nextPath . ($rest === [] ? '' : '/' . $restKey));
-                $rewritten = true;
-                break;
-            }
-
-            if ($rewritten) {
-                continue;
-            }
-
-            $resolved = realpath($path);
-
-            if (!is_string($resolved)) {
-                return false;
-            }
-
-            $resolved = str_replace('\\', '/', $resolved);
-            $resolvedRelative = self::workspaceRelativePath($resolved, $physicalRoot);
-
-            if ($resolvedRelative === null) {
-                return false;
-            }
-
-            if (is_dir($resolved)) {
-                return true;
-            }
-
-            return is_file($resolved) && isset($inventory[$resolvedRelative]);
-        }
-    }
-
-    /**
-     * Removes only syntax-preserving `.` and duplicate slash segments. Parent
-     * segments are intentionally left for filesystem-order resolution.
-     */
-    private static function normalizePathSyntax(string $path): string
-    {
-        $path = str_replace('\\', '/', $path);
-        $prefix = '';
-        $rest = $path;
-
-        if (preg_match('/^[A-Za-z]:\//', $path) === 1) {
-            $prefix = substr($path, 0, 3);
-            $rest = substr($path, 3);
-        } elseif (str_starts_with($path, '//')) {
-            $prefix = '//';
-            $rest = substr($path, 2);
-        } elseif (str_starts_with($path, '/')) {
-            $prefix = '/';
-            $rest = substr($path, 1);
         }
 
-        $segments = [];
-
-        foreach (explode('/', $rest) as $segment) {
-            if ($segment === '' || $segment === '.') {
-                continue;
-            }
-
-            $segments[] = $segment;
-        }
-
-        return $prefix . implode('/', $segments);
+        return true;
     }
 
     private static function workspaceRelativePath(string $path, string $root): ?string

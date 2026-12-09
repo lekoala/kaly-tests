@@ -140,11 +140,15 @@ see conservative revalidation or input-mutation protection; ignore those
 artifacts through the project's normal Git rules or keep them outside the
 project root.
 
-A symlink inside the workspace is fingerprinted as its link target text. A
-symlink whose target chain leaves the workspace or traverses a file outside the
-Git-owned input inventory makes `--incremental` invalid: reuse is refused
-explicitly because that input is outside the default fingerprint boundary and
-there is no separate fingerprint contract for it.
+A symlink inside the workspace is fingerprinted as its link target text.
+Incremental validation supports only direct symlinks to files that are
+themselves part of the Git-owned input inventory. Directory links, chained
+links, targets containing `.` or `..` segments, links to ignored files or
+directories, and links leaving the workspace make `--incremental` invalid:
+reuse is refused explicitly because those inputs are outside the default
+fingerprint boundary and there is no separate fingerprint contract for them.
+This deliberately conservative policy keeps incremental validation optional
+instead of maintaining a general symbolic-link resolver.
 
 The execution-window check compares workspace snapshots before and after the
 run. It detects ordinary concurrent modifications, including changes made while

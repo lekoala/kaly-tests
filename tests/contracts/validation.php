@@ -364,7 +364,7 @@ try {
 if ($externalLinkCreated) {
     $externalLinkRun = runCli($symlinkRoot, $baseArgs);
     checkSame(2, $externalLinkRun['exit'], 'Incremental validation refuses an external symlink.');
-    checkContains('symlinks leaving the workspace: src/External.php', $externalLinkRun['stderr'], 'The external-symlink refusal is explicit.');
+    checkContains('uncontrolled symlinks: src/External.php', $externalLinkRun['stderr'], 'The external-symlink refusal is explicit.');
 
     $nestedLinkRoot = makeProject();
     file_put_contents($nestedLinkRoot . '/.gitignore', (string) file_get_contents($nestedLinkRoot . '/.gitignore') . "ignored/\n");
@@ -373,31 +373,45 @@ if ($externalLinkCreated) {
     symlink($nestedLinkRoot . '/ignored/Inner.php', $nestedLinkRoot . '/src/Chain.php');
     $nestedLinkRun = runCli($nestedLinkRoot, $baseArgs);
     checkSame(2, $nestedLinkRun['exit'], 'Incremental validation refuses an external symlink behind an ignored link.');
-    checkContains('symlinks leaving the workspace: src/Chain.php', $nestedLinkRun['stderr'], 'The nested external-symlink refusal is explicit.');
+    checkContains('src/Chain.php', $nestedLinkRun['stderr'], 'The nested external-symlink refusal is explicit.');
 
-    $directoryAliasRoot = makeProject();
-    putFile($directoryAliasRoot, 'real/Inside.php', '<?php // owned target');
-    symlink($directoryAliasRoot . '/real', $directoryAliasRoot . '/src/RealDir');
-    symlink($directoryAliasRoot . '/src/RealDir/Inside.php', $directoryAliasRoot . '/src/Alias.php');
-    $directoryAliasRun = runCli($directoryAliasRoot, $baseArgs);
-    checkSame(0, $directoryAliasRun['exit'], 'Incremental validation accepts a fully owned directory-alias chain.');
+    $internalLinkRoot = makeProject();
+    symlink('Subject.php', $internalLinkRoot . '/src/RelativeLink.php');
+    symlink($internalLinkRoot . '/src/Subject.php', $internalLinkRoot . '/src/AbsoluteLink.php');
+    $internalLinkRun = runCli($internalLinkRoot, $baseArgs);
+    checkSame(0, $internalLinkRun['exit'], 'Incremental validation accepts direct links to snapshot-owned files.');
 
-    if (PHP_OS_FAMILY !== 'Windows') {
-        $repeatedAliasRoot = makeProject();
-        putFile($repeatedAliasRoot, 'real/Inside.php', '<?php // owned repeated target');
-        symlink($repeatedAliasRoot . '/real', $repeatedAliasRoot . '/src/RealDir');
-        symlink($repeatedAliasRoot . '/src/RealDir/../src/RealDir/Inside.php', $repeatedAliasRoot . '/src/Repeated.php');
-        $repeatedAliasRun = runCli($repeatedAliasRoot, $baseArgs);
-        checkSame(0, $repeatedAliasRun['exit'], 'Incremental validation accepts a repeated owned directory alias that is not a cycle.');
-    } else {
-        echo "Repeated directory-alias probe skipped: Windows resolves parent segments lexically.\n";
-    }
+    $ignoredInputRoot = makeProject();
+    file_put_contents($ignoredInputRoot . '/.gitignore', (string) file_get_contents($ignoredInputRoot . '/.gitignore') . "ignored/\n");
+    putFile($ignoredInputRoot, 'ignored/Inner.php', '<?php // ignored input');
+    symlink($ignoredInputRoot . '/ignored/Inner.php', $ignoredInputRoot . '/src/IgnoredFile.php');
+    symlink($ignoredInputRoot . '/ignored', $ignoredInputRoot . '/src/IgnoredDir');
+    $ignoredInputRun = runCli($ignoredInputRoot, $baseArgs);
+    checkSame(2, $ignoredInputRun['exit'], 'Incremental validation refuses links to gitignored internal inputs.');
+    checkContains('src/IgnoredFile.php', $ignoredInputRun['stderr'], 'The gitignored file-link refusal is explicit.');
+    checkContains('src/IgnoredDir', $ignoredInputRun['stderr'], 'The gitignored directory-link refusal is explicit.');
 
-    $absoluteAliasRoot = makeProject();
-    putFile($absoluteAliasRoot, 'src/Owned.php', '<?php // owned absolute target');
-    symlink($absoluteAliasRoot . '//src/./Owned.php', $absoluteAliasRoot . '/src/Absolute.php');
-    $absoluteAliasRun = runCli($absoluteAliasRoot, $baseArgs);
-    checkSame(0, $absoluteAliasRun['exit'], 'Incremental validation accepts an absolute target with redundant syntax.');
+    $directoryLinkRoot = makeProject();
+    putFile($directoryLinkRoot, 'real/Inside.php', '<?php // owned target');
+    symlink($directoryLinkRoot . '/real', $directoryLinkRoot . '/src/RealDir');
+    $directoryLinkRun = runCli($directoryLinkRoot, $baseArgs);
+    checkSame(2, $directoryLinkRun['exit'], 'Incremental validation refuses directory symlinks conservatively.');
+    checkContains('src/RealDir', $directoryLinkRun['stderr'], 'The directory-symlink refusal is explicit.');
+
+    $internalChainRoot = makeProject();
+    symlink('Subject.php', $internalChainRoot . '/src/Inner.php');
+    symlink('Inner.php', $internalChainRoot . '/src/Chain.php');
+    $internalChainRun = runCli($internalChainRoot, $baseArgs);
+    checkSame(2, $internalChainRun['exit'], 'Incremental validation refuses chained symlinks conservatively.');
+    checkContains('src/Chain.php', $internalChainRun['stderr'], 'The chained-symlink refusal is explicit.');
+
+    $complexTargetRoot = makeProject();
+    symlink('../src/Subject.php', $complexTargetRoot . '/src/DotDot.php');
+    symlink($complexTargetRoot . '//src/./Subject.php', $complexTargetRoot . '/src/Redundant.php');
+    $complexTargetRun = runCli($complexTargetRoot, $baseArgs);
+    checkSame(2, $complexTargetRun['exit'], 'Incremental validation refuses complex symlink target syntax.');
+    checkContains('src/DotDot.php', $complexTargetRun['stderr'], 'The dot-dot target refusal is explicit.');
+    checkContains('src/Redundant.php', $complexTargetRun['stderr'], 'The redundant-syntax target refusal is explicit.');
 
     if (PHP_OS_FAMILY !== 'Windows') {
         $growingCycleRoot = makeProject();
@@ -407,21 +421,6 @@ if ($externalLinkCreated) {
         checkContains('src/Loop', $growingCycleRun['stderr'], 'The self-referential symlink refusal is explicit.');
     } else {
         echo "Self-referential symlink probe skipped: Windows cannot create this dangling fixture.\n";
-    }
-
-    if (PHP_OS_FAMILY !== 'Windows') {
-        $dotDotAliasRoot = makeProject();
-        $externalAliasBase = makeTempDir('kaly-validation-alias-target-');
-        mkdir($externalAliasBase . '/sub');
-        putFile($externalAliasBase, 'Outside.php', '<?php // external through dot-dot');
-        putFile($dotDotAliasRoot, 'src/Outside.php', '<?php // lexical decoy');
-        symlink($externalAliasBase . '/sub', $dotDotAliasRoot . '/src/Alias');
-        symlink($dotDotAliasRoot . '/src/Alias/../Outside.php', $dotDotAliasRoot . '/src/Chain.php');
-        $dotDotAliasRun = runCli($dotDotAliasRoot, $baseArgs);
-        checkSame(2, $dotDotAliasRun['exit'], 'Incremental validation refuses a symlink hop hidden before a dot-dot segment.');
-        checkContains('src/Chain.php', $dotDotAliasRun['stderr'], 'The dot-dot symlink refusal is explicit.');
-    } else {
-        echo "Dot-dot symlink probe skipped: Windows resolves parent segments lexically.\n";
     }
 } else {
     echo "External symlink incremental probe skipped: symbolic links are unavailable.\n";
