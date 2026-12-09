@@ -322,6 +322,12 @@ $selection = select($root, $config);
 checkContains('tests/Booking/Service.test.php', implode(',', $selection->files), 'A deleted dependency module still propagates consumer impact.');
 checkContains('tests/Shared/Util.test.php', implode(',', $selection->files), 'A deleted dependency module keeps its own logical impact.');
 
+git($root, ['reset', '--hard']);
+git($root, ['rm', '-r', 'src']);
+$selection = select($root, $config);
+checkContains('tests/Booking/Service.test.php', implode(',', $selection->files), 'Deleting the whole module root still propagates consumer impact.');
+checkContains('tests/Shared/Util.test.php', implode(',', $selection->files), 'Deleting the whole module root keeps logical module impact.');
+
 [$root] = repository();
 $config = SelectionConfig::create()
     ->tests('tests')
