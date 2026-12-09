@@ -25,6 +25,20 @@
   outputs refuse known input files and Git-tracked workspace files through
   canonical symlink-aware comparisons. Final JSON and JUnit reports are written
   through exclusively created temporary files; event streams remain progressive.
+- Hardened validation integrity: selection configuration paths use one lexical
+  canonical form without requiring file existence, paths outside the workspace
+  and invalid module names are explicit configuration errors, corrupt failure
+  history widens `--changed` instead of behaving like an empty history and may
+  be rebuilt only by a complete successful unrestricted validation, an unmatched
+  `--filter` is an invocation error even when combined with tag filters,
+  invalid UTF-8 no longer breaks JSON reports or event streams, service probes
+  are rechecked before incremental publication, incremental symlinks are limited
+  conservatively to direct links to Git-owned files, Git selection commands are
+  bounded and insensitive to pager, filesystem-monitor and external-diff
+  configuration, explicit consumer module targets without tests widen
+  conservatively, deleted tests keep conventional and explicitly mapped sibling
+  coverage, and independent contract harnesses must complete with an
+  explicit positive-check marker or an explicitly authorized skip.
 
 ## 0.12.0 - 2026-12-06
 

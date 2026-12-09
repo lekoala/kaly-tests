@@ -29,6 +29,7 @@ use function substr;
 use function strtok;
 use function trim;
 
+use const JSON_INVALID_UTF8_SUBSTITUTE;
 use const JSON_PRETTY_PRINT;
 use const JSON_THROW_ON_ERROR;
 use const JSON_UNESCAPED_SLASHES;
@@ -530,7 +531,7 @@ final class MutationCommand
     /** @param array<string, mixed> $document */
     private function writeJson(string $path, array $document): void
     {
-        $json = json_encode($document, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
+        $json = json_encode($document, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
 
         $this->outputPathGuard->writeAtomic($path, $json, 'mutation JSON report');
     }

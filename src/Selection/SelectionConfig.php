@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Selection;
 
+use Kaly\Tests\Definition\TestSource;
+
+use function array_keys;
 use function array_values;
-use function in_array;
-use function rtrim;
-use function str_replace;
+use function preg_match;
+use function str_contains;
+use function str_starts_with;
+use function strcasecmp;
 use function trim;
 
 final class SelectionConfig
@@ -21,7 +25,7 @@ final class SelectionConfig
     /** @var list<string> */
     private array $invalidationPaths = [];
 
-    /** @var array<string, list<string>> */
+    /** @var array<array-key, list<string>> */
     private array $moduleDependencies = [];
 
     private string $moduleRoot = 'src';
@@ -36,9 +40,11 @@ final class SelectionConfig
         foreach ($directories as $directory) {
             $directory = $this->normalize($directory);
 
-            if ($directory !== '') {
-                $this->testDirectories[] = $directory;
+            if ($directory === '') {
+                throw new SelectionError('A test directory path cannot be empty.');
             }
+
+            $this->testDirectories[] = $directory;
         }
 
         return $this;
@@ -74,9 +80,11 @@ final class SelectionConfig
         foreach ($paths as $path) {
             $path = $this->normalize($path);
 
-            if ($path !== '') {
-                $this->invalidationPaths[] = $path;
+            if ($path === '') {
+                throw new SelectionError('An invalidation path cannot be empty.');
             }
+
+            $this->invalidationPaths[] = $path;
         }
 
         return $this;
@@ -101,23 +109,37 @@ final class SelectionConfig
 
     public function module(string $module, string ...$dependsOn): self
     {
-        $module = trim($module);
+        $module = $this->moduleName($module, 'A module name');
+        $storageKey = $module;
 
-        if ($module === '') {
-            throw new SelectionError('A module name cannot be empty.');
-        }
+        foreach (array_keys($this->moduleDependencies) as $existingKey) {
+            $existingModule = (string) $existingKey;
 
-        $dependencies = $this->moduleDependencies[$module] ?? [];
-
-        foreach ($dependsOn as $dependency) {
-            $dependency = trim($dependency);
-
-            if ($dependency !== '' && !in_array($dependency, $dependencies, true)) {
-                $dependencies[] = $dependency;
+            if ($this->sameModuleName($existingModule, $module)) {
+                $storageKey = $existingModule;
+                break;
             }
         }
 
-        $this->moduleDependencies[$module] = $dependencies;
+        $dependencies = $this->moduleDependencies[$storageKey] ?? [];
+
+        foreach ($dependsOn as $dependency) {
+            $dependency = $this->moduleName($dependency, 'A module dependency name');
+
+            if ($this->sameModuleName($module, $dependency)) {
+                throw new SelectionError('A module cannot depend on itself: ' . $module);
+            }
+
+            foreach ($dependencies as $existing) {
+                if ($this->sameModuleName($existing, $dependency)) {
+                    continue 2;
+                }
+            }
+
+            $dependencies[] = $dependency;
+        }
+
+        $this->moduleDependencies[$storageKey] = $dependencies;
 
         return $this;
     }
@@ -168,15 +190,48 @@ final class SelectionConfig
 
     /**
      * @internal
-     * @return array<string, list<string>>
+     * @return array<array-key, list<string>>
      */
     public function moduleDependencies(): array
     {
         return $this->moduleDependencies;
     }
 
+    private function moduleName(string $module, string $label): string
+    {
+        if ($module === '' || trim($module) !== $module) {
+            throw new SelectionError($label . ' cannot be empty or padded with whitespace.');
+        }
+
+        if ($module === '.' || $module === '..' || str_contains($module, '/') || str_contains($module, '\\')) {
+            throw new SelectionError($label . ' must be one workspace path segment: ' . $module);
+        }
+
+        return $module;
+    }
+
+    private function sameModuleName(string $left, string $right): bool
+    {
+        return PHP_OS_FAMILY === 'Windows' ? strcasecmp($left, $right) === 0 : $left === $right;
+    }
+
     private function normalize(string $path): string
     {
-        return trim(str_replace('\\', '/', $path), '/');
+        $canonical = TestSource::canonicalPath($path);
+
+        if ($canonical === '' && trim($path) !== '') {
+            return '.';
+        }
+
+        if (
+            str_starts_with($canonical, '/')
+            || preg_match('/^[A-Za-z]:/', $canonical) === 1
+            || $canonical === '..'
+            || str_starts_with($canonical, '../')
+        ) {
+            throw new SelectionError('Selection paths must stay inside the workspace: ' . $path);
+        }
+
+        return $canonical;
     }
 }

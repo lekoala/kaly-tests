@@ -26,7 +26,9 @@ use function sort;
 use function str_ends_with;
 use function str_replace;
 use function str_starts_with;
+use function strcasecmp;
 use function strlen;
+use function strtolower;
 use function substr;
 
 /**
@@ -91,10 +93,15 @@ final class ChangedSelector
         $selectPrefix = static function (string $prefix, string $reason) use ($inventory, &$selected): bool {
             $found = false;
             $base = rtrim($prefix, '/');
+            $caseInsensitive = PHP_OS_FAMILY === 'Windows';
+            $baseKey = $caseInsensitive ? strtolower($base) : $base;
 
             foreach ($inventory as $file) {
-                // A target is a directory prefix or an exact test file.
-                if ($file !== $base && !str_starts_with($file, $base . '/')) {
+                // A target is a directory prefix or an exact test file; `.`
+                // is the explicit workspace-root prefix.
+                $fileKey = $caseInsensitive ? strtolower($file) : $file;
+
+                if ($base !== '.' && $fileKey !== $baseKey && !str_starts_with($fileKey, $baseKey . '/')) {
                     continue;
                 }
 
@@ -169,7 +176,7 @@ final class ChangedSelector
                         if ($mapped['missing'] !== []) {
                             $markFull('mapped target has no tests: ' . implode(', ', $mapped['missing']) . ' (' . $path . ')');
                         } elseif (($module = $this->moduleOfSourcePath($path)) !== null) {
-                            $this->selectConsumers($module, $dependencies, $maps, $selectPrefix);
+                            $this->selectConsumers($module, $dependencies, $maps, $selectPrefix, $markFull);
                         }
                     }
                 }
@@ -193,7 +200,7 @@ final class ChangedSelector
 
             if ($mapped['selected']) {
                 if (($module = $this->moduleOfSourcePath($path)) !== null) {
-                    $this->selectConsumers($module, $dependencies, $maps, $selectPrefix);
+                    $this->selectConsumers($module, $dependencies, $maps, $selectPrefix, $markFull);
                 }
 
                 continue;
@@ -202,14 +209,25 @@ final class ChangedSelector
             if (($module = $this->moduleOfSourcePath($path)) !== null) {
                 $selectedModule = false;
 
-                foreach ($this->testPrefixesForModule($module, $maps) as $prefix) {
-                    $selectedModule = $selectPrefix(
-                        $prefix,
+                $missingModuleTargets = [];
+
+                foreach ($this->testPrefixEntriesForModule($module, $maps) as $entry) {
+                    $found = $selectPrefix(
+                        $entry['prefix'],
                         'module ' . $module . ' (' . $path . ')',
-                    ) || $selectedModule;
+                    );
+                    $selectedModule = $found || $selectedModule;
+
+                    if (!$found && $entry['explicit']) {
+                        $missingModuleTargets[] = $entry['prefix'];
+                    }
                 }
 
-                $selectedConsumers = $this->selectConsumers($module, $dependencies, $maps, $selectPrefix);
+                if ($missingModuleTargets !== []) {
+                    $markFull('mapped target has no tests: ' . implode(', ', array_unique($missingModuleTargets)));
+                }
+
+                $selectedConsumers = $this->selectConsumers($module, $dependencies, $maps, $selectPrefix, $markFull);
 
                 if (!$selectedModule && !$selectedConsumers) {
                     $markFull('source module has no tests or consumers: ' . $module);
@@ -345,7 +363,7 @@ final class ChangedSelector
             $module = $this->moduleOfPath($oldPath ?? $change->path);
 
             if ($module !== null) {
-                foreach ($this->testPrefixesForModule($module, $this->config->maps()) as $prefix) {
+                foreach ($this->deletionTestPrefixesForModule($module, $this->config->maps()) as $prefix) {
                     $selectPrefix($prefix, 'test file deleted: ' . $change->path);
                 }
             }
@@ -448,46 +466,108 @@ final class ChangedSelector
      * explicit map for src/<module> replaces those default prefixes.
      *
      * @param list<array{source: string, target: string}> $maps
+     * @return list<array{prefix: string, explicit: bool}>
+     */
+    private function testPrefixEntriesForModule(string $module, array $maps): array
+    {
+        $prefixes = $this->explicitTestTargetsForModule($module, $maps);
+
+        if ($prefixes !== []) {
+            $entries = [];
+
+            foreach ($prefixes as $prefix) {
+                $entries[] = ['prefix' => $prefix, 'explicit' => true];
+            }
+
+            return $entries;
+        }
+
+        $entries = [];
+
+        foreach ($this->defaultTestPrefixesForModule($module) as $prefix) {
+            $entries[] = ['prefix' => $prefix, 'explicit' => false];
+        }
+
+        return $entries;
+    }
+
+    /**
+     * A deleted test must preserve both conventional sibling coverage and any
+     * explicit module coverage living outside that conventional directory.
+     *
+     * @param list<array{source: string, target: string}> $maps
      * @return list<string>
      */
-    private function testPrefixesForModule(string $module, array $maps): array
+    private function deletionTestPrefixesForModule(string $module, array $maps): array
+    {
+        return array_values(array_unique(array_merge(
+            $this->defaultTestPrefixesForModule($module),
+            $this->explicitTestTargetsForModule($module, $maps),
+        )));
+    }
+
+    /**
+     * @param list<array{source: string, target: string}> $maps
+     * @return list<string>
+     */
+    private function explicitTestTargetsForModule(string $module, array $maps): array
     {
         $source = $this->moduleRootPrefix() . $module . '/';
-        $prefixes = [];
+        $targets = [];
 
         foreach ($maps as $map) {
-            if (rtrim($map['source'], '/') . '/' === $source) {
-                $prefixes[] = $map['target'];
+            $mapSource = $this->pathPrefix($map['source']);
+            $sameSource = PHP_OS_FAMILY === 'Windows'
+                ? strcasecmp($mapSource, $source) === 0
+                : $mapSource === $source;
+
+            if ($sameSource && !in_array($map['target'], $targets, true)) {
+                $targets[] = $map['target'];
             }
         }
 
-        if ($prefixes !== []) {
-            return array_values(array_unique($prefixes));
-        }
+        return $targets;
+    }
+
+    /** @return list<string> */
+    private function defaultTestPrefixesForModule(string $module): array
+    {
+        $prefixes = [];
 
         foreach ($this->conventions as $directory) {
-            $prefixes[] = rtrim($directory, '/') . '/' . $module . '/';
+            $prefixes[] = $this->pathPrefix($directory) . $module . '/';
         }
 
         return array_values(array_unique($prefixes));
     }
 
     /**
-     * @param array<string, list<string>> $dependencies
+     * @param array<array-key, list<string>> $dependencies
      * @param list<array{source: string, target: string}> $maps
      * @param callable(string, string): bool $selectPrefix
+     * @param callable(string): void $markFull
      */
-    private function selectConsumers(string $module, array $dependencies, array $maps, callable $selectPrefix): bool
+    private function selectConsumers(string $module, array $dependencies, array $maps, callable $selectPrefix, callable $markFull): bool
     {
         $selected = false;
+        $missingTargets = [];
 
         foreach ($this->modulesDependingOn($module, $dependencies) as $consumer) {
-            foreach ($this->testPrefixesForModule($consumer, $maps) as $prefix) {
-                $selected = $selectPrefix(
-                    $prefix,
+            foreach ($this->testPrefixEntriesForModule($consumer, $maps) as $entry) {
+                $found = $selectPrefix(
+                    $entry['prefix'],
                     'module dependency ' . $consumer . ' -> ' . $module,
-                ) || $selected;
+                );
+                $selected = $found || $selected;
+
+                if (!$found && $entry['explicit']) {
+                    $missingTargets[] = $entry['prefix'];
+                }
             }
+        }
+
+        if ($missingTargets !== []) {
+            $markFull('consumer module target has no tests: ' . implode(', ', array_unique($missingTargets)));
         }
 
         return $selected;
@@ -519,7 +599,7 @@ final class ChangedSelector
         foreach ($invalidation as $prefix) {
             $prefix = rtrim($prefix, '/');
 
-            if ($path === $prefix || str_starts_with($path, $prefix . '/')) {
+            if ($prefix === '.' || $path === $prefix || str_starts_with($path, $prefix . '/')) {
                 return true;
             }
         }
@@ -561,7 +641,7 @@ final class ChangedSelector
     {
         $configured = rtrim($configured, '/');
 
-        return $path === $configured || str_starts_with($path, $configured . '/');
+        return $configured === '.' || $path === $configured || str_starts_with($path, $configured . '/');
     }
 
     private function moduleOfSourcePath(string $path): ?string
@@ -579,7 +659,12 @@ final class ChangedSelector
 
     private function moduleRootPrefix(): string
     {
-        return rtrim($this->config->moduleRootPath(), '/') . '/';
+        return $this->pathPrefix($this->config->moduleRootPath());
+    }
+
+    private function pathPrefix(string $path): string
+    {
+        return $path === '.' ? '' : rtrim($path, '/') . '/';
     }
 
     private function moduleOfPath(string $path): ?string
@@ -591,7 +676,7 @@ final class ChangedSelector
         }
 
         foreach ($this->conventions as $directory) {
-            $prefix = rtrim($directory, '/') . '/';
+            $prefix = $this->pathPrefix($directory);
 
             if (!str_starts_with($path, $prefix)) {
                 continue;
@@ -608,21 +693,33 @@ final class ChangedSelector
     }
 
     /**
-     * @param array<string, list<string>> $dependencies
+     * @param array<array-key, list<string>> $dependencies
      * @return list<string>
      */
     private function modulesDependingOn(string $module, array $dependencies): array
     {
         $result = [];
         $queue = [$module];
-        $seen = [$module => true];
+        $seen = [$this->moduleIdentityKey($module) => true];
 
         while ($queue !== []) {
             $current = array_shift($queue);
 
-            foreach ($dependencies as $consumer => $declared) {
-                if (in_array($current, $declared, true) && !isset($seen[$consumer])) {
-                    $seen[$consumer] = true;
+            foreach ($dependencies as $consumerKey => $declared) {
+                $consumer = (string) $consumerKey;
+                $dependsOnCurrent = false;
+
+                foreach ($declared as $dependency) {
+                    if ($this->sameModuleName($dependency, $current)) {
+                        $dependsOnCurrent = true;
+                        break;
+                    }
+                }
+
+                $consumerKey = $this->moduleIdentityKey($consumer);
+
+                if ($dependsOnCurrent && !isset($seen[$consumerKey])) {
+                    $seen[$consumerKey] = true;
                     $result[] = $consumer;
                     $queue[] = $consumer;
                 }
@@ -630,6 +727,16 @@ final class ChangedSelector
         }
 
         return $result;
+    }
+
+    private function sameModuleName(string $left, string $right): bool
+    {
+        return PHP_OS_FAMILY === 'Windows' ? strcasecmp($left, $right) === 0 : $left === $right;
+    }
+
+    private function moduleIdentityKey(string $module): string
+    {
+        return PHP_OS_FAMILY === 'Windows' ? strtolower($module) : $module;
     }
 
     /** @return list<string> */
@@ -714,8 +821,8 @@ final class ChangedSelector
         ];
 
         foreach ($testDirectories as $directory) {
-            $paths[] = $directory . '/resources.php';
-            $paths[] = $directory . '/selection.php';
+            $paths[] = $this->pathPrefix($directory) . 'resources.php';
+            $paths[] = $this->pathPrefix($directory) . 'selection.php';
         }
 
         return array_values(array_unique(array_merge($paths, $this->config->invalidationPaths())));

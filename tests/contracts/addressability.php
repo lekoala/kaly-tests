@@ -697,4 +697,4 @@ check(in_array($failingId, $history['failed'], true), 'A restricted run preserve
 check(in_array('tests/Missing.test.php::gone', $history['failed'], true), 'A restricted run does not prune missing unrelated files.');
 checkSame('contract-incomplete', $history['marker']['runId'] ?? null, 'A restricted run never clears an incomplete marker.');
 
-echo 'Addressability contract harness passed (' . \ContractHarnessState::$checks . " checks).\n";
+completeContractHarness('addressability');

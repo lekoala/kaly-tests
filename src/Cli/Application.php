@@ -88,6 +88,7 @@ use function substr;
 use function trim;
 use function usort;
 
+use const JSON_INVALID_UTF8_SUBSTITUTE;
 use const JSON_PRETTY_PRINT;
 use const JSON_THROW_ON_ERROR;
 use const JSON_UNESCAPED_SLASHES;
@@ -206,6 +207,15 @@ final class Application
                 $incrementalSnapshot = \Kaly\Tests\Incremental\ProjectSnapshot::read($this->root, $incrementalSnapshotExclusions);
             } catch (\Kaly\Tests\Selection\SelectionError $error) {
                 throw new InvalidArgumentException('--incremental requires a usable Git worktree. ' . $error->getMessage(), 0, $error);
+            }
+
+            $externalLinks = \Kaly\Tests\Incremental\ProjectSnapshot::externalLinks($incrementalSnapshot);
+
+            if ($externalLinks !== []) {
+                throw new InvalidArgumentException(
+                    '--incremental refuses reusable validation across uncontrolled symlinks: '
+                    . implode(', ', $externalLinks),
+                );
             }
         }
 
@@ -426,6 +436,13 @@ final class Application
                     'kaly-tests: previous run %s was incomplete; running the full selection.' . "\n",
                     $marker['runId'],
                 ));
+            } elseif ($history?->warning !== null) {
+                $selection = $selector->fullSelection(
+                    $changes,
+                    'failure history is unreadable or invalid',
+                    $this->root,
+                );
+                fwrite(STDERR, 'kaly-tests: failure history is unreadable or invalid; running the full selection.' . "\n");
             } else {
                 $previousFailures = $history?->testIds() ?? [];
                 $selection = $selector->select($changes, $previousFailures, $this->root);
@@ -615,6 +632,7 @@ final class Application
         $planning = $this->hintResourceResolution($planning);
         $planningMs = (hrtime(true) - $planningStartedAt) / 1_000_000;
 
+        $filterMatched = $options['filter'] !== null && $this->filterMatchesAny($planning->plans, $options['filter']);
         $plans = $this->filter($planning->plans, $options);
 
         if ($targetLineDefinitionIds !== null) {
@@ -691,6 +709,9 @@ final class Application
         if ($plans === [] && $effectiveErrors === []) {
             $emptyReason = $planning->plans === [] ? 'no_tests_found' : 'excluded_by_filters';
 
+            if ($emptyReason === 'excluded_by_filters' && $options['filter'] !== null && !$filterMatched) {
+                throw new InvalidArgumentException('--filter did not match any test case.');
+            }
 
             $this->reportEmpty(
                 $emptyReason,
@@ -2266,6 +2287,20 @@ final class Application
         return $base . '-' . substr(hash('sha256', $identity), 0, 12);
     }
 
+    /** @param list<TestPlan> $plans */
+    private function filterMatchesAny(array $plans, string $filter): bool
+    {
+        foreach ($plans as $plan) {
+            foreach ($plan->cases as $case) {
+                if (preg_match($filter, $case->id) === 1) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     /**
      * @param list<TestPlan> $plans
      * @param CliOptions $options
@@ -2573,7 +2608,7 @@ final class Application
 
     private function writeJson(string $path, array $document, string $label = 'JSON report'): void
     {
-        $contents = json_encode($document, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
+        $contents = json_encode($document, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
         $this->writeFile($path, $contents, $label);
     }
 
@@ -2616,7 +2651,7 @@ Usage: kaly-tests [options] [FILE[:LINE]]
   --failed-history=FILE Enable history and use FILE (default: .kaly-tests/failed.json)
   --no-failed-history   Do not read or write the failure history
   --incremental         Experimentally reuse complete file-level validation state
-  --filter=REGEX        Run cases whose id matches
+  --filter=REGEX        Run cases whose id matches (no match is an error)
   --without=TAG[,TAG]   Skip tests using any of these resource tags
   --requires=TAG[,TAG]  Run only tests using all of these tags
   --catalog=FILE        Load a Markdown test catalog (default: tests/catalog.md when present)

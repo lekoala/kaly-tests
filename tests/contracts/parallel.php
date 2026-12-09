@@ -1219,7 +1219,9 @@ return [
 ];
 PHP);
     $utf8Junit = $utf8Dir . '/junit.xml';
-    $utf8Run = runCli($utf8Dir, ['--workers=2', '--no-failed-history', '--junit=' . $utf8Junit]);
+    $utf8Json = $utf8Dir . '/report.json';
+    $utf8Events = $utf8Dir . '/events.ndjson';
+    $utf8Run = runCli($utf8Dir, ['--workers=2', '--no-failed-history', '--junit=' . $utf8Junit, '--json=' . $utf8Json, '--events=' . $utf8Events]);
     checkSame(1, $utf8Run['exit'], 'Parallel run with non-UTF-8 failure exits 1.');
     $utf8XmlRaw = (string) file_get_contents($utf8Junit);
     $utf8Xml = simplexml_load_string($utf8XmlRaw);
@@ -1227,6 +1229,15 @@ PHP);
     check(str_contains($utf8XmlRaw, 'prefix-') && str_contains($utf8XmlRaw, '-suffix'), 'Non-UTF-8 message is preserved instead of disappearing.');
     checkSame('2', (string) $utf8Xml['tests'], 'Subsequent test in same file still ran after non-UTF-8 failure.');
     checkSame('1', (string) $utf8Xml['errors'], 'Exactly one error recorded in JUnit.');
+    $utf8Document = readJson($utf8Json);
+    checkSame(2, count($utf8Document['tests'] ?? []), 'JSON remains decodable with invalid UTF-8 in a failure message.');
+    $invalidEventLines = 0;
+    foreach (file($utf8Events, FILE_IGNORE_NEW_LINES) ?: [] as $eventLine) {
+        if (!is_array(json_decode($eventLine, true))) {
+            $invalidEventLines++;
+        }
+    }
+    checkSame(0, $invalidEventLines, 'Every NDJSON event remains decodable with invalid UTF-8 in a failure message.');
 
     $emptyDir = makeTempDir('empty-');
     $tempDirs[] = $emptyDir;
@@ -1629,7 +1640,7 @@ PHP, var_export($planErrLog, true)));
         'Mixed planning file is cached per worker: no worker required it more than once.',
     );
 
-    echo 'OK: ' . ContractHarnessState::$checks . " parallel checks passed.\n";
+    completeContractHarness('parallel');
 } finally {
     $leaked = [];
 

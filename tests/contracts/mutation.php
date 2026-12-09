@@ -131,6 +131,32 @@ $risky = mutationCli($riskyRoot, [
 checkSame(1, $risky['exit'], 'A risky assertion-free test cannot produce a false proof.');
 checkContains('risky cases without assertions', $risky['stdout'], 'The risky proof invalidation is explicit.');
 
+[$collisionRoot] = mutationProject('kaly-mutation-id-collision-', true);
+putFile($collisionRoot, 'tests/price.test.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    use function Kaly\Tests\expect;
+    use function Kaly\Tests\test;
+
+    require_once dirname(__DIR__) . '/src/Price.php';
+
+    return [
+        test('collision', function (int $amount, bool $expected): void {
+            expect(isPremium($amount))->toBe($expected);
+        })
+            ->withNamed("case\x80", ['amount' => 100, 'expected' => true])
+            ->withNamed("case\x81", ['amount' => 99, 'expected' => false]),
+    ];
+    PHP);
+$collision = mutationCli($collisionRoot, [
+    '--mutate=src/Price.php:7',
+    'tests/price.test.php',
+]);
+checkSame(1, $collision['exit'], 'Colliding substituted case identities invalidate a mutation proof.');
+checkContains('duplicate test case identities', $collision['stdout'], 'The duplicate case-identity invalidation is explicit.');
+
 [$failingRoot] = mutationProject('kaly-mutation-failing-', false);
 putFile($failingRoot, 'tests/price.test.php', <<<'PHP'
     <?php
@@ -618,5 +644,4 @@ checkSame($mutationTargetBefore, file_get_contents($targetSafetyRoot . '/src/Pri
 checkSame($mutationTestBefore, file_get_contents($targetSafetyRoot . '/tests/price.test.php'), 'A rejected mutation report leaves the selected test unchanged.');
 checkSame($mutationConfigBefore, file_get_contents($targetSafetyRoot . '/tests/config.php'), 'A rejected mutation report leaves the implicit configuration unchanged.');
 
-printf("Mutation contract harness passed (%d checks).\n", ContractHarnessState::$checks);
-exit(0);
+completeContractHarness('mutation');

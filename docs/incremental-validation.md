@@ -104,9 +104,12 @@ return [
 - `services` is the small project-level service contract. A probe or the
   `KALY_TEST_SERVICE_<NAME>` environment variable must observe the same value;
   otherwise the environment is a safe miss and the run executes freshly without
-  publishing reuse state.
+  publishing reuse state. Observed service values are checked again before
+  publication: a value changed or made unreadable during execution invalidates
+  the records instead of publishing unproven reuse state.
 - `serviceProbes` is configuration for the local development contract, not a
-  public resource-attestation API.
+  public resource-attestation API. A probe must be stable for the duration of a
+  run whose environment it attests.
 
 The resolved bootstrap, selection configuration, resource file, test inventory
 restriction and resource-tag composition are part of the compatibility key.
@@ -137,10 +140,15 @@ see conservative revalidation or input-mutation protection; ignore those
 artifacts through the project's normal Git rules or keep them outside the
 project root.
 
-A symlink is fingerprinted as its link target text. Editing the target of a
-symlink that points outside the project does not change that fingerprint; use a
-fresh run or an epoch change when such an external target is behaviorally
-relevant.
+A symlink inside the workspace is fingerprinted as its link target text.
+Incremental validation supports only direct symlinks to files that are
+themselves part of the Git-owned input inventory. Directory links, chained
+links, targets containing `.` or `..` segments, links to ignored files or
+directories, and links leaving the workspace make `--incremental` invalid:
+reuse is refused explicitly because those inputs are outside the default
+fingerprint boundary and there is no separate fingerprint contract for them.
+This deliberately conservative policy keeps incremental validation optional
+instead of maintaining a general symbolic-link resolver.
 
 The execution-window check compares workspace snapshots before and after the
 run. It detects ordinary concurrent modifications, including changes made while

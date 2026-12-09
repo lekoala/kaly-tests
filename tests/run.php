@@ -84,8 +84,42 @@ foreach ($scripts as $script) {
     removeTempFile($stdoutFile);
     removeTempFile($stderrFile);
 
+    $harness = basename($script, '.php');
+    $completionFailure = null;
+    $markerCount = preg_match_all(
+        '/^KALY_CONTRACT_COMPLETE name=([a-z-]+) checks=(\\d+)(?: skipped=([a-z0-9-]+))?$/m',
+        $stdout,
+        $markers,
+        PREG_SET_ORDER,
+    );
+
+    if ($markerCount !== 1) {
+        $completionFailure = 'missing or duplicate completion marker';
+    } else {
+        $marker = $markers[0];
+        $checks = (int) $marker[2];
+        $skip = $marker[3] ?? '';
+        $authorizedSkip = ['infrastructure' => 'symbolic-links-unavailable'][$harness] ?? null;
+
+        if ($marker[1] !== $harness) {
+            $completionFailure = 'completion marker names ' . $marker[1] . ' instead of ' . $harness;
+        } elseif ($checks === 0 && $skip === '') {
+            $completionFailure = 'zero checks without an explicit authorized skip';
+        } elseif ($skip !== '' && $skip !== $authorizedSkip) {
+            $completionFailure = 'unauthorized skip reason ' . $skip;
+        }
+    }
+
     fwrite(STDOUT, $stdout);
     fwrite(STDERR, $stderr);
+
+    if ($completionFailure !== null) {
+        fwrite(STDERR, 'FAIL: ' . $harness . ' harness completion protocol: ' . $completionFailure . ".\n");
+
+        if ($status === 0) {
+            $status = 1;
+        }
+    }
 
     if ($exit !== 0 && $status === 0) {
         $status = $exit;

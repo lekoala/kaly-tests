@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kaly\Tests\Selection;
 
 use Kaly\Tests\Execution\TestStatus;
+use Kaly\Tests\Filesystem\AtomicFileWriter;
 use RuntimeException;
 
 use function array_fill_keys;
@@ -12,15 +13,14 @@ use function array_keys;
 use function array_merge;
 use function array_unique;
 use function array_values;
-use function bin2hex;
 use function dirname;
 use function explode;
 use function fclose;
 use function file_get_contents;
-use function file_put_contents;
 use function flock;
 use function fopen;
 use function gmdate;
+use function in_array;
 use function is_array;
 use function is_dir;
 use function is_file;
@@ -29,13 +29,10 @@ use function is_string;
 use function json_decode;
 use function json_encode;
 use function mkdir;
-use function random_bytes;
-use function rename;
 use function rtrim;
 use function sort;
 use function str_replace;
 use function str_starts_with;
-use function unlink;
 
 use const JSON_PRETTY_PRINT;
 use const JSON_THROW_ON_ERROR;
@@ -128,6 +125,17 @@ final class FailedHistory
 
         try {
             $state = $this->readState();
+            $unreadable = $this->warning !== null;
+            $invalidDocument = $unreadable && str_starts_with($this->warning ?? '', 'Invalid failure history');
+            $mayRebuild = $invalidDocument
+                && $outcome->mayClear
+                && $outcome->incompleteReasons === []
+                && !in_array(TestStatus::Skipped, $statuses, true);
+
+            if ($unreadable && !$mayRebuild) {
+                return;
+            }
+
             $failed = array_fill_keys($state['failed'], true);
 
             foreach ($statuses as $id => $status) {
@@ -168,6 +176,10 @@ final class FailedHistory
             $state = $this->normalizeState($state);
             $this->writeState($state);
             $this->applyState($state);
+
+            if ($mayRebuild) {
+                $this->warning = 'Invalid failure history rebuilt after a complete unrestricted validation: ' . $this->path;
+            }
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);
@@ -318,6 +330,8 @@ final class FailedHistory
      */
     private function readState(): array
     {
+        $this->warning = null;
+
         $state = [
             'generation' => 0,
             'marker' => null,
@@ -340,15 +354,42 @@ final class FailedHistory
         $decoded = json_decode($contents, true);
 
         if (!is_array($decoded) || !is_array($decoded['failed'] ?? null)) {
-            $this->warning = 'Ignoring invalid failure history: ' . $this->path;
+            $this->warning = 'Invalid failure history: ' . $this->path;
+
+            return $state;
+        }
+
+        $version = $decoded['version'] ?? 1;
+        $planning = $decoded['planning'] ?? [];
+        $generation = $decoded['generation'] ?? 0;
+        $marker = $decoded['marker'] ?? null;
+        $valid = ($version === 1 || $version === 2)
+            && is_array($planning)
+            && is_int($generation)
+            && ($marker === null || $this->markerFrom($marker) !== null);
+
+        foreach ([$decoded['failed'], $planning] as $list) {
+            if (!is_array($list)) {
+                continue;
+            }
+
+            foreach ($list as $id) {
+                if (!is_string($id)) {
+                    $valid = false;
+                }
+            }
+        }
+
+        if (!$valid) {
+            $this->warning = 'Invalid failure history: ' . $this->path;
 
             return $state;
         }
 
         $state['failed'] = $this->stringList($decoded['failed']);
-        $state['planning'] = $this->stringList($decoded['planning'] ?? null);
-        $state['generation'] = is_int($decoded['generation'] ?? null) ? $decoded['generation'] : 0;
-        $state['marker'] = $this->markerFrom($decoded['marker'] ?? null);
+        $state['planning'] = $this->stringList($planning);
+        $state['generation'] = is_int($generation) ? $generation : 0;
+        $state['marker'] = $this->markerFrom($marker);
 
         return $state;
     }
@@ -376,17 +417,7 @@ final class FailedHistory
             JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES,
         ) . "\n";
 
-        $temporary = $this->path . '.tmp-' . bin2hex(random_bytes(6));
-
-        if (file_put_contents($temporary, $contents) === false) {
-            throw new RuntimeException('Cannot write failure history: ' . $this->path);
-        }
-
-        if (!rename($temporary, $this->path)) {
-            unlink($temporary);
-
-            throw new RuntimeException('Cannot replace failure history: ' . $this->path);
-        }
+        AtomicFileWriter::write($this->path, $contents, 'failure history');
     }
 
     /**

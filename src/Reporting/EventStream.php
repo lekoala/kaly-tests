@@ -19,6 +19,7 @@ use function restore_error_handler;
 use function set_error_handler;
 use function strlen;
 
+use const JSON_INVALID_UTF8_SUBSTITUTE;
 use const JSON_THROW_ON_ERROR;
 use const JSON_UNESCAPED_SLASHES;
 
@@ -79,7 +80,7 @@ final class EventStream
                 'elapsedMs' => max(0.0, (hrtime(true) - $this->startedAtNs) / 1_000_000),
             ] + $fields;
 
-            $line = json_encode($document, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n";
+            $line = json_encode($document, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
             $written = fwrite($this->handle, $line);
 
             if ($written !== strlen($line)) {

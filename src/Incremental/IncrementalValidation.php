@@ -6,6 +6,7 @@ namespace Kaly\Tests\Incremental;
 
 use Kaly\Tests\Execution\TestResult;
 use Kaly\Tests\Execution\TestStatus;
+use Kaly\Tests\Filesystem\AtomicFileWriter;
 use Kaly\Tests\Selection\Change;
 use Kaly\Tests\Selection\ChangedSelector;
 use RuntimeException;
@@ -20,6 +21,9 @@ final class IncrementalValidation
 
     /** @var list<string> */
     private readonly array $snapshotExclusions;
+
+    /** @var array<array-key, callable> */
+    private array $serviceProbes = [];
 
     /** @param list<string> $snapshotExclusions */
     public function __construct(
@@ -50,6 +54,7 @@ final class IncrementalValidation
         unset($compatibility['serviceProbes']);
 
         $observedServices = [];
+        $this->serviceProbes = [];
         $environmentSatisfied = $environment['php'] === $compatibility['php'];
 
         $requiredServices = is_array($compatibility['services']) ? $compatibility['services'] : [];
@@ -57,6 +62,11 @@ final class IncrementalValidation
 
         foreach ($requiredServices as $service => $required) {
             $probe = $probes[$service] ?? null;
+
+            if (is_callable($probe)) {
+                $this->serviceProbes[$service] = $probe;
+            }
+
             $observed = is_callable($probe) ? (string) $probe() : getenv('KALY_TEST_SERVICE_' . strtoupper((string) $service));
             $observed = is_string($observed) ? trim($observed) : null;
             $observedServices[$service] = $observed;
@@ -223,7 +233,8 @@ final class IncrementalValidation
      */
     public function publish(array $state, array $decision, array $executed, array $expectedIds, array $environment): bool
     {
-        if (ProjectSnapshot::diff($state['snapshot'], ProjectSnapshot::read($this->root, $this->snapshotExclusions)) !== []) {
+        if (!$this->serviceInputsUnchanged($state)
+            || ProjectSnapshot::diff($state['snapshot'], ProjectSnapshot::read($this->root, $this->snapshotExclusions)) !== []) {
             $this->invalidateAll($state['compatibility']);
 
             return false;
@@ -299,6 +310,31 @@ final class IncrementalValidation
         return true;
     }
 
+    /** @param array{path: string, store: array<string, mixed>, snapshot: array<array-key, string>, environment: array<string, mixed>, compatibility: array<string, mixed>, environmentSatisfied: bool} $state */
+    private function serviceInputsUnchanged(array $state): bool
+    {
+        $requiredServices = is_array($state['compatibility']['services'] ?? null) ? $state['compatibility']['services'] : [];
+        $observedBefore = is_array($state['environment']['services'] ?? null) ? $state['environment']['services'] : [];
+
+        foreach ($requiredServices as $service => $_required) {
+            $probe = $this->serviceProbes[$service] ?? null;
+
+            try {
+                $observed = is_callable($probe) ? (string) $probe() : getenv('KALY_TEST_SERVICE_' . strtoupper((string) $service));
+            } catch (\Throwable) {
+                return false;
+            }
+
+            $observed = is_string($observed) ? trim($observed) : null;
+
+            if (!array_key_exists($service, $observedBefore) || $observedBefore[$service] !== $observed) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /** @param array<string, mixed> $compatibility */
     public function invalidateAll(array $compatibility): void
     {
@@ -355,16 +391,8 @@ final class IncrementalValidation
     /** @param array<string, mixed> $store */
     private function write(array $store): void
     {
-        $directory = dirname($this->storePath);
-        if (!is_dir($directory) && !mkdir($directory, 0777, true) && !is_dir($directory)) {
-            throw new RuntimeException('Cannot create incremental validation state directory.');
-        }
-
         $json = json_encode($store, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-        $temporary = $this->storePath . '.tmp';
-        if (file_put_contents($temporary, $json) !== strlen($json) || !rename($temporary, $this->storePath)) {
-            throw new RuntimeException('Cannot write incremental validation state.');
-        }
+        AtomicFileWriter::write($this->storePath, $json, 'incremental validation state');
     }
 
 

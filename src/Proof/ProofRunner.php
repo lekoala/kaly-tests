@@ -351,6 +351,12 @@ final class ProofRunner
                     $id = $test['id'];
                     $status = $test['status'];
                     $failureKind = is_string($test['failureKind'] ?? null) ? $test['failureKind'] : null;
+
+                    if (array_key_exists($id, $caseStatuses)) {
+                        $structuralError ??= 'The JSON report contains duplicate test case identities.';
+                        continue;
+                    }
+
                     $caseStatuses[$id] = $status;
                     $failureKinds[$id] = $failureKind;
 

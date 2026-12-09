@@ -351,6 +351,124 @@ $noGit = runCli($noGitRoot, $baseArgs);
 checkSame(2, $noGit['exit'], 'Incremental validation outside a Git worktree fails explicitly.');
 checkContains('--incremental requires a usable Git worktree', $noGit['stderr'], 'The no-Git diagnostic is explicit.');
 
+$externalTargetRoot = makeTempDir('kaly-validation-external-target-');
+putFile($externalTargetRoot, 'outside.php', '<?php // external input');
+$symlinkRoot = makeProject();
+set_error_handler(static fn (): bool => true);
+try {
+    $externalLinkCreated = symlink($externalTargetRoot . '/outside.php', $symlinkRoot . '/src/External.php');
+} finally {
+    restore_error_handler();
+}
+
+if ($externalLinkCreated) {
+    $externalLinkRun = runCli($symlinkRoot, $baseArgs);
+    checkSame(2, $externalLinkRun['exit'], 'Incremental validation refuses an external symlink.');
+    checkContains('uncontrolled symlinks: src/External.php', $externalLinkRun['stderr'], 'The external-symlink refusal is explicit.');
+
+    $nestedLinkRoot = makeProject();
+    file_put_contents($nestedLinkRoot . '/.gitignore', (string) file_get_contents($nestedLinkRoot . '/.gitignore') . "ignored/\n");
+    mkdir($nestedLinkRoot . '/ignored');
+    symlink($externalTargetRoot . '/outside.php', $nestedLinkRoot . '/ignored/Inner.php');
+    symlink($nestedLinkRoot . '/ignored/Inner.php', $nestedLinkRoot . '/src/Chain.php');
+    $nestedLinkRun = runCli($nestedLinkRoot, $baseArgs);
+    checkSame(2, $nestedLinkRun['exit'], 'Incremental validation refuses an external symlink behind an ignored link.');
+    checkContains('src/Chain.php', $nestedLinkRun['stderr'], 'The nested external-symlink refusal is explicit.');
+
+    $internalLinkRoot = makeProject();
+    $relativeTarget = PHP_OS_FAMILY === 'Windows' ? $internalLinkRoot . '/src/Subject.php' : 'Subject.php';
+    symlink($relativeTarget, $internalLinkRoot . '/src/RelativeLink.php');
+    symlink($internalLinkRoot . '/src/Subject.php', $internalLinkRoot . '/src/AbsoluteLink.php');
+    $internalLinkRun = runCli($internalLinkRoot, $baseArgs);
+    checkSame(0, $internalLinkRun['exit'], 'Incremental validation accepts direct links to snapshot-owned files.');
+
+    $ignoredInputRoot = makeProject();
+    file_put_contents($ignoredInputRoot . '/.gitignore', (string) file_get_contents($ignoredInputRoot . '/.gitignore') . "ignored/\n");
+    putFile($ignoredInputRoot, 'ignored/Inner.php', '<?php // ignored input');
+    symlink($ignoredInputRoot . '/ignored/Inner.php', $ignoredInputRoot . '/src/IgnoredFile.php');
+    symlink($ignoredInputRoot . '/ignored', $ignoredInputRoot . '/src/IgnoredDir');
+    $ignoredInputRun = runCli($ignoredInputRoot, $baseArgs);
+    checkSame(2, $ignoredInputRun['exit'], 'Incremental validation refuses links to gitignored internal inputs.');
+    checkContains('src/IgnoredFile.php', $ignoredInputRun['stderr'], 'The gitignored file-link refusal is explicit.');
+    checkContains('src/IgnoredDir', $ignoredInputRun['stderr'], 'The gitignored directory-link refusal is explicit.');
+
+    $directoryLinkRoot = makeProject();
+    putFile($directoryLinkRoot, 'real/Inside.php', '<?php // owned target');
+    symlink($directoryLinkRoot . '/real', $directoryLinkRoot . '/src/RealDir');
+    $directoryLinkRun = runCli($directoryLinkRoot, $baseArgs);
+    checkSame(2, $directoryLinkRun['exit'], 'Incremental validation refuses directory symlinks conservatively.');
+    checkContains('src/RealDir', $directoryLinkRun['stderr'], 'The directory-symlink refusal is explicit.');
+
+    $internalChainRoot = makeProject();
+    $innerTarget = PHP_OS_FAMILY === 'Windows' ? $internalChainRoot . '/src/Subject.php' : 'Subject.php';
+    $chainTarget = PHP_OS_FAMILY === 'Windows' ? $internalChainRoot . '/src/Inner.php' : 'Inner.php';
+    symlink($innerTarget, $internalChainRoot . '/src/Inner.php');
+    symlink($chainTarget, $internalChainRoot . '/src/Chain.php');
+    $internalChainRun = runCli($internalChainRoot, $baseArgs);
+    checkSame(2, $internalChainRun['exit'], 'Incremental validation refuses chained symlinks conservatively.');
+    checkContains('src/Chain.php', $internalChainRun['stderr'], 'The chained-symlink refusal is explicit.');
+
+    if (PHP_OS_FAMILY !== 'Windows') {
+        $complexTargetRoot = makeProject();
+        symlink('../src/Subject.php', $complexTargetRoot . '/src/DotDot.php');
+        symlink($complexTargetRoot . '//src/./Subject.php', $complexTargetRoot . '/src/Redundant.php');
+        $complexTargetRun = runCli($complexTargetRoot, $baseArgs);
+        checkSame(2, $complexTargetRun['exit'], 'Incremental validation refuses complex symlink target syntax.');
+        checkContains('src/DotDot.php', $complexTargetRun['stderr'], 'The dot-dot target refusal is explicit.');
+        checkContains('src/Redundant.php', $complexTargetRun['stderr'], 'The redundant-syntax target refusal is explicit.');
+    } else {
+        echo "Complex symlink target probe skipped: Windows normalizes or rejects these relative fixtures.\n";
+    }
+
+    if (PHP_OS_FAMILY !== 'Windows') {
+        $growingCycleRoot = makeProject();
+        symlink($growingCycleRoot . '/src/Loop/child', $growingCycleRoot . '/src/Loop');
+        $growingCycleRun = runCli($growingCycleRoot, $baseArgs);
+        checkSame(2, $growingCycleRun['exit'], 'Incremental validation refuses a symlink that points into itself.');
+        checkContains('src/Loop', $growingCycleRun['stderr'], 'The self-referential symlink refusal is explicit.');
+    } else {
+        echo "Self-referential symlink probe skipped: Windows cannot create this dangling fixture.\n";
+    }
+} else {
+    echo "External symlink incremental probe skipped: symbolic links are unavailable.\n";
+}
+
+$probeRoot = makeProject();
+putFile($probeRoot, '.env.local', '1');
+putFile($probeRoot, 'tests/incremental.php', <<<'PHP_FIXTURE'
+<?php
+declare(strict_types=1);
+
+return [
+    'php' => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
+    'epoch' => 'probe-fixture',
+    'services' => ['probe' => '1'],
+    'serviceProbes' => [
+        'probe' => static function (): ?string {
+            $value = @file_get_contents(dirname(__DIR__) . '/.env.local');
+
+            return is_string($value) ? trim($value) : null;
+        },
+    ],
+];
+PHP_FIXTURE);
+checkSame(0, runJson($probeRoot, $baseArgs)['exit'], 'The service-probe fixture starts from validated state.');
+putFile($probeRoot, 'tests/evidence.test.php', <<<'PHP_FIXTURE'
+<?php
+declare(strict_types=1);
+
+return [
+    \Kaly\Tests\test('validated subject', function (): void {
+        file_put_contents(dirname(__DIR__) . '/.env.local', '2');
+        \Kaly\Tests\expect(\CacheFixture\Subject::value())->toBe(42);
+    }),
+];
+PHP_FIXTURE);
+$probeChanged = runJson($probeRoot, $baseArgs);
+checkSame(1, $probeChanged['exit'], 'A service probe changed during execution prevents publication.');
+checkContains('validation inputs changed during execution', $probeChanged['stdout'], 'The service-probe publication failure is explicit.');
+checkSame([], readState($probeRoot)['scopes'], 'A changed service probe invalidates reusable state.');
+
 $historyRoot = makeProject();
 putFile($historyRoot, 'tests/evidence.test.php', <<<'PHP_FIXTURE'
 <?php
@@ -461,4 +579,4 @@ check(!isset($afterInterrupt['tests/evidence.test.php']), 'A killed supervisor d
 
 checkSame(2, runCli($root, ['--bootstrap=bootstrap.php', '--incremental', '--changed'])['exit'], '--incremental rejects --changed explicitly.');
 
-echo 'Validation contract harness passed (' . ContractHarnessState::$checks . " checks).\n";
+completeContractHarness('validation');

@@ -51,5 +51,4 @@ if (!$linked) {
     }
 }
 
-printf("Infrastructure contract harness passed (%d checks).\n", ContractHarnessState::$checks);
-exit(0);
+completeContractHarness('infrastructure', $linked ? '' : 'symbolic-links-unavailable');

@@ -177,3 +177,4 @@ foreach ($markdownFiles as $file) {
 }
 
 echo 'Documentation contract harness completed (' . DocumentationHarnessState::$checks . " checks).\n";
+echo 'KALY_CONTRACT_COMPLETE name=documentation checks=' . DocumentationHarnessState::$checks . "\n";
