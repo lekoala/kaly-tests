@@ -29,6 +29,10 @@
   case-sensitive Git-path contract on every platform. Additions, modifications,
   deletions and renames now use one path-impact union rule; deletion and rename
   no longer carry a blanket full-run exception when their impact is known.
+- Machine-readable run reports now expose authoritative top-level `complete`
+  and `successful` verdicts. A restricted or filtered scope can be successful
+  without implying successful full-project validation, and `no_tests_found` is
+  never successful.
 - Consolidated CLI orchestration around explicit `run`, `plan`, `catalog` and
   `mutate` commands. Bare `kaly-tests` remains equivalent to `run`; the former
   `--plan`, `--catalog-check` and `--mutate` mode flags are removed. `plan`

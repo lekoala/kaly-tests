@@ -1167,6 +1167,9 @@ $incomplete = new RunResult(
 check(!$incomplete->isComplete(), 'A missing result makes the run incomplete.');
 checkSame(['b'], $incomplete->missingIds(), 'The missing id is reported.');
 check(!$incomplete->isSuccessful(), 'An incomplete run is not successful.');
+$incompleteDocument = (new \Kaly\Tests\Reporting\JsonReporter())->document($incomplete, []);
+checkSame(false, $incompleteDocument['complete'] ?? null, 'The JSON report exposes an incomplete result.');
+checkSame(false, $incompleteDocument['successful'] ?? null, 'The JSON report exposes an unsuccessful incomplete run.');
 checkContains('MISSING b', (new TextReporter())->report($incomplete), 'The text report lists the missing case.');
 
 $duplicate = new RunResult(
@@ -1306,9 +1309,14 @@ check(str_contains($missingTestsHelp['stdout'], 'Usage:'), 'CLI --help still pri
 $emptyTestsDirectory = sys_get_temp_dir() . '/kaly-empty-tests-' . bin2hex(random_bytes(5));
 mkdir($emptyTestsDirectory, 0o777, true);
 SmokeState::$fixtures[] = $emptyTestsDirectory;
-$emptyRun = cli(['--tests=' . $emptyTestsDirectory]);
+$emptyJsonPath = sys_get_temp_dir() . '/kaly-empty-report-' . bin2hex(random_bytes(5)) . '.json';
+$emptyRun = cli(['--tests=' . $emptyTestsDirectory, '--json=' . $emptyJsonPath]);
 checkSame(1, $emptyRun['exit'], 'A full run without any test file exits with 1.');
 check(str_contains($emptyRun['stdout'], 'No tests selected (no_tests_found)'), 'The empty inventory is reported.');
+$emptyDocument = json_decode((string) file_get_contents($emptyJsonPath), true);
+checkSame(false, $emptyDocument['successful'] ?? null, 'An empty inventory is never a successful validation.');
+checkSame('no_tests_found', $emptyDocument['emptyReason'] ?? null, 'The empty inventory keeps its explicit reason.');
+unlink($emptyJsonPath);
 
 $jsonPath = sys_get_temp_dir() . '/kaly-tests-smoke-report-' . bin2hex(random_bytes(6)) . '.json';
 $jsonRun = cli(['--tests=examples/resources', '--json=' . $jsonPath]);
@@ -1336,6 +1344,8 @@ checkSame(null, $document['emptyReason'] ?? null, 'A non-empty JSON report has n
 checkSame('full', $document['scope']['selection'] ?? null, 'The JSON report exposes a full selection.');
 checkSame(true, $document['scope']['inventoryRestricted'] ?? null, 'The JSON report exposes a custom inventory without a selection file as restricted.');
 checkSame(false, $document['scope']['filtered'] ?? null, 'The JSON report exposes no filters.');
+checkSame(true, $document['complete'] ?? null, 'The JSON report exposes a complete result.');
+checkSame(true, $document['successful'] ?? null, 'The JSON report exposes the consolidated success verdict.');
 check(isset($document['phases']['discoveryMs'], $document['phases']['planningMs'], $document['phases']['acquisitionMs']), 'The JSON report exposes phases.');
 
 $temporaryCase = null;

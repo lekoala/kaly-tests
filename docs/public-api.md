@@ -242,14 +242,20 @@ exits with `2`. A changed bootstrap inside the workspace invalidates
 
 ## JSON and JUnit reports
 
-`--json=FILE` writes a document with `schemaVersion: 1`, `kind: "run"`,
-`runId` (the current invocation), `composition`,
-`workerCount`, `totals`, `phases`, `planningErrors`, `runtimeErrors`, `missing`,
-`emptyReason`, `scope`, `workerResources`, `workers`, `resourceStats`,
-`selection` (or `null` without `--changed`) and `tests`.
-`totals.expected` counts the planned cases and `missing` lists the planned ids
-that produced no terminal result; the text report prints a `MISSING` line for
-each one and the run exits with `1`.
+`--json=FILE` writes the authoritative machine-readable run document with
+`schemaVersion: 1`, `kind: "run"`, `runId` (the current invocation),
+`composition`, `workerCount`, `complete`, `successful`, `totals`, `phases`,
+`planningErrors`, `runtimeErrors`, `missing`, `emptyReason`, `scope`,
+`workerResources`, `workers`, `resourceStats`, `selection` (or `null` without
+`--changed`) and `tests`.
+`complete` is false when a planned id is missing or a terminal result id is
+duplicated. `successful` is the consolidated run verdict: it requires
+completeness, no planning/runtime errors and no failed, error or risky result;
+`no_tests_found` is never successful. `totals.expected` counts the planned
+cases and `missing` lists the planned ids that produced no terminal result;
+the text report prints a `MISSING` line for each one and the run exits with
+`1`. Use `successful` together with `scope`: a successful restricted or
+filtered scope is not successful full-project validation.
 
 `workers` lists per-worker summaries (`id`, `pid`, `cases`, `durationMs`,
 `busyMs`, `idleMs`, `status`, `exitCode`, `started`). `started` means the worker completed its protocol hello; compare it with `workerCount` when diagnosing startup failures. `resourceStats` aggregates per

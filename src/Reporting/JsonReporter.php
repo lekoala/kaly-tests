@@ -41,6 +41,8 @@ final class JsonReporter
             'runId' => $result->runContext?->id,
             'composition' => $result->runContext?->composition,
             'workerCount' => $result->runContext?->workerCount ?? 1,
+            'complete' => $result->isComplete(),
+            'successful' => $result->isSuccessful() && $emptyReason !== 'no_tests_found',
             'totals' => $totals,
             'phases' => $phases,
             'planningErrors' => $result->planningErrors,
