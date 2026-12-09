@@ -125,25 +125,6 @@ resource files. Without a selection file, the built-in `tests` root applies; a
 custom root must declare itself in `selection.php`. See
 [Workspace selection](selection.md).
 
-## Project preferences
-
-Create `tests/config.php` at the project root to turn off failure history by default.
-
-```php
-<?php
-
-declare(strict_types=1);
-
-return ['failedHistory' => false];
-```
-
-Failure history is enabled when the file or key is absent. Use
-`--failed-history` to enable it for one run or `--failed-history=FILE` to
-enable it with a custom store. `--no-failed-history` disables it for that run.
-The same project preferences apply when targeting a test subdirectory.
-Selection and execution modes such as `--changed` and `--incremental` are
-chosen at invocation time.
-
 ## Commands and exit codes
 
 ```sh
@@ -151,7 +132,6 @@ vendor/bin/kaly-tests                  # full suite
 vendor/bin/kaly-tests --plan           # plan without executing
 vendor/bin/kaly-tests --changed        # working-tree selection
 vendor/bin/kaly-tests --changed=main   # also include committed branch changes
-vendor/bin/kaly-tests --incremental      # experimentally reuse local file-level validation
 vendor/bin/kaly-tests --catalog-check     # inspect lightweight specification implementations
 vendor/bin/kaly-tests --help
 ```
@@ -159,7 +139,7 @@ vendor/bin/kaly-tests --help
 | Exit code | Meaning |
 | --- | --- |
 | `0` | Success, help, a plan without planning errors, or an empty selection explained by `emptyReason` |
-| `1` | Test failures/errors, an incomplete run, `no_tests_found`, a risky test without `--allow-risky`, or planning errors in `--plan` |
+| `1` | Test failures/errors, an incomplete run, `no_tests_found`, a risky test, or planning errors in `--plan` |
 | `2` | Invalid invocation, invalid configuration, discovery failure, missing Git repository for `--changed` |
 
 `--bootstrap=FILE` is an optional escape hatch for loading a project bootstrap.
@@ -169,15 +149,15 @@ before the resource and selection definitions and test discovery. `--help` does
 not load it. A normal Composer installation does not need it. A bootstrap that
 throws is a configuration error: the CLI reports it and exits with `2`.
 
-Add the local history directory to your project's `.gitignore`:
+Add the local operational artifact directory to your project's `.gitignore` when
+you write reports or use mutation proofs:
 
 ```gitignore
 /.kaly-tests/
 ```
 
-The selector ignores `.kaly-tests/` even when it is not ignored by Git, so an
-untracked history file cannot turn the next `--changed` run into a full run.
-`--plan` reads the failure history but never rewrites it.
+The selector ignores `.kaly-tests/` even when it is not ignored by Git, so
+runner artifacts cannot turn the next `--changed` run into a full run.
 
 When important behavior deserves a lightweight specification, `tests/catalog.md`
 can connect stable scenario identifiers to ordinary PHP definitions and expose
@@ -207,8 +187,7 @@ recipes in the application, for example:
 Static analysis retains its normal full project scope. `verify` is a local
 feedback loop; the full fresh validation recipe remains the integration and
 release safety net. It must cover every required composition, not merely one
-default invocation. Incremental validation, when desired, is an explicit opt-in
-development recipe rather than an implicit default. See
+default invocation. See
 [Using Kaly Tests as a coding agent](agent-guide.md).
 
 The complete option and report reference is in

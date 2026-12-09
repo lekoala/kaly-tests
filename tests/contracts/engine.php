@@ -468,15 +468,14 @@ checkSame(TestStatus::Skipped, $byId['test.test.php::skipped']->status, 'A skipp
 checkSame('later', $byId['test.test.php::skipped']->message, 'A skipped test keeps its reason.');
 checkSame(TestStatus::Risky, $byId['test.test.php::risky']->status, 'A test without assertions is risky.');
 checkSame(1, $byId['test.test.php::pass']->assertions, 'Passing assertions are counted.');
-check(!$result->isSuccessful(false), 'A suite with failures is not successful.');
+check(!$result->isSuccessful(), 'A suite with failures is not successful.');
 
 [, $riskyResult] = runCode(
     'return [\Kaly\Tests\test("risky", function (): void {})];',
     ResourceDefinitions::create(),
 );
 checkSame(TestStatus::Risky, $riskyResult->results[0]->status, 'A lone risky test is risky.');
-check(!$riskyResult->isSuccessful(false), 'Risky is a failure by default.');
-check($riskyResult->isSuccessful(true), 'Risky can be accepted explicitly.');
+check(!$riskyResult->isSuccessful(), 'Risky is a failure.');
 
 // ---------------------------------------------------------------------------
 // Assertion surface
@@ -578,7 +577,7 @@ checkSame(TestStatus::Skipped, $surface['test.test.php::skip inside toThrow']->s
 checkSame(TestStatus::Failed, $surface['test.test.php::assertion inside toThrow']->status, 'An assertion failure traverses toThrow.');
 checkContains('Expected 2', $surface['test.test.php::assertion inside toThrow']->message, 'The inner assertion keeps its message.');
 
-$surfaceText = (new TextReporter())->report($surfaceResult, true);
+$surfaceText = (new TextReporter())->report($surfaceResult);
 checkContains('        at ', $surfaceText, 'The text report prints the location.');
 
 // ---------------------------------------------------------------------------
@@ -639,15 +638,6 @@ $timingResult = new RunResult(
             cleanupMs: 0.2,
         ),
         new TestResult(
-            'timing.test.php::reused case',
-            TestStatus::Passed,
-            durationMs: 999.0,
-            acquisitionMs: 100.0,
-            testMs: 899.0,
-            cleanupMs: 0.0,
-            evidenceReused: true,
-        ),
-        new TestResult(
             'timing.test.php::never executed',
             TestStatus::Error,
             durationMs: 0.0,
@@ -666,7 +656,7 @@ $timingResult = new RunResult(
     ],
 );
 
-$timingText = (new TextReporter())->report($timingResult, true);
+$timingText = (new TextReporter())->report($timingResult);
 checkContains('Slowest cases:', $timingText, 'The text report contains a slow-case section.');
 $slowStart = strpos($timingText, "Slowest cases:\n");
 check(is_int($slowStart), 'The slow-case section start can be isolated.');
@@ -692,24 +682,17 @@ checkSame(<<<'TEXT'
   2.0 ms BetaResource (test scope, 3 acquisitions, acquisition 1.0 ms, cleanup 1.0 ms)
 TEXT, rtrim($resourceSection, "\n"), 'Resource costs use deterministic ordering and compact aggregate durations.');
 
-$limitedText = (new TextReporter())->report($timingResult, true, slowest: 2);
+$limitedText = (new TextReporter())->report($timingResult, slowest: 2);
 checkContains('  20.0 ms timing.test.php::rows::a tie', $limitedText, 'The configured limit keeps the first tie.');
 check(!str_contains($limitedText, '  20.0 ms timing.test.php::rows::b tie'), 'The configured limit truncates slow cases.');
 check(!str_contains($limitedText, 'BetaResource'), 'The configured limit truncates resource costs.');
 
-$disabledText = (new TextReporter())->report($timingResult, true, slowest: 0);
+$disabledText = (new TextReporter())->report($timingResult, slowest: 0);
 check(!str_contains($disabledText, 'Slowest cases:'), '--slowest=0 disables slow-case reporting.');
 check(!str_contains($disabledText, 'Resource costs:'), '--slowest=0 disables resource-cost reporting.');
 
 $noExecutedResult = new RunResult(
     [
-        new TestResult(
-            'timing.test.php::reused only',
-            TestStatus::Passed,
-            durationMs: 999.0,
-            testMs: 999.0,
-            evidenceReused: true,
-        ),
         new TestResult(
             'timing.test.php::never executed only',
             TestStatus::Error,
@@ -724,8 +707,8 @@ $noExecutedResult = new RunResult(
         'ZeroResource' => ['scope' => 'test', 'acquisitions' => 1, 'acquisitionMs' => 0.0, 'cleanupMs' => 0.0],
     ],
 );
-$noExecutedText = (new TextReporter())->report($noExecutedResult, true);
-check(!str_contains($noExecutedText, 'Slowest cases:'), 'Reused and never-executed cases do not create a slow-case section.');
+$noExecutedText = (new TextReporter())->report($noExecutedResult);
+check(!str_contains($noExecutedText, 'Slowest cases:'), 'Never-executed cases do not create a slow-case section.');
 check(!str_contains($noExecutedText, 'Resource costs:'), 'Zero-cost resource statistics do not create a resource section.');
 
 // ---------------------------------------------------------------------------
@@ -963,7 +946,7 @@ planError(
 checkSame(TestStatus::Passed, $workerCleanup->results[0]->status, 'The case itself passes when worker cleanup fails.');
 checkSame(1, count($workerCleanup->runtimeErrors), 'A worker cleanup failure is a run-level error.');
 check(str_contains($workerCleanup->runtimeErrors[0]['message'], 'Worker cleanup failed'), 'The worker cleanup failure is reported.');
-check(!$workerCleanup->isSuccessful(true), 'A worker cleanup failure makes the run unsuccessful.');
+check(!$workerCleanup->isSuccessful(), 'A worker cleanup failure makes the run unsuccessful.');
 
 WorkerResource::reset();
 PerCaseResource::reset();
@@ -1054,7 +1037,7 @@ checkSame(TestStatus::Error, $compromisedWorker->results[1]->status, 'A worker r
 check(str_contains($compromisedWorker->results[1]->message, 'invalidated after a test cleanup failure'), 'The worker invalidation is reported.');
 checkSame(TestStatus::Passed, $compromisedWorker->results[2]->status, 'A pure case still runs after the worker is invalidated.');
 checkSame(0, WorkerResource::$constructed, 'No worker resource is acquired after a test cleanup failure.');
-check(!$compromisedWorker->isSuccessful(true), 'A test cleanup failure makes the run unsuccessful.');
+check(!$compromisedWorker->isSuccessful(), 'A test cleanup failure makes the run unsuccessful.');
 
 // ---------------------------------------------------------------------------
 // Runtime outside the runner
@@ -1183,7 +1166,7 @@ $incomplete = new RunResult(
 check(!$incomplete->isComplete(), 'A missing result makes the run incomplete.');
 checkSame(['b'], $incomplete->missingIds(), 'The missing id is reported.');
 check(!$incomplete->isSuccessful(), 'An incomplete run is not successful.');
-checkContains('MISSING b', (new TextReporter())->report($incomplete, false), 'The text report lists the missing case.');
+checkContains('MISSING b', (new TextReporter())->report($incomplete), 'The text report lists the missing case.');
 
 $duplicate = new RunResult(
     [

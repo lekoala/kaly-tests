@@ -50,7 +50,7 @@ fatal error. A namespace, or a single required file, avoids it.
 Test identity is the relative file path plus the declared name:
 `tests/Order/Total.test.php::an order totals its lines`. Dataset cases append
 `::<case name>` or `::#<index>`. Renaming a file, a test or a named case changes
-the identity used by failure history and selection.
+the identity used by targeting, reporting and selection.
 
 The declaration file and line are retained as navigation metadata, together with
 the callback closure's file and line range when reflection can determine them.
@@ -88,7 +88,7 @@ return [
 ```
 
 Do not duplicate the catalog title in `Q04`; execution identity, exact
-targeting and failure history still use the file plus identifier. Dataset cases
+targeting and reporting still use the file plus identifier. Dataset cases
 append their usual dataset identity and inherit the catalog title in reports.
 A skipped cataloged definition still counts as an implementation for catalog
 completeness: the specification question is whether verification exists, while
@@ -137,7 +137,7 @@ Rules enforced before any resource is acquired:
 - Duplicate or surplus dataset values are planning errors.
 
 Use named dataset cases when the case name should remain stable in reports and
-failure history.
+the run report.
 
 ## Assertions
 
@@ -212,7 +212,7 @@ boundary. Do not make applications call `Assertions::increment()`.
 
 `->skip('reason')` marks a test as skipped. A skipped test acquires no resource
 and does not run its callback. A skip is not a success signal: a skipped test
-that previously failed remains in the failure history.
+that previously failed remains in the the run report.
 
 Use `skipIf()` to apply a precondition to multiple definitions in one file.
 For example, after defining the tests in `$tests`:
@@ -245,7 +245,7 @@ wins over a skip, because it can compromise the following cases. A test that
 catches `Throwable` around its own body can swallow the skip; do not do that.
 
 A test that executes no assertion is reported as **risky**. A risky test fails
-the run unless `--allow-risky` is passed. Do not use native PHP `assert()` as a
+the run. Do not use native PHP `assert()` as a
 runner invariant or as a substitute for an assertion; the engine's checks must
 work with `zend.assertions=-1`.
 

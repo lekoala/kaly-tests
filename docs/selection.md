@@ -153,8 +153,7 @@ implements scenario `Q04`, wherever it lives
 
 Explicit targets are mutually exclusive with `--changed`, `--tests`, `--filter`,
 `--without`, `--requires` and each other. A targeted run is restricted: it never
-prunes failure-history entries outside the files it discovered, never clears an
-incomplete full-run marker and never counts as full inventory validation.
+counts as full inventory validation.
 
 ## Built-in rules
 
@@ -164,7 +163,7 @@ incomplete full-run marker and never counts as full inventory validation.
 - A deleted test file selects the remaining tests in the same conventional
   module (`tests/<module>/`) and any surviving tests under an explicit map for
   the corresponding source module.
-- A renamed test file selects its new path and prunes the old failure identity.
+- A renamed test file selects its new path.
 - A changed file under the test directory that is not a test file forces a full
   run (support fixtures are not analyzed). Keep probes outside the inventory;
   see [Exploration](exploration.md#where-probes-live). A support file renamed
@@ -194,68 +193,14 @@ incomplete full-run marker and never counts as full inventory validation.
 A full run selects the complete inventory; it is not an error. An unknown
 change widens selection rather than silently dropping tests.
 
-## Failure history
+## No validation memory
 
-Previous failures are added to the candidate files until they pass or their file
-disappears. An explicit `--tests=DIR` restriction applies to these entries too:
-failures outside the current inventory stay in the store but are not selected.
-Planning errors are retained in the same store under a separate
-list, so a clean `--changed` run reintroduces a test whose signature or resource
-is still invalid. A planning entry is cleared as soon as the test plans
-successfully again.
-
-The store also keeps a global incomplete marker. A worker lifecycle error or a
-planned case without a result marks the run incomplete. The next `--changed`
-run then selects the whole inventory instead of a subset. Only a complete,
-successful, unrestricted full run clears the marker; `--tests`, `--filter`,
-`--without`, `--requires` and explicit targets still narrow the run and cannot
-clear it. `--plan` reads the marker but never writes it. The marker carries a
-generation, so a concurrent run cannot clear a marker written after it started.
-
-The default store is `.kaly-tests/failed.json`; change it with
-`--failed-history=FILE`. Disable it for one run with `--no-failed-history`
-or at the project level with `['failedHistory' => false]` in
-`tests/config.php`. Use `--failed-history` to enable it for one run.
-The file is
-read and rewritten under a lock, then replaced atomically, so concurrent
-supervisors preserve each other's entries. An unreadable or corrupt store is
-never treated as proof that no failure exists: `--changed` widens to the full
-selection and reports the invalid store. A partial or restricted run leaves the
-invalid store untouched. A complete, successful, unrestricted and unfiltered
-validation may rebuild it from the validated inventory under the same exclusive
-lock and atomic replacement; the reconstruction is reported explicitly. Skipped
-or validation-reused cases are not fresh evidence, so a run containing them
-cannot rebuild a corrupt store.
-
-### One history per composition
-
-The same test can be executed against several compositions, for example one
-contract on SQLite and on PostgreSQL. A test id is the behaviour, not the
-environment, so it stays identical. The history is partitioned by the resources
-file that was actually resolved: `tests/resources.php` keeps the shared store,
-any other file gets `.kaly-tests/compositions/<normalized-path>-<hash>.json`,
-named from the normalized path and never from its content, so editing a factory
-does not orphan previous failures. The short path hash keeps distinct names such
-as `config/db/one.php` and `config/db-one.php` from sharing one history.
-
-Whether the file was found by convention or passed with `--resources` does not
-matter: the same file shares one history, two files never do. A nested
-`tests/Pilot/resources.php` is a composition of its own even when the inventory
-alone would have selected it.
-
-A failure in one composition therefore never hides a success in another, and two
-compositions cannot clear each other's entries. Pass `--failed-history=FILE` to
-manage the store yourself, which is the option to use when a single resources
-file adapts its factories from environment variables. A plan does not write history:
-`--plan` reads the store for selection but never prunes or updates it. Skipped
-and excluded cases are never treated as successes. A risky case is retained
-unless the run used `--allow-risky`.
-
-Add `.kaly-tests/` to `.gitignore`: the selector already ignores it, so an
-untracked history file does not force a full run. A killed supervisor cannot
-record a marker, and branch switches can carry stale identities; delete the
-file if it becomes inconsistent. The marker is a safety net, not a correctness
-guarantee.
+`--changed` is deterministic for a given workspace and selection configuration:
+it does not read previous outcomes and does not silently widen because an
+earlier run was interrupted. A failed, incomplete or killed run already exits
+unsuccessfully; choose a wider or full scope explicitly for the next validation.
+A successful scoped run validates only that scope and is never full-project
+validation.
 
 ## Outcomes
 

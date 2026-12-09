@@ -6,8 +6,16 @@
 
 - `skipIf()` applies a static skip to several test definitions while preserving
   their individual identities and datasets.
-- Optional `tests/config.php` can disable failure history for a project.
-  `--failed-history` enables it for a single invocation.
+
+### Removed
+
+- Experimental simplification prototype: removed automatic failure history,
+  `tests/config.php`, `--incremental`, portable validation evidence and
+  `--allow-risky` from the validation model. A run verdict is derived only from
+  the current execution scope and result; interrupted or incomplete runs remain
+  failures for that invocation and do not widen later selections implicitly.
+  JSON, JUnit, text and event outputs no longer expose validation-reuse
+  provenance because every reported case is part of the current run.
 
 ### Documentation
 
@@ -17,8 +25,7 @@
 
 - Semantic web testing and targeted mutation proof are documented as supported,
   narrowly scoped features rather than feature-level experiments. The project
-  remains `0.x`; incremental validation and portable validation evidence keep
-  their explicit experimental status.
+  remains `0.x`.
 - Hardened filesystem integrity for reports and mutation proofs: interrupted
   mutation recovery uses a minimal versioned journal with runner-owned backup
   locations and conservative workspace-canonical restoration, while report

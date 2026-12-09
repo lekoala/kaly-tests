@@ -64,8 +64,6 @@ function mutationCli(string $root, array $args): array
 }
 
 [$strongRoot, $strongSource] = mutationProject('kaly-mutation-strong-', true);
-$history = '{"tests":{"previous":{"status":"failed"}}}' . "\n";
-putFile($strongRoot, '.kaly-tests/failed.json', $history);
 $strong = mutationCli($strongRoot, [
     '--mutate=src/Price.php:7',
     'tests/price.test.php',
@@ -80,7 +78,6 @@ checkContains('3/3 mutations detected', $strong['stdout'], 'A strict boundary te
 checkContains('VERIFIED', $strong['stdout'], 'Source restoration is verified.');
 checkContains('Detection requirement' . "\n" . 'SATISFIED', $strong['stdout'], 'A fully detected proof satisfies the strict regression mode.');
 checkSame($strongSource, file_get_contents($strongRoot . '/src/Price.php'), 'Mutation restores the original source byte for byte.');
-checkSame($history, file_get_contents($strongRoot . '/.kaly-tests/failed.json'), 'Mutation executions do not read or write failure history.');
 $document = readJson($strongRoot . '/proof.json');
 checkSame('mutation-proof', $document['kind'] ?? null, 'The JSON report uses the mutation-proof kind.');
 checkSame(3, $document['summary']['detected'] ?? null, 'The JSON summary counts detected mutations.');
@@ -125,7 +122,6 @@ putFile($riskyRoot, 'tests/price.test.php', <<<'PHP'
 $risky = mutationCli($riskyRoot, [
     '--mutate=src/Price.php:7',
     'tests/price.test.php',
-    '--allow-risky',
 ]);
 
 checkSame(1, $risky['exit'], 'A risky assertion-free test cannot produce a false proof.');
@@ -594,16 +590,8 @@ checkContains(
 checkSame(0, $emptyTags['exit'], 'Empty tag filters do not restrict a targeted mutation proof.');
 checkContains('Baseline · 1 tests · PASS', $emptyTags['stdout'], 'A targeted mutation proof with empty tag filters executes normally.');
 
-putFile($targetSafetyRoot, 'tests/config.php', <<<'PHP'
-    <?php
-
-    declare(strict_types=1);
-
-    return ['failedHistory' => false];
-    PHP);
 $mutationTargetBefore = file_get_contents($targetSafetyRoot . '/src/Price.php');
 $mutationTestBefore = file_get_contents($targetSafetyRoot . '/tests/price.test.php');
-$mutationConfigBefore = file_get_contents($targetSafetyRoot . '/tests/config.php');
 $overwriteTarget = mutationCli($targetSafetyRoot, [
     '--mutate=src/Price.php:7',
     'tests/price.test.php',
@@ -613,11 +601,6 @@ $overwriteSelectedTest = mutationCli($targetSafetyRoot, [
     '--mutate=src/Price.php:7',
     'tests/price.test.php',
     '--json=tests/price.test.php',
-]);
-$overwriteConfig = mutationCli($targetSafetyRoot, [
-    '--mutate=src/Price.php:7',
-    'tests/price.test.php',
-    '--json=tests/config.php',
 ]);
 $overwriteIdentityTest = mutationCli($targetSafetyRoot, [
     '--mutate=src/Price.php:7',
@@ -634,14 +617,11 @@ checkSame(2, $overwriteTarget['exit'], 'The mutation report cannot overwrite the
 checkContains('mutation target', $overwriteTarget['stderr'], 'The mutation target report collision is explicit.');
 checkSame(2, $overwriteSelectedTest['exit'], 'The mutation report cannot overwrite the selected test file.');
 checkContains('selected test file', $overwriteSelectedTest['stderr'], 'The selected test report collision is explicit.');
-checkSame(2, $overwriteConfig['exit'], 'The mutation report cannot overwrite implicit test configuration.');
-checkContains('tests/config.php', $overwriteConfig['stderr'], 'The implicit configuration collision is explicit.');
 checkSame(2, $overwriteIdentityTest['exit'], 'The mutation report cannot overwrite a test resolved through --id.');
 checkContains('test input file', $overwriteIdentityTest['stderr'], 'The identity input collision is explicit.');
 checkSame(2, $overwriteFilteredTest['exit'], 'The mutation report cannot overwrite a test resolved through --filter.');
 checkContains('test input file', $overwriteFilteredTest['stderr'], 'The filtered input collision is explicit.');
 checkSame($mutationTargetBefore, file_get_contents($targetSafetyRoot . '/src/Price.php'), 'A rejected mutation report leaves the target unchanged.');
 checkSame($mutationTestBefore, file_get_contents($targetSafetyRoot . '/tests/price.test.php'), 'A rejected mutation report leaves the selected test unchanged.');
-checkSame($mutationConfigBefore, file_get_contents($targetSafetyRoot . '/tests/config.php'), 'A rejected mutation report leaves the implicit configuration unchanged.');
 
 completeContractHarness('mutation');

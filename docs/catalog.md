@@ -95,8 +95,8 @@ tests/CustomerList.test.php::Q04
 tests/CustomerList.test.php::Q04::#1
 ```
 
-A title change therefore does not change exact targeting, failure-history
-identity, dataset identity or worker dispatch identity. Dataset cases inherit
+A title change therefore does not change exact targeting, dataset identity or
+worker dispatch identity. Dataset cases inherit
 the title of their parent definition in human-readable and JSON reports.
 
 Ordinary definitions remain valid without a catalog reference:
@@ -140,7 +140,7 @@ vendor/bin/kaly-tests --id=Q04 --plan
 The identifier selects the one definition that implements the scenario and all
 of its dataset cases, so the command survives moving the test to another file.
 It is resolved to that definition's execution identity
-(`tests/one.test.php::Q04`); reports, failure history, evidence and workers only
+(`tests/one.test.php::Q04`); reports and workers only
 ever see execution identities.
 
 Resolution discovers the configured inventory, because uniqueness cannot be
@@ -186,7 +186,7 @@ MISSING U02 — Enhanced interaction
 
 `--catalog-check` is a planning-only operation. It discovers and plans the
 complete inventory but does not execute callbacks, acquire resources, start
-workers, read or write failure history, use incremental validation state or
+workers or
 produce JUnit results.
 
 One executable scenario maps to one definition. A definition with several
@@ -197,9 +197,8 @@ A global completeness conclusion requires the normally configured unrestricted
 inventory. `--catalog-check` therefore rejects selection and execution
 restrictions such as `--changed`, `--filter`, `--without`, `--requires`,
 `--id`, positional targets, `--plan`, `--workers`, `--junit`, `--events`,
-`--progress` and `--incremental`. Options that only affect execution,
-failure history or workers are likewise rejected: `--allow-risky`,
-`--failed-history`, `--worker-timeout` and `--slowest`. An explicit `--tests`
+`--progress`. Options that only affect execution or workers are likewise
+rejected: `--worker-timeout` and `--slowest`. An explicit `--tests`
 override is rejected in this version even when it names the same directory.
 
 A catalog may exist before any PHP test. If the inventory is valid but empty,
@@ -305,9 +304,9 @@ cannot support that conclusion. Actionable `invalid-inventory` diagnostics are
 included where available. A strict completeness failure still writes the valid
 report.
 
-## Catalog changes, selection and portable evidence
+## Catalog changes and selection
 
-For conservative changed-file or incremental validation impact selection, invalidate or map the configured
+For conservative changed-file impact selection, invalidate or map the configured
 catalog path explicitly:
 
 ```php
@@ -315,11 +314,9 @@ SelectionConfig::create()
     ->invalidateOn('tests/catalog.md');
 ```
 
-Whole-document hashing invalidates dependent evidence after any document
-change, including a title-only edit. Selection invalidation and evidence
-invalidation are separate mechanisms. A modified specification may require
-implementation review as well as fresh execution; re-executing a test does not
-prove its assertions were correctly adapted.
+A changed catalog conservatively invalidates selection. A modified specification
+may require implementation review as well as fresh execution; re-executing a test
+does not prove its assertions were correctly adapted.
 
 ## Runnable example
 

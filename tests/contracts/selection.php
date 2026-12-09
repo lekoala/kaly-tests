@@ -6,9 +6,7 @@ namespace Kaly\Tests\Contracts\Selection;
 
 use RuntimeException;
 use Kaly\Tests\Selection\ChangedSelector;
-use Kaly\Tests\Selection\FailedHistory;
 use Kaly\Tests\Selection\GitChanges;
-use Kaly\Tests\Selection\RunOutcome;
 use Kaly\Tests\Selection\Selection;
 use Kaly\Tests\Selection\SelectionConfig;
 use Kaly\Tests\Selection\SelectionError;
@@ -219,63 +217,6 @@ function mappedRepository(): array
     return [$root, $config];
 }
 
-function failingRepository(): string
-{
-    [$root] = repository(true);
-    put($root, 'tests/Booking/Failing.test.php', <<<'PHP'
-<?php
-declare(strict_types=1);
-
-use function Kaly\Tests\expect;
-use function Kaly\Tests\test;
-
-return [
-    test('booking fails', function (): void {
-        expect(1)->toBe(2);
-    }),
-];
-PHP);
-    git($root, ['add', '-A']);
-    git($root, ['commit', '-m', 'failing test']);
-
-    $result = cli($root, ['--tests=tests']);
-    checkSame(1, $result['exit'], 'The fixture full run fails.');
-    check(is_file($root . '/.kaly-tests/failed.json'), 'The fixture writes the failure history.');
-
-    return $root;
-}
-
-/** @return list<string> */
-function failedIds(string $root): array
-{
-    $document = json_decode((string) file_get_contents($root . '/.kaly-tests/failed.json'), true);
-
-    return is_array($document) && is_array($document['failed'] ?? null) ? $document['failed'] : [];
-}
-
-/** @return list<string> */
-function planningIds(string $root): array
-{
-    $document = json_decode((string) file_get_contents($root . '/.kaly-tests/failed.json'), true);
-
-    return is_array($document) && is_array($document['planning'] ?? null) ? $document['planning'] : [];
-}
-
-/** @return array{runId: string, reasons: list<string>, at: string}|null */
-function historyMarker(string $root): ?array
-{
-    $path = $root . '/.kaly-tests/failed.json';
-
-    if (!is_file($path)) {
-        return null;
-    }
-
-    $document = json_decode((string) file_get_contents($path), true);
-    $marker = is_array($document) ? ($document['marker'] ?? null) : null;
-
-    return is_array($marker) ? $marker : null;
-}
-
 /** @return array{exit: int, stdout: string, stderr: string} */
 function cli(string $root, array $arguments): array
 {
@@ -456,7 +397,7 @@ return [
     }),
 ];
 PHP);
-$result = cli($workspaceInventoryRoot, ['--tests=.', '--no-failed-history']);
+$result = cli($workspaceInventoryRoot, ['--tests=.']);
 checkSame(0, $result['exit'], 'A workspace-root test inventory runs successfully.');
 checkContains('root.test.php::works', $result['stdout'], 'The workspace-root inventory discovers root-level tests.');
 
@@ -746,9 +687,9 @@ checkContains('test support file changed', implode(' ', $selection->fullReasons)
 unlink($root . '/.gitignore');
 git($root, ['add', '-A']);
 git($root, ['commit', '-m', 'drop gitignore']);
-put($root, '.kaly-tests/failed.json', "{\"version\":1,\"failed\":[]}\n");
+put($root, '.kaly-tests/local-state.json', "{\"version\":1,\"failed\":[]}\n");
 $selection = select($root, $config);
-check($selection->isEmpty(), 'An untracked history file selects no tests.');
+check($selection->isEmpty(), 'An untracked local state file selects no tests.');
 check(!$selection->fullRun, 'Local engine state is ignored by selection.');
 
 [$root, $config] = repository();
@@ -1094,160 +1035,6 @@ $result = cli($root, ['--tests=tests']);
 checkSame(0, $result['exit'], 'An explicit --tests run still works.');
 check(!str_contains($result['stdout'], 'modules/Pay/tests/Pay/Two.test.php'), 'An explicit --tests overrides the configured directories.');
 
-$payTest = $root . '/modules/Pay/tests/Pay/Two.test.php';
-$passingPayTest = (string) file_get_contents($payTest);
-put($root, 'modules/Pay/tests/Pay/Two.test.php', str_replace('expect(1)->toBe(1);', 'expect(1)->toBe(2);', $passingPayTest));
-$result = cli($root, []);
-checkSame(1, $result['exit'], 'A full run records a failure outside a later --tests restriction.');
-checkContains('modules/Pay/tests/Pay/Two.test.php::pay passes', implode(',', failedIds($root)), 'The outside failure is recorded.');
-git($root, ['checkout', '--', 'modules/Pay/tests/Pay/Two.test.php']);
-put($root, 'README.md', "# Changed outside tests\n");
-$result = cli($root, ['--tests=tests', '--changed', '--plan']);
-checkSame(0, $result['exit'], 'A restricted changed plan ignores an outside previous failure.');
-check(!str_contains($result['stdout'], 'modules/Pay/tests/Pay/Two.test.php'), 'The outside previous failure is not reintegrated.');
-checkContains('No tests selected (no_relevant_changes)', $result['stdout'], 'The restricted selection stays empty.');
-checkContains('modules/Pay/tests/Pay/Two.test.php::pay passes', implode(',', failedIds($root)), 'The outside failure remains in history.');
-
-[$root, $config] = repository(true);
-put($root, 'tests/Booking/Failing.test.php', <<<'PHP'
-<?php
-declare(strict_types=1);
-
-use function Kaly\Tests\expect;
-use function Kaly\Tests\test;
-
-return [
-    test('booking fails', function (): void {
-        expect(1)->toBe(2);
-    }),
-];
-PHP);
-git($root, ['add', '-A']);
-git($root, ['commit', '-m', 'failing test']);
-$result = cli($root, ['--tests=tests']);
-checkSame(1, $result['exit'], 'A full run records the failing test.');
-check(is_file($root . '/.kaly-tests/failed.json'), 'The failure history is written.');
-
-put($root, 'README.md', "# Changed\n");
-$result = cli($root, ['--tests=./tests', '--changed', '--plan']);
-checkSame(0, $result['exit'], '--changed --plan exits successfully with a previous failure.');
-checkContains('tests/Booking/Failing.test.php', $result['stdout'], 'A previous failure is reintegrated by --changed.');
-checkContains('previous failure', $result['stderr'], 'The previous failure is justified.');
-
-$result = cli($root, ['--tests=tests', '--changed', '--plan', '--no-failed-history']);
-checkContains('No tests selected (no_relevant_changes)', $result['stdout'], '--no-failed-history ignores previous failures.');
-
-put($root, 'tests/Booking/Failing.test.php', <<<'PHP'
-<?php
-declare(strict_types=1);
-
-use function Kaly\Tests\expect;
-use function Kaly\Tests\test;
-
-return [
-    test('booking fails', function (): void {
-        expect(1)->toBe(1);
-    }),
-];
-PHP);
-$result = cli($root, ['--tests=tests', '--changed']);
-checkSame(0, $result['exit'], 'The corrected previous failure passes.');
-git($root, ['add', '-A']);
-git($root, ['commit', '-m', 'fix failing test']);
-put($root, 'README.md', "# Changed again\n");
-$result = cli($root, ['--tests=tests', '--changed', '--plan']);
-checkContains('No tests selected (no_relevant_changes)', $result['stdout'], 'A resolved previous failure is removed from the history.');
-
-$root = failingRepository();
-$failedId = 'tests/Booking/Failing.test.php::booking fails';
-checkContains($failedId, implode(',', failedIds($root)), 'The failure is recorded before deletion.');
-$historyBefore = (string) file_get_contents($root . '/.kaly-tests/failed.json');
-$plan = cli($root, ['--tests=tests', '--changed', '--plan']);
-checkSame($historyBefore, (string) file_get_contents($root . '/.kaly-tests/failed.json'), '--plan does not update the failure history.');
-
-unlink($root . '/tests/Booking/Failing.test.php');
-$result = cli($root, ['--tests=tests', '--changed', '--plan']);
-checkSame(0, $result['exit'], 'A deleted test file does not break --changed --plan.');
-check(in_array($failedId, failedIds($root), true), '--plan keeps a deleted failure in the history.');
-checkContains('no longer exists', $result['stderr'], 'The plan reports the missing previous failure.');
-
-$result = cli($root, ['--tests=tests', '--changed']);
-checkSame(0, $result['exit'], 'A real changed run survives a deleted test file.');
-check(!in_array($failedId, failedIds($root), true), 'A real run prunes a deleted failure.');
-checkContains('removed missing previous failure', $result['stderr'], 'The pruned failure is reported.');
-
-$root = failingRepository();
-$failedId = 'tests/Booking/Failing.test.php::booking fails';
-git($root, ['mv', 'tests/Booking/Failing.test.php', 'tests/Booking/Renamed.test.php']);
-$result = cli($root, ['--tests=tests', '--changed', '--plan']);
-checkSame(0, $result['exit'], 'A renamed test file does not break --changed --plan.');
-check(in_array($failedId, failedIds($root), true), '--plan keeps the old id after a rename.');
-checkContains('tests/Booking/Renamed.test.php', $result['stdout'], 'The renamed test is selected.');
-
-$result = cli($root, ['--tests=tests', '--changed']);
-checkSame(1, $result['exit'], 'A real changed run executes the renamed failing test.');
-check(!in_array($failedId, failedIds($root), true), 'The old id is pruned after a real run.');
-
-$root = failingRepository();
-$failedId = 'tests/Booking/Failing.test.php::booking fails';
-put($root, 'tests/Booking/Failing.test.php', <<<'PHP'
-<?php
-declare(strict_types=1);
-
-use function Kaly\Tests\expect;
-use function Kaly\Tests\test;
-
-return [
-    test('booking fails', function (): void {
-        expect(1)->toBe(2);
-    })->skip('later'),
-];
-PHP);
-$result = cli($root, ['--tests=tests', '--changed']);
-checkSame(0, $result['exit'], 'A skipped test is not a failure.');
-check(in_array($failedId, failedIds($root), true), 'A skipped failure is kept in the history.');
-
-[$root] = repository(true);
-put($root, 'tests/FakeDb.php', "<?php\n\ndeclare(strict_types=1);\n\nfinal class FakeDb {}\n");
-put($root, 'tests/resources.php', <<<'PHP'
-<?php
-declare(strict_types=1);
-
-require_once __DIR__ . '/FakeDb.php';
-
-use Kaly\Tests\Resource\ResourceDefinitions;
-
-return ResourceDefinitions::create()
-    ->factory(FakeDb::class, static fn (): FakeDb => new FakeDb())
-    ->tag(FakeDb::class, 'database');
-PHP);
-put($root, 'tests/Booking/DbFailing.test.php', <<<'PHP'
-<?php
-declare(strict_types=1);
-
-require_once __DIR__ . '/../FakeDb.php';
-
-use function Kaly\Tests\expect;
-use function Kaly\Tests\test;
-
-return [
-    test('db fails', function (FakeDb $database): void {
-        expect(1)->toBe(2);
-    }),
-];
-PHP);
-git($root, ['add', '-A']);
-git($root, ['commit', '-m', 'database failure']);
-$full = cli($root, ['--tests=tests']);
-checkSame(1, $full['exit'], 'The database fixture fails its full run.');
-$dbFailedId = 'tests/Booking/DbFailing.test.php::db fails';
-check(in_array($dbFailedId, failedIds($root), true), 'The database failure is recorded.');
-put($root, 'README.md', "# Changed\n");
-$result = cli($root, ['--tests=tests', '--changed', '--without=database']);
-checkSame(0, $result['exit'], '--without excludes a previously failed database test.');
-checkContains('No tests selected (excluded_by_filters)', $result['stdout'], 'The excluded database test leaves no selection.');
-check(in_array($dbFailedId, failedIds($root), true), '--without does not clear the failure history.');
-
 [$root] = repository(true);
 put($root, 'tests/Booking/ArrayObject.test.php', <<<'PHP'
 <?php
@@ -1267,8 +1054,6 @@ git($root, ['commit', '-m', 'planning failure']);
 $result = cli($root, ['--tests=tests']);
 checkSame(1, $result['exit'], 'A planning error fails the full run.');
 $planningId = 'tests/Booking/ArrayObject.test.php::needs array object';
-check(in_array($planningId, planningIds($root), true), 'A planning error is retained in the history.');
-check(!in_array($planningId, failedIds($root), true), 'A planning error is kept apart from ordinary failures.');
 
 $errorPlanPath = sys_get_temp_dir() . '/kaly-plan-error-' . bin2hex(random_bytes(5)) . '.json';
 $result = cli($root, ['--tests=tests', '--plan', '--json=' . $errorPlanPath]);
@@ -1278,11 +1063,6 @@ checkSame('plan', $document['kind'] ?? null, 'A planning error still writes a pl
 checkSame(1, $document['totals']['planningErrors'] ?? null, 'The plan counts the planning error.');
 checkSame($planningId, $document['planningErrors'][0]['id'] ?? null, 'The plan exposes the planning error id.');
 unlink($errorPlanPath);
-
-$result = cli($root, ['--tests=tests', '--changed', '--plan']);
-checkSame(1, $result['exit'], 'A clean --changed run reintegrates a planning failure.');
-checkContains('ArrayObject.test.php', $result['stdout'], 'The planning failure is selected from history.');
-checkContains('not a registered resource', $result['stdout'], 'The planning failure is reported again.');
 
 put($root, 'tests/resources.php', <<<'PHP'
 <?php
@@ -1295,10 +1075,8 @@ return ResourceDefinitions::create()
 PHP);
 git($root, ['add', '-A']);
 git($root, ['commit', '-m', 'register array object']);
-$result = cli($root, ['--tests=tests', '--changed']);
-checkSame(0, $result['exit'], 'A resolved planning failure runs and passes.');
-check(!in_array($planningId, planningIds($root), true), 'A resolved planning failure is cleared from the history.');
-check(!in_array($planningId, failedIds($root), true), 'A resolved planning failure is not left as an ordinary failure.');
+$result = cli($root, ['--tests=tests']);
+checkSame(0, $result['exit'], 'A resolved planning error runs and passes.');
 
 [$root] = repository(true);
 put($root, 'tests/Booking/Duplicate.test.php', <<<'PHP'
@@ -1322,47 +1100,6 @@ git($root, ['commit', '-m', 'duplicate case ids']);
 $result = cli($root, ['--tests=tests']);
 checkSame(1, $result['exit'], 'A duplicate final case id fails the run.');
 checkContains('declared more than once', $result['stdout'], 'The duplicate id is reported.');
-$duplicateId = 'tests/Booking/Duplicate.test.php::price::vat';
-check(in_array($duplicateId, failedIds($root), true), 'A duplicate id does not erase the failure history.');
-
-$historyRoot = sys_get_temp_dir() . '/kaly-history-smoke-' . bin2hex(random_bytes(5));
-mkdir($historyRoot, 0o777, true);
-SmokeState::$fixtures[] = $historyRoot;
-$historyPath = $historyRoot . '/failed.json';
-
-$first = new FailedHistory($historyPath);
-$first->snapshot();
-$second = new FailedHistory($historyPath);
-$second->snapshot();
-
-$first->update([], false, [], [], new RunOutcome('run-a', ['worker_lifecycle'], false));
-$marker = (new FailedHistory($historyPath))->marker();
-checkSame('run-a', $marker['runId'] ?? null, 'A lifecycle failure records the incomplete marker.');
-
-$second->update([], false, [], [], new RunOutcome('run-b', [], true));
-$marker = (new FailedHistory($historyPath))->marker();
-checkSame('run-a', $marker['runId'] ?? null, 'A stale successful run cannot clear a newer marker.');
-
-$third = new FailedHistory($historyPath);
-$third->snapshot();
-$third->update([], false, [], [], new RunOutcome('run-c', [], true));
-checkSame(null, (new FailedHistory($historyPath))->marker(), 'A fresh successful full run clears the marker.');
-checkSame([], glob($historyRoot . '/*tmp-*') ?: [], 'No temporary history file is left behind.');
-
-foreach (['restricted', 'filtered'] as $label) {
-    $path = $historyRoot . '/' . $label . '.json';
-    $seed = new FailedHistory($path);
-    $seed->snapshot();
-    $seed->update([], false, [], [], new RunOutcome('run-' . $label, ['worker_lifecycle'], false));
-
-    $successful = new FailedHistory($path);
-    $successful->snapshot();
-    $successful->update([], false, [], [], new RunOutcome('run-' . $label . '-next', [], false));
-
-    $marker = (new FailedHistory($path))->marker();
-    checkSame('run-' . $label, $marker['runId'] ?? null, 'A ' . $label . ' successful run cannot clear the marker.');
-}
-
 [$root] = repository(true);
 put($root, 'tests/resources.php', <<<'PHP'
 <?php
@@ -1405,93 +1142,7 @@ git($root, ['commit', '-m', 'failing worker']);
 
 $result = cli($root, ['--tests=tests']);
 checkSame(1, $result['exit'], 'A worker cleanup failure fails the run.');
-$marker = historyMarker($root);
-checkSame('worker_lifecycle', $marker['reasons'][0] ?? null, 'A worker cleanup failure marks the run incomplete.');
 checkContains('Worker cleanup failed', $result['stdout'], 'The worker cleanup failure is reported.');
-
-$historyBefore = (string) file_get_contents($root . '/.kaly-tests/failed.json');
-$result = cli($root, ['--tests=tests', '--changed', '--plan']);
-checkSame(0, $result['exit'], 'An incomplete marker widens --changed --plan.');
-checkContains('Full run: yes', $result['stderr'], 'The marker forces a full selection.');
-checkContains('previous run was incomplete', $result['stderr'], 'The marker reason is reported.');
-checkContains('Worker.test.php', $result['stdout'], 'The full selection includes the unexecuted test.');
-checkSame($historyBefore, (string) file_get_contents($root . '/.kaly-tests/failed.json'), '--plan keeps the incomplete marker.');
-
-file_put_contents($root . '/.kaly-tests/failed.json', '{corrupt');
-$result = cli($root, ['--tests=tests', '--changed', '--plan']);
-checkSame(0, $result['exit'], 'Corrupt failure history widens --changed --plan rather than selecting nothing.');
-checkContains('Full run: yes', $result['stderr'], 'Corrupt failure history forces a full selection.');
-checkContains('failure history is unreadable or invalid', $result['stderr'], 'The corrupt-history widening reason is explicit.');
-checkContains('Invalid failure history:', $result['stderr'], 'The corrupt-history diagnostic names the store.');
-checkContains('Worker.test.php', $result['stdout'], 'Corrupt history cannot hide previously unexecuted tests.');
-checkSame('{corrupt', (string) file_get_contents($root . '/.kaly-tests/failed.json'), '--plan does not rewrite corrupt failure history.');
-
-$structurallyCorruptHistory = '{"version":2,"failed":[1],"planning":[]}';
-file_put_contents($root . '/.kaly-tests/failed.json', $structurallyCorruptHistory);
-$result = cli($root, ['--tests=tests', '--changed', '--plan']);
-checkSame(0, $result['exit'], 'Structurally corrupt failure history still widens --changed --plan.');
-checkContains('failure history is unreadable or invalid', $result['stderr'], 'Structural history corruption cannot narrow selection silently.');
-$result = cli($root, ['tests/Booking/Worker.test.php']);
-checkSame(1, $result['exit'], 'A restricted run still reports its own failure with corrupt history.');
-checkContains('Invalid failure history:', $result['stderr'], 'The restricted run reports the corrupt history.');
-checkSame($structurallyCorruptHistory, (string) file_get_contents($root . '/.kaly-tests/failed.json'), 'A restricted run cannot erase unreadable failure history.');
-file_put_contents($root . '/.kaly-tests/failed.json', $historyBefore);
-
-git($root, ['rm', 'tests/Booking/Worker.test.php']);
-git($root, ['rm', 'tests/resources.php']);
-git($root, ['commit', '-m', 'remove failing worker']);
-
-$result = cli($root, ['--tests=tests/Booking']);
-checkSame(0, $result['exit'], 'A restricted full run succeeds after removing the failure.');
-$marker = historyMarker($root);
-checkSame('worker_lifecycle', $marker['reasons'][0] ?? null, 'A restricted successful run keeps the marker.');
-
-file_put_contents($root . '/.kaly-tests/failed.json', $structurallyCorruptHistory);
-$result = cli($root, ['--tests=tests']);
-checkSame(0, $result['exit'], 'A full run succeeds after removing the failure.');
-checkContains('Invalid failure history rebuilt after a complete unrestricted validation:', $result['stderr'], 'Automatic corrupt-history reconstruction is explicit.');
-checkSame(null, historyMarker($root), 'A successful unrestricted full run clears the marker.');
-$rebuiltHistory = json_decode((string) file_get_contents($root . '/.kaly-tests/failed.json'), true);
-checkSame(2, $rebuiltHistory['version'] ?? null, 'A successful unrestricted full run rebuilds valid failure history.');
-checkSame([], $rebuiltHistory['failed'] ?? null, 'Rebuilt history contains only the validated failure state.');
-checkSame([], glob($root . '/.kaly-tests/*tmp-*') ?: [], 'History reconstruction leaves no temporary file.');
-
-[$root] = repository(true);
-put($root, 'tests/Booking/Skipped.test.php', <<<'PHP'
-<?php
-declare(strict_types=1);
-
-use function Kaly\Tests\test;
-
-return [
-    test('platform-specific behavior', function (): void {})->skip('not this platform'),
-];
-PHP);
-mkdir($root . '/.kaly-tests');
-file_put_contents($root . '/.kaly-tests/failed.json', $structurallyCorruptHistory);
-$result = cli($root, ['--tests=tests']);
-checkSame(0, $result['exit'], 'A successful run containing skips still exits successfully.');
-checkContains('Invalid failure history:', $result['stderr'], 'The skipped run still reports corrupt history.');
-check(!str_contains($result['stderr'], 'rebuilt after a complete unrestricted validation'), 'A run containing skips does not rebuild corrupt history.');
-checkSame($structurallyCorruptHistory, (string) file_get_contents($root . '/.kaly-tests/failed.json'), 'Skipped cases cannot authorize replacing corrupt history.');
-
-[$root] = repository(true);
-unlink($root . '/tests/selection.php');
-git($root, ['add', '-A']);
-git($root, ['commit', '-m', 'drop selection file']);
-
-$seed = new FailedHistory($root . '/.kaly-tests/failed.json');
-$seed->snapshot();
-$seed->update([], false, [], [], new RunOutcome('seed', ['worker_lifecycle'], false));
-
-$result = cli($root, ['--tests=tests/Booking']);
-checkSame(0, $result['exit'], 'A restricted run succeeds without a selection file.');
-$marker = historyMarker($root);
-checkSame('seed', $marker['runId'] ?? null, 'A restricted run cannot clear the marker without a selection file.');
-
-$result = cli($root, ['--tests=tests']);
-checkSame(0, $result['exit'], 'The default tests inventory succeeds without a selection file.');
-checkSame(null, historyMarker($root), 'The default tests inventory clears the marker without a selection file.');
 
 [$root] = repository(true);
 $reportPath = sys_get_temp_dir() . '/kaly-selection-report-' . bin2hex(random_bytes(5)) . '.json';
@@ -1527,7 +1178,6 @@ $plannedFiles = array_column($plan['tests'] ?? [], 'file');
 check(in_array('tests/Booking/Service.test.php', $plannedFiles, true), 'The plan lists the Booking test.');
 check(in_array('tests/Billing/Invoice.test.php', $plannedFiles, true), 'The plan lists the Billing test.');
 check(isset($plan['phases']['selectionMs'], $plan['phases']['discoveryMs'], $plan['phases']['planningMs']), 'The plan exposes its phases.');
-check(!is_file($root . '/.kaly-tests/failed.json'), '--plan does not create the failure history.');
 
 $result = cli($root, ['--tests=tests', '--requires=missing', '--plan', '--json=' . $planPath]);
 checkSame(0, $result['exit'], 'A filtered empty plan exits successfully.');
@@ -1652,48 +1302,6 @@ checkSame(
 );
 unlink($shapePath);
 
-// A report must never overwrite the failure history: a plan would poison the
-// store for the next --changed run and lose the failures to reselect. The
-// collision is rejected before anything is written, for plans and runs.
-$historyRoot = sys_get_temp_dir() . '/kaly-plan-history-' . bin2hex(random_bytes(5));
-mkdir($historyRoot, 0o777, true);
-SmokeState::$fixtures[] = $historyRoot;
-
-put($historyRoot, 'tests/Pass.test.php', <<<'PHP'
-<?php
-declare(strict_types=1);
-
-use function Kaly\Tests\expect;
-use function Kaly\Tests\test;
-
-return [
-    test('passes', function (): void {
-        expect(1)->toBe(1);
-    }),
-];
-PHP);
-$historyContent = "{\"sentinel\":true}\n";
-put($historyRoot, 'failed.json', $historyContent);
-
-$result = cli($historyRoot, ['--tests=tests', '--failed-history=failed.json', '--plan', '--json=failed.json']);
-checkSame(2, $result['exit'], 'A plan cannot overwrite the failure history.');
-checkContains('would overwrite the failure history', $result['stderr'], 'The collision is reported as a configuration error.');
-checkSame($historyContent, (string) file_get_contents($historyRoot . '/failed.json'), 'A rejected plan leaves the failure history untouched.');
-
-$result = cli($historyRoot, ['--tests=tests', '--failed-history=failed.json', '--filter=nomatch', '--plan', '--json=failed.json']);
-checkSame(2, $result['exit'], 'An empty plan cannot overwrite the failure history either.');
-
-$result = cli($historyRoot, ['--tests=tests', '--failed-history=failed.json', '--plan', '--json=./failed.json']);
-checkSame(2, $result['exit'], 'The collision check resolves relative path aliases.');
-
-$result = cli($historyRoot, ['--tests=tests', '--failed-history=failed.json', '--plan', '--json=plan.json']);
-checkSame(0, $result['exit'], 'A distinct report path is accepted.');
-checkSame($historyContent, (string) file_get_contents($historyRoot . '/failed.json'), 'A plan with a distinct report path leaves the history untouched.');
-unlink($historyRoot . '/plan.json');
-
-$result = cli($historyRoot, ['--tests=tests', '--failed-history=failed.json', '--junit=failed.json']);
-checkSame(2, $result['exit'], 'A run cannot overwrite the failure history with JUnit either.');
-
 [$fallbackRoot] = repository(true);
 put($fallbackRoot, 'composer.lock', "{\"changed\": true}\n");
 $result = cli($fallbackRoot, ['--tests=tests', '--changed', '--plan', '--json=' . $planPath]);
@@ -1734,200 +1342,6 @@ put($noGit, 'tests/Example.test.php', "<?php\n");
 $result = cli($noGit, ['--tests=tests', '--changed', '--plan']);
 checkSame(2, $result['exit'], '--changed outside a Git repository fails explicitly.');
 checkContains('Git', $result['stderr'], 'The Git failure is reported.');
-
-// ---------------------------------------------------------------------------
-// Failure history per composition
-// ---------------------------------------------------------------------------
-
-[$root] = repository(true);
-put($root, 'tests/Composition.test.php', <<<'PHP'
-<?php
-declare(strict_types=1);
-
-use function Kaly\Tests\expect;
-use function Kaly\Tests\test;
-
-return [
-    test('fails on purpose', function (): void {
-        expect(1)->toBe(2);
-    }),
-];
-PHP);
-put($root, 'tests/alt.resources.php', <<<'PHP'
-<?php
-declare(strict_types=1);
-
-use Kaly\Tests\Resource\ResourceDefinitions;
-
-return ResourceDefinitions::create();
-PHP);
-git($root, ['add', '-A']);
-git($root, ['commit', '-m', 'composition']);
-
-$result = cli($root, ['--tests=tests']);
-checkSame(1, $result['exit'], 'The default composition fails on the failing case.');
-check(is_file($root . '/.kaly-tests/failed.json'), 'The default composition uses the shared history.');
-check(
-    !is_dir($root . '/.kaly-tests/compositions'),
-    'The default composition creates no composition history.',
-);
-$shared = (string) file_get_contents($root . '/.kaly-tests/failed.json');
-checkContains('fails on purpose', $shared, 'The shared history records the failure.');
-
-$result = cli($root, ['--tests=tests', '--resources=tests/alt.resources.php']);
-checkSame(1, $result['exit'], 'The alternative composition fails on the same case.');
-$compositionMatches = glob($root . '/.kaly-tests/compositions/tests-alt.resources-*.json') ?: [];
-checkSame(1, count($compositionMatches), 'A non-conventional resources file gets its own history.');
-$composition = $compositionMatches[0];
-checkContains('fails on purpose', (string) file_get_contents($composition), 'The composition history records the failure.');
-checkSame($shared, (string) file_get_contents($root . '/.kaly-tests/failed.json'), 'The composition run leaves the shared history untouched.');
-
-put($root, 'config/db/one.php', <<<'PHP'
-<?php
-declare(strict_types=1);
-
-use Kaly\Tests\Resource\ResourceDefinitions;
-
-return ResourceDefinitions::create();
-PHP);
-put($root, 'config/db-one.php', <<<'PHP'
-<?php
-declare(strict_types=1);
-
-use Kaly\Tests\Resource\ResourceDefinitions;
-
-return ResourceDefinitions::create();
-PHP);
-$result = cli($root, ['--tests=tests', '--resources=config/db/one.php']);
-checkSame(1, $result['exit'], 'The slash composition fails on the same case.');
-$result = cli($root, ['--tests=tests', '--resources=config/db-one.php']);
-checkSame(1, $result['exit'], 'The hyphenated composition fails on the same case.');
-checkSame(
-    2,
-    count(glob($root . '/.kaly-tests/compositions/config-db-one-*.json') ?: []),
-    'Slash and hyphen composition aliases never share a failure-history file.',
-);
-
-put($root, 'config/cache', <<<'PHP'
-<?php
-declare(strict_types=1);
-
-use Kaly\Tests\Resource\ResourceDefinitions;
-
-return ResourceDefinitions::create();
-PHP);
-put($root, 'config/cache.php', <<<'PHP'
-<?php
-declare(strict_types=1);
-
-use Kaly\Tests\Resource\ResourceDefinitions;
-
-return ResourceDefinitions::create();
-PHP);
-$result = cli($root, ['--tests=tests', '--resources=config/cache']);
-checkSame(1, $result['exit'], 'The extensionless composition fails on the same case.');
-$result = cli($root, ['--tests=tests', '--resources=config/cache.php']);
-checkSame(1, $result['exit'], 'The PHP-suffixed composition fails on the same case.');
-checkSame(
-    2,
-    count(glob($root . '/.kaly-tests/compositions/config-cache-*.json') ?: []),
-    'Extensionless and PHP-suffixed compositions never share a failure-history file.',
-);
-
-$result = cli($root, ['--tests=tests', '--failed-history=var/custom.json']);
-checkSame(1, $result['exit'], 'The explicit history run fails on the same case.');
-check(is_file($root . '/var/custom.json'), 'An explicit --failed-history wins over the composition path.');
-
-[$preferencesRoot] = repository(true);
-put($preferencesRoot, 'tests/Failure.test.php', <<<'PHP'
-    <?php
-
-    return \Kaly\Tests\test('fails', static function (): void {
-        \Kaly\Tests\expect(false)->toBeTrue();
-    });
-    PHP);
-put($preferencesRoot, 'tests/config.php', '<?php return ["failedHistory" => false];');
-$result = cli($preferencesRoot, ['--tests=tests']);
-checkSame(1, $result['exit'], 'The configured run still executes and reports the failure.');
-check(!is_file($preferencesRoot . '/.kaly-tests/failed.json'), 'Project configuration disables the history store.');
-$result = cli($preferencesRoot, ['--failed-history']);
-checkSame(1, $result['exit'], 'Explicit history does not change the test result.');
-$preferencesHistory = $preferencesRoot . '/.kaly-tests/failed.json';
-check(is_file($preferencesHistory), 'A bare --failed-history enables the default store.');
-$result = cli($preferencesRoot, ['--failed-history=custom.json']);
-checkSame(1, $result['exit'], 'A custom history path does not change the test result.');
-check(is_file($preferencesRoot . '/custom.json'), 'A history path enables the custom store.');
-$result = cli($preferencesRoot, ['--failed-history=disabled.json', '--no-failed-history']);
-checkSame(1, $result['exit'], 'Disabling explicit history leaves the test result intact.');
-check(!is_file($preferencesRoot . '/disabled.json'), 'The disable flag still prevents writing an explicit path.');
-$result = cli($preferencesRoot, ['--json=tests/config.php']);
-checkSame(2, $result['exit'], 'A report cannot overwrite the preferences.');
-put($preferencesRoot, 'tests/config.php', '<?php return ["failedHistory" => null];');
-$result = cli($preferencesRoot, []);
-checkSame(2, $result['exit'], 'An invalid preference fails the invocation.');
-checkContains(
-    'failedHistory must be a boolean',
-    $result['stderr'],
-    'The configuration error identifies the preference.',
-);
-$result = cli($preferencesRoot, ['--help']);
-checkSame(0, $result['exit'], 'Help is available even with invalid preferences.');
-
-// The resolved file decides, not the way the command is typed.
-put($root, 'tests/resources.php', <<<'PHP'
-<?php
-declare(strict_types=1);
-
-use Kaly\Tests\Resource\ResourceDefinitions;
-
-return ResourceDefinitions::create();
-PHP);
-git($root, ['add', '-A']);
-git($root, ['commit', '-m', 'main resources file']);
-
-$result = cli($root, ['--tests=tests']);
-checkSame(1, $result['exit'], 'The main resources file run fails on the same case.');
-check(
-    !is_file($root . '/.kaly-tests/compositions/tests-resources.json'),
-    'An implicitly resolved main resources file keeps the shared history.',
-);
-
-$result = cli($root, ['--tests=tests', '--resources=tests/resources.php']);
-check(
-    !is_file($root . '/.kaly-tests/compositions/tests-resources.json'),
-    'An explicitly passed main resources file keeps the same shared history.',
-);
-
-put($root, 'tests/Nested/Ok.test.php', <<<'PHP'
-<?php
-declare(strict_types=1);
-
-use function Kaly\Tests\expect;
-use function Kaly\Tests\test;
-
-return [
-    test('nested passes', function (): void {
-        expect(1)->toBe(1);
-    }),
-];
-PHP);
-put($root, 'tests/Nested/resources.php', <<<'PHP'
-<?php
-declare(strict_types=1);
-
-use Kaly\Tests\Resource\ResourceDefinitions;
-
-return ResourceDefinitions::create();
-PHP);
-git($root, ['add', '-A']);
-git($root, ['commit', '-m', 'nested resources file']);
-
-$result = cli($root, ['--tests=tests/Nested']);
-checkSame(0, $result['exit'], 'The nested inventory run succeeds.');
-check(
-    count(glob($root . '/.kaly-tests/compositions/tests-Nested-resources-*.json') ?: []) === 1,
-    'A nested resources file is a distinct composition, implicit or not.',
-);
 
 // ---------------------------------------------------------------------------
 // Exact-file selection maps
@@ -2012,7 +1426,7 @@ return [
     }),
 ];
 PHP);
-$result = cli($root, ['--tests=tests', '--no-failed-history']);
+$result = cli($root, ['--tests=tests']);
 check($result['exit'] !== 0, 'A successful exit inside a test cannot mask a failed run.');
 checkContains('exited before completion', $result['stderr'], 'The incomplete sequential run is explicit.');
 

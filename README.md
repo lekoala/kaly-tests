@@ -257,23 +257,6 @@ Use this to reproduce or inspect behavior. When a probe reveals a defect worth
 protecting, add the smallest durable regression test in the runner that owns
 your permanent suite.
 
-## Experimental incremental validation
-
-`--incremental` is an opt-in development workflow that remembers complete
-successful test-file validation in a local store and revalidates files affected
-by workspace changes:
-
-```sh
-vendor/bin/kaly-tests --incremental
-vendor/bin/kaly-tests --incremental --workers=4
-```
-
-It reuses the ordinary selection mappings, planner, resource composition and
-execution engine. The default invocation still executes freshly; periodic full
-fresh validation remains the integration safety net. Reused results are reported
-explicitly and never become fresh execution records. See
-[Experimental incremental validation](docs/incremental-validation.md).
-
 ## Progressive adoption
 
 Kaly Tests can run next to PHPUnit, Pest or another existing runner. Start by
@@ -293,7 +276,6 @@ includes when introducing the first tests. See [Analyze tests with Mago](docs/ge
 - [Workspace selection](docs/selection.md) — changed-file selection, planning and targeting
 - [Exploration](docs/exploration.md) — temporary verification with `Runtime`
 - [Test catalogs](docs/catalog.md) — optional lightweight specifications and implementation completeness
-- [Incremental validation](docs/incremental-validation.md) — experimental local validation reuse
 - [Targeted mutation proof](docs/mutation-proof.md) — operator challenges for focused tests
 - [PSR-7 assertions](docs/http-assertions.md) — optional response expectations
 - [Semantic web testing](docs/web-testing.md) — in-process documents, forms and navigation

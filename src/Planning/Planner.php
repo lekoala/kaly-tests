@@ -81,7 +81,7 @@ final class Planner
             }
 
             if ($duplicate !== null) {
-                // Two final ids must never share a failure-history entry.
+                // Two final identities must never collide in one plan.
                 // Refuse the later definition before anything is executed.
                 $errors[] = [
                     'id' => $test->id,

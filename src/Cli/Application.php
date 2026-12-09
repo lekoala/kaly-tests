@@ -35,9 +35,7 @@ use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Resource\RunContext;
 use Kaly\Tests\Resource\WorkerContext;
 use Kaly\Tests\Selection\ChangedSelector;
-use Kaly\Tests\Selection\FailedHistory;
 use Kaly\Tests\Selection\GitChanges;
-use Kaly\Tests\Selection\RunOutcome;
 use Kaly\Tests\Selection\Selection;
 use Kaly\Tests\Selection\SelectionConfig;
 use Kaly\Tests\Selection\SelectionReporter;
@@ -106,8 +104,6 @@ use const STDOUT;
  *   bootstrap: ?string,
  *   changed: bool,
  *   changedRef: ?string,
- *   failedHistory: ?string,
- *   noFailedHistory: ?bool,
  *   filter: ?string,
  *   without: list<string>,
  *   requires: list<string>,
@@ -117,8 +113,6 @@ use const STDOUT;
  *   workers: int,
  *   workerTimeout: int,
  *   workerDir: ?string,
- *   allowRisky: bool,
- *   incremental: bool,
  *   events: ?string,
  *   progress: bool,
  *   target: ?string,
@@ -194,31 +188,6 @@ final class Application
 
         $this->validatePaths($options);
 
-        // Capture the incremental baseline before any project PHP definition or
-        // bootstrap is loaded. Otherwise a file changed during definition loading
-        // could be hashed in its new form while its old closure is executed.
-        $incrementalStatePath = $this->absolute('.kaly-tests/incremental.json');
-        $incrementalSnapshot = null;
-        $incrementalSnapshotExclusions = [];
-        if ($options['incremental']) {
-            $incrementalSnapshotExclusions = $this->incrementalArtifactExclusions($options, $incrementalStatePath);
-
-            try {
-                $incrementalSnapshot = \Kaly\Tests\Incremental\ProjectSnapshot::read($this->root, $incrementalSnapshotExclusions);
-            } catch (\Kaly\Tests\Selection\SelectionError $error) {
-                throw new InvalidArgumentException('--incremental requires a usable Git worktree. ' . $error->getMessage(), 0, $error);
-            }
-
-            $externalLinks = \Kaly\Tests\Incremental\ProjectSnapshot::externalLinks($incrementalSnapshot);
-
-            if ($externalLinks !== []) {
-                throw new InvalidArgumentException(
-                    '--incremental refuses reusable validation across uncontrolled symlinks: '
-                    . implode(', ', $externalLinks),
-                );
-            }
-        }
-
         $catalog = null;
         $catalogPath = null;
         $catalogAbsolutePath = null;
@@ -277,8 +246,6 @@ final class Application
             $this->loadBootstrap($bootstrapPath);
         }
 
-        $historyEnabled = $this->loadFailedHistoryPreference($this->absolute('tests/config.php'));
-
         $definitionContext = $this->definitionContext($options);
         $resourcesPath = $this->resolveDefinitionFile(
             $options['resources'],
@@ -296,7 +263,7 @@ final class Application
 
         // A changed definition file must invalidate the selection even when it
         // was passed explicitly or lives above the test directory.
-        $selectionConfig = $selectionConfig->invalidateOn('tests/config.php', ...$this->invalidationInputs(
+        $selectionConfig = $selectionConfig->invalidateOn(...$this->invalidationInputs(
             $bootstrapPath,
             $resourcesPath,
             $selectionPath,
@@ -320,33 +287,8 @@ final class Application
 
         $targeted = $targetFile !== null || $scenarioId !== null;
         $selection = null;
-        $historyPath = $this->historyPath($options['failedHistory'], $resourcesPath);
 
-        if ($catalogAbsolutePath !== null && $this->samePath($historyPath, $catalogAbsolutePath)) {
-            throw new InvalidArgumentException('The failure-history path would overwrite the active catalog. Choose another catalog or history path.');
-        }
-
-        // The history is read for selection and written by the run. A report
-        // path that resolves to it would destroy the store, and a plan would
-        // poison it for the next --changed run. Reject before anything is read
-        // or written, whether or not this invocation uses the history.
-        $this->assertOutputsDoNotOverwriteHistory(
-            $options['json'],
-            $options['plan'] ? null : $options['junit'],
-            $options['events'],
-            $historyPath,
-        );
-
-        $this->assertOutputsDoNotOverwriteIncrementalState(
-            $options['json'],
-            $options['plan'] ? null : $options['junit'],
-            $options['events'],
-        );
-
-        $protectedInputs = [
-            'tests/config.php' => $this->absolute('tests/config.php'),
-        ];
-
+        $protectedInputs = [];
         foreach ([
             'the project bootstrap' => $bootstrapPath,
             'the resource definitions' => $resourcesPath,
@@ -389,20 +331,6 @@ final class Application
             ]);
         }
 
-        $noFailedHistory = $options['noFailedHistory'] ?? ($options['failedHistory'] === null && !$historyEnabled);
-        $history = $noFailedHistory || $options['catalogCheck']
-            ? null
-            : new FailedHistory($historyPath);
-        $history?->snapshot();
-
-        // --plan is a read-only view: it may read the failure history for
-        // selection, but it must not rewrite it.
-        if ($history !== null && !$options['plan'] && !$targeted) {
-            foreach ($history->pruneMissingFiles($this->root) as $id) {
-                fwrite(STDERR, 'kaly-tests: removed missing previous failure: ' . $id . "\n");
-            }
-        }
-
         // Module conventions, maps and module dependencies still come from the
         // selection file; only the inventory start point is narrowed here.
         $discoveryPaths = $targetFile !== null ? [$targetFile] : $inventoryDirectories;
@@ -421,42 +349,13 @@ final class Application
             $selectionStartedAt = hrtime(true);
             $changes = (new GitChanges())->read($this->root, $options['changedRef']);
             $selector = new ChangedSelector($selectionConfig, $inventoryDirectories);
-            $marker = $history?->marker();
-
-            if ($marker !== null) {
-                // A partial run cannot prove what it executed. Widen the
-                // selection, but keep --tests and filters: they still prevent
-                // this invocation from clearing the marker.
-                $selection = $selector->fullSelection(
-                    $changes,
-                    'previous run was incomplete: ' . implode(', ', $marker['reasons']),
-                    $this->root,
-                );
-                fwrite(STDERR, sprintf(
-                    'kaly-tests: previous run %s was incomplete; running the full selection.' . "\n",
-                    $marker['runId'],
-                ));
-            } elseif ($history?->warning !== null) {
-                $selection = $selector->fullSelection(
-                    $changes,
-                    'failure history is unreadable or invalid',
-                    $this->root,
-                );
-                fwrite(STDERR, 'kaly-tests: failure history is unreadable or invalid; running the full selection.' . "\n");
-            } else {
-                $previousFailures = $history?->testIds() ?? [];
-                $selection = $selector->select($changes, $previousFailures, $this->root);
-            }
+            $selection = $selector->select($changes, [], $this->root);
 
             $selectionMs = (hrtime(true) - $selectionStartedAt) / 1_000_000;
 
             // Diagnostics stay off stdout, so a test that sends headers is not
             // affected by the selection report printed before execution.
             fwrite(STDERR, (new SelectionReporter())->report($selection));
-
-            if ($history?->warning !== null) {
-                fwrite(STDERR, 'kaly-tests: ' . $history->warning . "\n");
-            }
 
             if ($selection->isEmpty()) {
                 $emptyReason = $selection->changes === [] ? 'no_workspace_changes' : 'no_relevant_changes';
@@ -493,7 +392,6 @@ final class Application
                     'missing' => 0,
                     'planningErrors' => 0,
                     'runtimeErrors' => 0,
-                    'reused' => 0,
                 ]);
 
                 return $this->exitWithEventReportingStatus(0, $eventStream);
@@ -607,24 +505,9 @@ final class Application
                 'missing' => 0,
                 'planningErrors' => 0,
                 'runtimeErrors' => 0,
-                'reused' => 0,
             ]);
 
             return $this->exitWithEventReportingStatus(1, $eventStream);
-        }
-
-        if ($history !== null && !$options['plan']) {
-            $discoveredFiles = [];
-            $baseIds = [];
-
-            foreach ($tests as $test) {
-                $discoveredFiles[] = $test->file;
-                $baseIds[] = $test->id;
-            }
-
-            foreach ($history->pruneUnknownTests($discoveredFiles, $baseIds) as $id) {
-                fwrite(STDERR, 'kaly-tests: removed obsolete previous failure: ' . $id . "\n");
-            }
         }
 
         $planningStartedAt = hrtime(true);
@@ -735,7 +618,6 @@ final class Application
                 'missing' => 0,
                 'planningErrors' => 0,
                 'runtimeErrors' => 0,
-                'reused' => 0,
             ]);
 
             return $this->exitWithEventReportingStatus($emptyExitCode, $eventStream);
@@ -771,7 +653,6 @@ final class Application
                 'counts' => ['passed' => 0, 'failed' => 0, 'error' => 0, 'skipped' => 0, 'risky' => 0],
                 'assertions' => 0,
                 'missing' => 0,
-                'reused' => 0,
                 'emptyReason' => null,
                 'cases' => $plannedCaseCount,
             ]);
@@ -781,91 +662,11 @@ final class Application
 
         $executionPlans = $plans;
         $expectedIds = [];
-        $incremental = null;
-        $incrementalState = null;
-        $incrementalDecision = null;
-        $incrementalReusedResults = [];
-        /** @var list<string>|null $executionExpectedIds */
-        $executionExpectedIds = null;
 
-        if ($options['incremental']) {
-            if ($options['changed'] || $options['plan'] || $options['filter'] !== null || $targeted) {
-                throw new InvalidArgumentException('--incremental cannot be combined with --changed, --plan, --filter or targeted execution.');
+        foreach ($plans as $plan) {
+            foreach ($plan->cases as $case) {
+                $expectedIds[] = $case->id;
             }
-
-            foreach ($plans as $plan) {
-                foreach ($plan->cases as $case) {
-                    $expectedIds[] = $case->id;
-                }
-            }
-
-            $compatibilityFile = $this->absolute('tests/incremental.php');
-            $compatibility = is_file($compatibilityFile) ? require $compatibilityFile : [];
-            if (!is_array($compatibility)) {
-                throw new InvalidArgumentException('tests/incremental.php must return an array compatibility contract.');
-            }
-
-            $compositionWithout = $options['without'];
-            $compositionRequires = $options['requires'];
-            sort($compositionWithout);
-            sort($compositionRequires);
-            $compatibility['composition'] = hash('sha256', json_encode([
-                'resources' => $resourcesPath === null ? null : $this->relativeToRoot($resourcesPath),
-                'bootstrap' => $bootstrapPath === null ? null : $this->relativeToRoot($bootstrapPath),
-                'selection' => $selectionPath === null ? null : $this->relativeToRoot($selectionPath),
-                'tests' => $inventoryDirectories,
-                'without' => $compositionWithout,
-                'requires' => $compositionRequires,
-            ], JSON_THROW_ON_ERROR));
-
-            $statePath = $incrementalStatePath;
-            $incremental = new \Kaly\Tests\Incremental\IncrementalValidation($this->root, $statePath, $incrementalSnapshotExclusions);
-            $incrementalState = $incremental->begin($compatibility, $incrementalSnapshot);
-            $scopeFiles = array_values(array_unique(array_map(static fn (TestPlan $plan): string => $plan->file, $plans)));
-            $expectedCasesByFile = [];
-            foreach ($plans as $plan) {
-                foreach ($plan->cases as $case) {
-                    $expectedCasesByFile[$plan->file][] = $case->id;
-                }
-            }
-            $selector = new ChangedSelector($selectionConfig, $inventoryDirectories);
-            $incrementalDecision = $incremental->decide(
-                $incrementalState,
-                $selector,
-                $scopeFiles,
-                $expectedCasesByFile,
-                $history?->testIds() ?? [],
-                $history?->marker() !== null,
-            );
-            $affected = array_fill_keys($incrementalDecision['affected'], true);
-            $executionExpectedIds = [];
-
-            if ($incrementalDecision['affected'] !== $scopeFiles) {
-                $executionPlans = array_values(array_filter(
-                    $plans,
-                    static fn (TestPlan $plan): bool => isset($affected[$plan->file]),
-                ));
-            }
-            foreach ($executionPlans as $plan) {
-                foreach ($plan->cases as $case) {
-                    $executionExpectedIds[] = $case->id;
-                }
-            }
-
-            $incrementalReusedResults = $incremental->reusedResults(
-                $incrementalDecision['records'],
-                $incrementalDecision['reusable'],
-            );
-        } else {
-            foreach ($plans as $plan) {
-                foreach ($plan->cases as $case) {
-                    $expectedIds[] = $case->id;
-                }
-            }
-        }
-
-        if ($executionExpectedIds === null) {
-            $executionExpectedIds = $expectedIds;
         }
 
         $progress = $options['progress']
@@ -884,7 +685,6 @@ final class Application
                 'workerId' => $case->workerId,
                 'assertions' => $case->assertions,
                 'durationMs' => $case->durationMs,
-                'evidenceStatus' => $case->evidenceReused ? 'validation-reuse' : 'executed',
                 'message' => $case->message,
                 'location' => $case->location,
                 'definitionLocation' => JsonReporter::normalizeLocation($case->definitionLocation, $this->root),
@@ -901,12 +701,6 @@ final class Application
         };
 
         $progress?->start();
-
-        if ($recordCaseResult !== null) {
-            foreach ($incrementalReusedResults as $reusedResult) {
-                $recordCaseResult($reusedResult);
-            }
-        }
 
         $executionStartedAt = hrtime(true);
         $this->executionIncomplete = true;
@@ -961,20 +755,6 @@ final class Application
         $executedResults = $raw->results;
         $runtimeErrors = $raw->runtimeErrors;
 
-        if ($incrementalReusedResults !== []) {
-            $executedResults = array_merge($incrementalReusedResults, $executedResults);
-            $caseOrder = [];
-            foreach ($plans as $plan) {
-                foreach ($plan->cases as $case) {
-                    $caseOrder[$case->id] = count($caseOrder);
-                }
-            }
-            usort(
-                $executedResults,
-                static fn (TestResult $left, TestResult $right): int => ($caseOrder[$left->id] ?? PHP_INT_MAX) <=> ($caseOrder[$right->id] ?? PHP_INT_MAX),
-            );
-        }
-
         $result = new RunResult(
             $executedResults,
             $effectiveErrors,
@@ -989,85 +769,6 @@ final class Application
 
         $progress?->finish(count($result->missingIds()));
 
-        if ($incremental !== null && $incrementalState !== null && $incrementalDecision !== null) {
-            $environment = $incrementalState['environment'];
-            $environment['runId'] = $this->runId;
-            $environmentSatisfied = $incrementalState['environmentSatisfied'];
-            $published = false;
-            if ($environmentSatisfied && $result->isSuccessful($options['allowRisky'])) {
-                $published = $incremental->publish($incrementalState, $incrementalDecision, $raw->results, $executionExpectedIds, $environment);
-            }
-
-            if (!$published && $environmentSatisfied && $result->isSuccessful($options['allowRisky'])) {
-                $runtimeErrors[] = ['id' => '<incremental>', 'message' => 'Incremental validation state was not updated because validation inputs changed during execution.'];
-                $result = new RunResult(
-                    $result->results,
-                    $result->planningErrors,
-                    $result->durationMs,
-                    $result->workerResources,
-                    $runtimeErrors,
-                    $result->expectedIds,
-                    $result->runContext,
-                    $result->workers,
-                    $result->resourceStats,
-                );
-            }
-            $incremental->finish();
-        }
-
-        if ($history !== null) {
-            $statuses = [];
-
-            foreach ($result->results as $case) {
-                // A validation reuse is not fresh execution evidence. It must not erase
-                // a failure recorded by another run while this one was active.
-                if ($case->evidenceReused) {
-                    continue;
-                }
-
-                $statuses[$case->id] = $case->status;
-            }
-
-            $planningErrorIds = [];
-            $plannedIds = [];
-
-            foreach ($effectiveErrors as $error) {
-                $planningErrorIds[] = $error['id'];
-            }
-
-            foreach ($plans as $plan) {
-                $plannedIds[] = $plan->id;
-            }
-
-            $incompleteReasons = [];
-
-            if ($raw->runtimeErrors !== []) {
-                $incompleteReasons[] = 'worker_lifecycle';
-            }
-
-            if (!$result->isComplete()) {
-                $incompleteReasons[] = 'missing_results';
-            }
-
-            $fullSelection = !$options['changed'] || ($selection !== null && $selection->fullRun);
-
-            // Only a complete, successful, unrestricted and unfiltered run
-            // covering the whole inventory may clear the incomplete marker.
-            $mayClear = $result->isSuccessful($options['allowRisky'])
-                && $result->validationReusedCount() === 0
-                && $scope['inventoryRestricted'] === false
-                && !$scope['filtered']
-                && $fullSelection;
-
-            $outcome = new RunOutcome($this->runId, $incompleteReasons, $mayClear);
-
-            $history->update($statuses, $options['allowRisky'], $planningErrorIds, $plannedIds, $outcome);
-
-            if ($history->warning !== null) {
-                fwrite(STDERR, 'kaly-tests: ' . $history->warning . "\n");
-            }
-        }
-
         $phases = [
             'selectionMs' => $selectionMs,
             'discoveryMs' => $discoveryMs,
@@ -1079,7 +780,7 @@ final class Application
         ];
 
         $reporter = new TextReporter();
-        fwrite(STDOUT, $reporter->report($result, $options['allowRisky'], $catalogCaseMetadata, $options['slowest']));
+        fwrite(STDOUT, $reporter->report($result, $catalogCaseMetadata, $options['slowest']));
         fwrite(STDOUT, $reporter->phasesLine($phases) . "\n");
 
         if ($options['json'] !== null) {
@@ -1092,22 +793,21 @@ final class Application
         if ($options['junit'] !== null) {
             $this->writeFile(
                 $options['junit'],
-                (new JUnitReporter())->report($result, $options['allowRisky']),
+                (new JUnitReporter())->report($result),
                 'JUnit XML report',
             );
         }
 
-        $exitCode = $result->exitCode($options['allowRisky']);
+        $exitCode = $result->exitCode();
         $counts = $result->counts();
         $eventStream?->emit('run:finish', [
             'exitCode' => $exitCode,
-            'successful' => $result->isSuccessful($options['allowRisky']),
+            'successful' => $result->isSuccessful(),
             'counts' => $counts,
             'assertions' => $result->assertions(),
             'missing' => count($result->missingIds()),
             'planningErrors' => count($effectiveErrors),
             'runtimeErrors' => count($result->runtimeErrors),
-            'reused' => $result->validationReusedCount(),
             'emptyReason' => null,
             'cases' => count($expectedIds),
         ]);
@@ -1139,9 +839,7 @@ final class Application
      *   bootstrap: ?string,
      *   changed: bool,
      *   changedRef: ?string,
-     *   failedHistory: ?string,
-     *   noFailedHistory: ?bool,
-     *   filter: ?string,
+             *   filter: ?string,
      *   without: list<string>,
      *   requires: list<string>,
      *   plan: bool,
@@ -1150,9 +848,7 @@ final class Application
      *   workers: int,
      *   workerTimeout: int,
      *   workerDir: ?string,
-     *   allowRisky: bool,
-     *   incremental: bool,
-     *   events: ?string,
+             *   events: ?string,
      *   progress: bool,
      *   target: ?string,
      *   targetLine: ?int,
@@ -1180,8 +876,6 @@ final class Application
             'bootstrap' => null,
             'changed' => false,
             'changedRef' => null,
-            'failedHistory' => null,
-            'noFailedHistory' => null,
             'filter' => null,
             'without' => [],
             'requires' => [],
@@ -1191,8 +885,6 @@ final class Application
             'workers' => 1,
             'workerTimeout' => WorkerPool::DEFAULT_WORKER_TIMEOUT,
             'workerDir' => null,
-            'allowRisky' => false,
-            'incremental' => false,
             'events' => null,
             'progress' => false,
             'target' => null,
@@ -1215,11 +907,6 @@ final class Application
                 continue;
             }
 
-            if ($argument === '--allow-risky') {
-                $options['allowRisky'] = true;
-                continue;
-            }
-
             if ($argument === '--changed') {
                 $options['changed'] = true;
                 $options['changedRef'] = null;
@@ -1231,22 +918,6 @@ final class Application
                 $options['changedRef'] = substr($argument, 10);
                 continue;
             }
-
-            if ($argument === '--failed-history') {
-                $options['noFailedHistory'] = false;
-                continue;
-            }
-
-            if ($argument === '--no-failed-history') {
-                $options['noFailedHistory'] = true;
-                continue;
-            }
-
-            if ($argument === '--incremental') {
-                $options['incremental'] = true;
-                continue;
-            }
-
 
             if ($argument === '--help' || $argument === '-h') {
                 $options['help'] = true;
@@ -1279,11 +950,6 @@ final class Application
 
             if (str_starts_with($argument, '--bootstrap=')) {
                 $options['bootstrap'] = $this->pathValue($argument, 12, '--bootstrap');
-                continue;
-            }
-
-            if (str_starts_with($argument, '--failed-history=')) {
-                $options['failedHistory'] = $this->pathValue($argument, 17, '--failed-history');
                 continue;
             }
 
@@ -1402,10 +1068,6 @@ final class Application
             throw new InvalidArgumentException('A positional test target cannot be combined with --id.');
         }
 
-        if ($options['incremental'] && ($options['changed'] || $options['plan'] || $options['filter'] !== null || $targeted)) {
-            throw new InvalidArgumentException('--incremental cannot be combined with --changed, --plan, --filter or targeted execution.');
-        }
-
         if ($targeted && $options['changed']) {
             throw new InvalidArgumentException('A positional test target or --id cannot be combined with --changed.');
         }
@@ -1467,9 +1129,6 @@ final class Application
                 '--junit' => $options['junit'] !== null,
                 '--events' => $options['events'] !== null,
                 '--progress' => $options['progress'],
-                '--incremental' => $options['incremental'],
-                '--allow-risky' => $options['allowRisky'],
-                '--failed-history' => $options['failedHistory'] !== null || $options['noFailedHistory'] === false,
                 '--worker-timeout' => $options['workerTimeoutExplicit'],
                 '--slowest' => $options['slowestExplicit'],
             ] as $option => $used) {
@@ -1491,13 +1150,6 @@ final class Application
             '--junit' => $options['junit'],
             '--events' => $options['events'],
         ];
-        $configPath = $this->absolute('tests/config.php');
-        foreach ($reportOutputs + ['--failed-history' => $options['failedHistory']] as $option => $path) {
-            if ($path !== null && $this->samePath($this->absolute($path), $configPath)) {
-                throw new InvalidArgumentException($option . ' would overwrite tests/config.php. Choose another path.');
-            }
-        }
-
         $seenOutputs = [];
 
         foreach ($reportOutputs as $option => $path) {
@@ -1525,9 +1177,7 @@ final class Application
 
         foreach ($reportOutputs as $option => $path) {
             if ($path !== null) {
-                $this->outputPathGuard->validate($path, $option, [
-                    'tests/config.php' => $configPath,
-                ]);
+                $this->outputPathGuard->validate($path, $option);
             }
         }
 
@@ -2018,27 +1668,6 @@ final class Application
         return $resources;
     }
 
-    private function loadFailedHistoryPreference(string $absolute): bool
-    {
-        if (!is_file($absolute)) {
-            return true;
-        }
-
-        $config = (static fn(string $file): mixed => require $file)($absolute);
-        if (!is_array($config) || array_diff(array_keys($config), ['failedHistory']) !== []) {
-            throw new InvalidArgumentException(
-                'tests/config.php must return an array with only the optional failedHistory key.',
-            );
-        }
-
-        $config += ['failedHistory' => true];
-        if (!is_bool($config['failedHistory'])) {
-            throw new InvalidArgumentException('tests/config.php: failedHistory must be a boolean.');
-        }
-
-        return $config['failedHistory'];
-    }
-
     private function loadSelection(?string $absolute): SelectionConfig
     {
         if ($absolute === null) {
@@ -2140,125 +1769,6 @@ final class Application
         }
 
         return $normalized;
-    }
-
-    /**
-     * The failure history store for this invocation.
-     *
-     * A composition is the resources file that was actually resolved, not the
-     * way the command was typed: an implicit `tests/resources.php` and an
-     * explicit `--resources=tests/resources.php` share the main store, and two
-     * different files never share one. A failure in one composition cannot
-     * masquerade as a failure of another, and a green run cannot erase the
-     * failures of the other. `--failed-history` always wins.
-     */
-    private function historyPath(?string $explicit, ?string $resourcesPath): string
-    {
-        if ($explicit !== null) {
-            return $this->absolute($explicit);
-        }
-
-        if ($resourcesPath === null) {
-            return $this->absolute('.kaly-tests/failed.json');
-        }
-
-        $main = $this->normalizePath($this->absolute('tests/resources.php'));
-
-        if ($this->normalizePath($resourcesPath) === $main) {
-            return $this->absolute('.kaly-tests/failed.json');
-        }
-
-        return $this->absolute('.kaly-tests/compositions/' . $this->compositionSlug($resourcesPath) . '.json');
-    }
-
-    /**
-     * Reject a report path that resolves to the failure history.
-     *
-     * A plan would replace the store with a planning document, and the next
-     * --changed run would silently ignore corrupted history. A run would
-     * overwrite the history it just wrote. Existing files and symlinked parent
-     * directories are resolved when detectable.
-     */
-    private function assertOutputsDoNotOverwriteHistory(
-        ?string $json,
-        ?string $junit,
-        ?string $events,
-        string $historyPath,
-    ): void {
-        $outputs = [
-            '--json' => $json,
-            '--junit' => $junit,
-            '--events' => $events,
-        ];
-
-        foreach ($outputs as $option => $path) {
-            if ($path === null || !$this->samePath($this->absolute($path), $historyPath)) {
-                continue;
-            }
-
-            throw new InvalidArgumentException(sprintf(
-                '%s would overwrite the failure history at %s. Choose another report path.',
-                $option,
-                $historyPath,
-            ));
-        }
-    }
-
-    /**
-     * Operational artifacts are runner outputs, not project validation inputs.
-     *
-     * @param CliOptions $options
-     * @return list<string>
-     */
-    private function incrementalArtifactExclusions(array $options, string $statePath): array
-    {
-        $candidates = [$statePath, $this->absolute('.kaly-tests/failed.json')];
-
-        foreach (['json', 'junit', 'events', 'failedHistory'] as $key) {
-            if (is_string($options[$key])) {
-                $candidates[] = $this->absolute($options[$key]);
-            }
-        }
-
-        $exclusions = [];
-        $root = rtrim($this->normalizePath($this->root), '/');
-
-        foreach ($candidates as $candidate) {
-            $candidate = $this->normalizePath($candidate);
-
-            if (str_starts_with($candidate, $root . '/')) {
-                $relative = substr($candidate, strlen($root) + 1);
-                $exclusions[$relative] = true;
-            }
-        }
-
-        return array_keys($exclusions);
-    }
-
-    /** Protect the local incremental state and its lock from report outputs. */
-    private function assertOutputsDoNotOverwriteIncrementalState(
-        ?string $json,
-        ?string $junit,
-        ?string $events,
-    ): void {
-        $outputs = [
-            '--json' => $json,
-            '--junit' => $junit,
-            '--events' => $events,
-        ];
-        $statePath = $this->absolute('.kaly-tests/incremental.json');
-        $lockPath = $statePath . '.lock';
-
-        foreach ($outputs as $option => $path) {
-            if ($path === null) {
-                continue;
-            }
-
-            $absolute = $this->absolute($path);
-            if ($this->samePath($absolute, $statePath) || $this->samePath($absolute, $lockPath)) {
-                throw new InvalidArgumentException($option . ' would overwrite the incremental validation state. Choose another report path.');
-            }
-        }
     }
 
     /**
@@ -2523,7 +2033,7 @@ final class Application
                 : $emptyResult;
             $this->writeFile(
                 $junit,
-                (new JUnitReporter())->report($junitResult, false),
+                (new JUnitReporter())->report($junitResult),
                 'JUnit XML report',
             );
         }
@@ -2584,7 +2094,7 @@ final class Application
         $targeted = $options['target'] !== null || $options['id'] !== null;
 
         return [
-            'selection' => $targeted ? 'targeted' : ($options['changed'] ? 'changed' : ($options['incremental'] ? 'incremental' : 'full')),
+            'selection' => $targeted ? 'targeted' : ($options['changed'] ? 'changed' : 'full'),
             'inventoryRestricted' => $targeted || !$this->sameDirectories($inventoryDirectories, $config->testDirectories()),
             'filtered' => $options['filter'] !== null
                 || $options['without'] !== []
@@ -2647,10 +2157,6 @@ Usage: kaly-tests [options] [FILE[:LINE]]
   --resources=FILE      Resource definitions (default: <tests>/resources.php)
   --selection=FILE      Selection configuration (default: <tests>/selection.php)
   --changed[=REF]       Run tests affected by workspace changes (or changes since REF)
-  --failed-history      Enable failure history for this invocation
-  --failed-history=FILE Enable history and use FILE (default: .kaly-tests/failed.json)
-  --no-failed-history   Do not read or write the failure history
-  --incremental         Experimentally reuse complete file-level validation state
   --filter=REGEX        Run cases whose id matches (no match is an error)
   --without=TAG[,TAG]   Skip tests using any of these resource tags
   --requires=TAG[,TAG]  Run only tests using all of these tags
@@ -2674,7 +2180,6 @@ Usage: kaly-tests [options] [FILE[:LINE]]
   --events=FILE         Write incremental NDJSON execution events
   --progress            Write throttled progress to stderr
   --slowest=N           Display the N slowest executed cases (default: 5, 0 disables)
-  --allow-risky         Accept tests without assertions
   --bootstrap=FILE      Load a project bootstrap before discovery
   --help                Show this help
 

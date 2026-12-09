@@ -127,8 +127,8 @@ final class ChangedSelector
             $isTestFile = str_ends_with($path, '.test.php');
             $oldIsTestFile = $oldPath !== null && str_ends_with($oldPath, '.test.php');
 
-            // The failure history and other local state live in .kaly-tests/.
-            // An untracked cache file must not turn the next --changed run into
+            // Runner-local state lives in .kaly-tests/. An untracked artifact
+            // must not turn the next --changed run into
             // a full run.
             if ($this->isLocalState($path) && ($oldPath === null || $this->isLocalState($oldPath))) {
                 continue;

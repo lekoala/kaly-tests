@@ -30,8 +30,6 @@ final class ProgressReporter
 
     private int $skipped = 0;
 
-    private int $reused = 0;
-
     private int $risky = 0;
 
     private int $lastWriteAtNs = 0;
@@ -52,9 +50,7 @@ final class ProgressReporter
     {
         $this->completed++;
 
-        if ($result->evidenceReused) {
-            $this->reused++;
-        } elseif ($result->status === TestStatus::Passed) {
+        if ($result->status === TestStatus::Passed) {
             $this->passed++;
         } elseif ($result->status === TestStatus::Failed) {
             $this->failed++;
@@ -87,7 +83,7 @@ final class ProgressReporter
         $percent = $this->total === 0 ? 100 : (int) (($this->completed * 100) / $this->total);
         $suffix = $missing > 0 ? sprintf(', %d missing', $missing) : '';
         fwrite(STDERR, sprintf(
-            "[%d/%d] %d%% — %d passed, %d failed, %d errors, %d skipped, %d reused, %d risky%s\n",
+            "[%d/%d] %d%% — %d passed, %d failed, %d errors, %d skipped, %d risky%s\n",
             $this->completed,
             $this->total,
             $percent,
@@ -95,7 +91,6 @@ final class ProgressReporter
             $this->failed,
             $this->errors,
             $this->skipped,
-            $this->reused,
             $this->risky,
             $suffix,
         ));

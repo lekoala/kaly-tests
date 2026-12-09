@@ -42,14 +42,12 @@ quality objective.
 | --- | --- | --- |
 | Temporary investigation | Session or probe script | Understand or reproduce behavior; no compatibility promise |
 | Durable regression test | Versioned test suite | Protect a meaningful behavior against recurrence |
-| Reusable validation record | Local `.kaly-tests` incremental state | Avoid re-executing an unaffected file-level validation in the same workspace |
-| Full fresh validation | Integration/release gate | Execute the complete inventory without relying on selection or evidence |
+| Full fresh validation | Integration/release gate | Execute the complete inventory without relying on selection |
 
 A temporary probe is evidence about one input and environment. A durable
-regression is a maintained behavioral contract. A reused validation record is
-not fresh execution and remains experimental. A full fresh validation stays the
-default integration and release safety net even when local iteration uses
-selection or incremental validation.
+regression is a maintained behavioral contract. A full fresh validation stays
+the integration and release safety net even when local iteration uses
+selection.
 
 ## Specification-first collaboration
 
@@ -172,14 +170,10 @@ Tests selects changed scenarios. `verify` is a local feedback loop, not a
 release gate. `verify:full` (or the project's equivalent CI matrix) remains the
 integration safety net. It must cover every required composition, not merely
 one default invocation: for example SQLite and PostgreSQL compositions need
-explicit recipes when both are required. Incremental validation must be an explicit recipe such as
-`kaly-tests --incremental`; do not make it implicit in every local run, and do
-not treat experimental reuse as production-proven merely because it exists. Its
-Git-owned snapshot boundary assumes behavioral test configuration is distributed
-with the project. Do not make expectations depend on ignored personal files such
-as `.env.local` or incidental shell variables; supply only infrastructure
-connection details explicitly through resource composition when they do not
-change the behavior being validated.
+explicit recipes when both are required. Do not make expectations depend on
+ignored personal files such as `.env.local` or incidental shell variables;
+supply only infrastructure connection details explicitly through resource
+composition when they do not change the behavior being validated.
 
 ## Simultaneous agent execution
 
@@ -218,15 +212,9 @@ Apply these rules:
   engine can prove.
 - Give each run separate `--json`, `--junit`, `--events` and progress capture
   paths. These output files are not coordination mechanisms.
-- Concurrent failure-history writers are serialized by the store lock and atomic
-  replacement; unrelated entries from independent supervisors are preserved, and
-  the incomplete marker generation prevents a stale run from clearing a newer
-  marker. This protects atomic updates, not conflicting outcomes for the same
-  test identity across different source snapshots. Use independent worktrees
-  when agents edit source concurrently.
-- Incremental validation state is local to one workspace. Do not copy it between
-  agents or use it as a distributed cache; concurrent invocations are serialized
-  only to protect that local store.
+- Validation outcome is determined by the current run. Use independent
+  worktrees when agents edit source concurrently; a report from one source
+  snapshot must never be treated as validation of another snapshot.
 
 If an application cannot namespace a resource, document that validation for the
 resource is serialized by the application or CI. Do not hide that constraint in
@@ -273,13 +261,12 @@ library's own development instructions):
 - For important operator-sensitive regressions, use targeted mutation proof
   (`--mutate=FILE:LINE`) as evidence; use `--require-detected` only when the
   regression is expected to kill every generated mutation.
-- Distinguish temporary probes, durable regression tests, reusable validation
-  evidence and full fresh validation in reports.
+- Distinguish temporary probes, durable regression tests and full fresh
+  validation in reports.
 - Run the project's full verification recipe before integration.
 - Namespace mutable external state with RunContext and WorkerContext when
   concurrent agents may validate the same project.
-- Report commands, failures, skipped tests, evidence reuse and any validation
-  not performed.
+- Report commands, failures, skipped tests and any validation not performed.
 - Do not treat test count or assertion count as a quality target.
 ```
 

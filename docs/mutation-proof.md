@@ -114,12 +114,11 @@ provide behavioral evidence.
 
 A failing baseline stops the proof before any mutation. A run containing only
 skipped cases, no passing behavioral case or risky assertion-free cases is not
-valid proof evidence, even when `--allow-risky` is forwarded. Restoration
+valid proof evidence. Restoration
 failure stops later mutations and skips the final baseline. A failing or
 different final baseline invalidates the proof because restoration or unrelated
-workspace state cannot be trusted. Ordinary failure history is always disabled
-for mutation executions, and evidence reuse, evidence production, JUnit, events
-and plan mode are rejected in mutation mode.
+workspace state cannot be trusted. Nested executions always use fresh validation;
+JUnit, events and plan mode are rejected in mutation mode.
 
 ## Restoration and interruption safety
 

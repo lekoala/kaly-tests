@@ -256,8 +256,6 @@ final class MutationCommand
             '--json',
             '--junit',
             '--events',
-            '--failed-history',
-            '--incremental',
         ];
 
         foreach ($disabledPrefixes as $prefix) {
@@ -469,7 +467,6 @@ final class MutationCommand
         $proofState = $this->root . '/.kaly-tests/proof';
         $protectedInputs = [
             'the mutation target' => $target,
-            'tests/config.php' => $this->absolute('tests/config.php'),
             'proof recovery state' => $proofState . '/transaction.json',
             'the proof backup' => $proofState . '/original.bin',
             'the proof lock' => $proofState . '/proof.lock',
@@ -573,9 +570,8 @@ Usage: kaly-tests --mutate=FILE:LINE|--mutate=FILE:START-END [test selection opt
 
 Ordinary test selection options such as --id, --filter, --tests, --resources,
 --selection and a positional test file target are forwarded to each isolated
-test execution. Failure history, evidence reuse, ordinary run reports and
-worker internals are disabled or rejected so mutation runs cannot contaminate
-ordinary runs.
+test execution. Ordinary run reports and worker internals are disabled or
+rejected so mutation runs cannot contaminate ordinary runs.
 
 TEXT;
     }

@@ -22,7 +22,7 @@ final class TextReporter
     /**
      * @param array<string, array{id: string, title: string}|null>|null $catalogMetadata
      */
-    public function report(RunResult $result, bool $allowRisky, ?array $catalogMetadata = null, int $slowest = 5): string
+    public function report(RunResult $result, ?array $catalogMetadata = null, int $slowest = 5): string
     {
         $lines = [];
 
@@ -39,9 +39,7 @@ final class TextReporter
         }
 
         foreach ($result->results as $case) {
-            $label = $case->evidenceReused
-                ? ('CACHED')
-                : strtoupper($case->status->value);
+            $label = strtoupper($case->status->value);
             $catalog = $catalogMetadata[$case->id] ?? null;
             $lines[] = sprintf('%-7s %s%s', $label, $case->id, $catalog === null ? '' : ' — ' . $catalog['title']);
 
@@ -91,7 +89,7 @@ final class TextReporter
             }
         }
 
-        $lines[] = $result->summaryLine($allowRisky);
+        $lines[] = $result->summaryLine();
 
         return implode("\n", $lines) . "\n";
     }
@@ -102,7 +100,7 @@ final class TextReporter
         $cases = [];
 
         foreach ($result->results as $case) {
-            if ($case->evidenceReused || $case->durationMs <= 0.0) {
+            if ($case->durationMs <= 0.0) {
                 continue;
             }
 

@@ -103,10 +103,6 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--resources=FILE` | `<tests>/resources.php` | Resource definitions |
 | `--selection=FILE` | `<tests>/selection.php` | Selection configuration |
 | `--changed[=REF]` | off | Select from working-tree changes, optionally since a Git reference |
-| `--failed-history` | enabled unless disabled in `tests/config.php` | Enable failure history for this invocation |
-| `--failed-history=FILE` | per resolved resources file: `.kaly-tests/failed.json` for `tests/resources.php`, `.kaly-tests/compositions/<normalized-path>-<hash>.json` otherwise | Enable failure history and use the given store |
-| `--no-failed-history` | off | Do not read or write failure history |
-| `--incremental` | off | Experimentally reuse complete file-level validation state from a local store |
 | `--filter=REGEX` | none | Keep cases whose id matches; a bare value is a literal substring; no match is an invocation error |
 | `--without=TAG[,TAG]` | none | Skip plans using any listed resource tag; repeatable, values accumulate |
 | `--requires=TAG[,TAG]` | none | Keep only plans using all listed tags; repeatable, values accumulate |
@@ -114,7 +110,7 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--no-catalog` | off | Disable test catalog loading |
 | `--catalog-check` | off | Inspect catalog implementation completeness without execution |
 | `--require-complete` | off | Fail catalog inspection when documented scenarios are missing |
-| `--plan` | off | Print the plan without executing, acquiring resources or writing failure history |
+| `--plan` | off | Print the plan without executing or acquiring resources |
 | `--mutate=FILE:LINE` / `--mutate=FILE:START-END` | off | Targeted lexical mutation proof for the selected tests |
 | `--require-detected` | off | With `--mutate`, exit `1` when any generated mutation survives |
 | `--mutation-timeout=SEC` | `30` | Bound every isolated mutation-proof execution |
@@ -125,22 +121,13 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--events=FILE` | none | Write incremental public NDJSON execution events |
 | `--progress` | off | Write throttled human-readable execution progress to stderr |
 | `--slowest=N` | `5` | Display up to `N` slowest executed cases and costliest resources in the final text report (`0` disables these sections) |
-| `--allow-risky` | off | Accept cases that executed no assertion |
 | `--bootstrap=FILE` | none | Load a project bootstrap after the package autoloader and before discovery |
 | `--id=ID` | none | Run one exact test or dataset case identity, or, with an active catalog, the definition implementing a catalog scenario (`--id=Q04`); no regex or substring matching |
 | `--help`, `-h` | | Print usage |
 
-The optional `tests/config.php` at the project root returns an array with one
-supported key, `failedHistory` (boolean, default `true`). Explicit history
-options override the project preference. The last of `--failed-history` and
-`--no-failed-history` determines whether history is enabled when both are given.
-`--failed-history=FILE` supplies a path and enables history unless
-`--no-failed-history` is in effect. Invalid configuration exits with `2`.
-
 Exit codes: `0` success, help, or an empty selection explained by a reason;
-`1` test failures, an incomplete run, `no_tests_found`, risky tests without
-`--allow-risky`, or planning errors; `2` invalid invocation, configuration,
-discovery or Git context.
+`1` test failures, an incomplete run, `no_tests_found`, risky tests, or planning
+errors; `2` invalid invocation, configuration, discovery or Git context.
 
 One positional `FILE` or `FILE:LINE` argument selects a single `.test.php` file
 inside the configured inventory. `FILE` runs every definition in that file;
@@ -155,10 +142,8 @@ selection cannot be combined with `--changed`, `--tests`, `--filter`, `--without
 `--requires`, or each other. Explicit unknown targets, lines and identities exit
 with `2` rather than widening to the full suite.
 
-A targeted run is a restricted run. It never prunes failure-history entries from
-files it did not discover, never clears the incomplete full-run marker and never
-claims full inventory validation. Its `scope.selection` is `targeted` and
-`inventoryRestricted` is `true`.
+A targeted run is a restricted run. It never claims full inventory validation.
+Its `scope.selection` is `targeted` and `inventoryRestricted` is `true`.
 
 ### Targeted mutation proof
 
@@ -178,16 +163,15 @@ execution, executes every mutation sequentially in a fresh CLI process bounded
 by `--mutation-timeout` (default `30` seconds), restores the original
 source byte for byte and finishes with another baseline on the successful path. A run containing no
 passing behavioral case or a risky assertion-free case is invalid proof
-evidence even when `--allow-risky` is forwarded. It acquires a proof lock in
+evidence. It acquires a proof lock in
 `.kaly-tests/proof` and journals enough state to recover an interrupted
 mutation on the next invocation. A concurrent source modification is never
 overwritten silently when the conflict is detected. Because unrelated tools do
 not acquire the proof lock, use mutation mode only with exclusive local access
 to the workspace.
 
-Failure history is forced off for nested executions. `--changed`, `--plan`,
-`--junit`, `--events`, incremental validation and the hidden worker mode are
-rejected in mutation mode. In this mode `--json=FILE` writes a `schemaVersion: 1`,
+Nested executions always use fresh validation. `--changed`, `--plan`,
+`--junit`, `--events` and the hidden worker mode are rejected in mutation mode. In this mode `--json=FILE` writes a `schemaVersion: 1`,
 `kind: "mutation-proof"` document rather than an ordinary run document. Exit `0`
 means valid proof mechanics (plus no survivors in strict mode), exit `1` means
 invalid proof mechanics or a failed strict detection requirement, and exit `2`
@@ -202,7 +186,7 @@ every mode. A nested path inherits the nearest `selection.php` and
 the built-in `tests` root is used; declare a custom root in `selection.php`.
 
 The CLI writes the final report, the plan and an empty-selection outcome to
-stdout. Selection diagnostics, warnings, history pruning and configuration
+stdout. Selection diagnostics, warnings and configuration
 errors go to stderr. No diagnostic is printed to stdout before the tests run.
 
 The final text report includes compact current-run performance visibility. By
@@ -210,25 +194,17 @@ default, `Slowest cases` lists up to five executed cases ranked by total
 measured duration and displays acquisition, test and cleanup durations
 separately. Exact case identities are preserved, including dataset suffixes;
 duration ties use identity order, so sequential and parallel reports remain
-deterministic. Validation-reused results and cases with no measured execution
-duration are excluded. `Resource costs` uses the existing aggregate
+deterministic. Cases with no measured execution duration are excluded.
+`Resource costs` uses the existing aggregate
 `resourceStats` to list the resources with the highest acquisition plus cleanup
 time, including their scope and acquisition counts. Resource acquisition timings
 are inclusive of dependency acquisition, may overlap across cases or workers,
 and must not be interpreted as additive exclusive costs or total wall-clock
 time. `--slowest=N` changes the row limit for both sections and `--slowest=0` omits them. Each section is omitted when it
 has no eligible row. This reporting reuses measurements from the current run
-only and never changes selection, scheduling, assertions, validation reuse,
-statuses or exit codes.
+only and never changes selection, scheduling, assertions, statuses or exit
+codes.
 
-`--incremental` requires real execution of the resolved inventory and a usable Git worktree. It is rejected before project loading when combined with
-`--changed`, `--plan`, `--filter` or targeted execution. Reports identify this mode as `selection: "incremental"`. It records successful
-complete test-file validation in local JSON state, uses Git's tracked/non-ignored workspace inventory as the snapshot boundary and the ordinary selection
-configuration and failure history to identify affected files on later runs, invalidates attempted
-scopes before execution, serializes state updates and rechecks workspace inputs
-before publishing new records. Reused cases are explicit provenance, never fresh
-execution records, and a run containing them cannot clear the incomplete-run marker. The detailed experimental contract is in
-[Incremental validation](incremental-validation.md).
 `--json`, `--junit` and `--events` must use distinct files. Final JSON and
 JUnit reports are written through an exclusively created temporary file and then
 published; `--events` remains progressive because partial events are part of its
@@ -238,11 +214,9 @@ contract.
 is used. `--catalog=FILE` overrides that conventional path and must be readable.
 Catalog parsing is supervisor-only. `--catalog-check` requires an available
 catalog and the unrestricted inventory; selection, targeting, filtering,
-execution, failure-history, incremental-validation and worker options are rejected, including
-`--allow-risky`, `--failed-history`, `--incremental` and `--worker-timeout` when explicitly supplied.
-It discovers and plans the inventory without acquiring resources, executing
-callbacks, starting workers or
-using failure history or incremental state. `--require-complete` changes only the treatment
+execution and worker options are rejected, including `--worker-timeout` when
+explicitly supplied. It discovers and plans the inventory without acquiring
+resources, executing callbacks or starting workers. `--require-complete` changes only the treatment
 of missing implementations. See [Test catalogs](catalog.md).
 
 `--bootstrap` is optional. Its path is resolved relative to the current working
@@ -272,16 +246,15 @@ resource (`scope`, `acquisitions`, `acquisitionMs`, `cleanupMs`). Resource
 overlap and are not additive exclusive costs or total wall-clock time. Each test
 exposes `id`, `status`, `message`, `location`, `failureKind` (`test-assertion`,
 `resource-assertion` or `null`), `assertions`, `durationMs`,
-`acquisitionMs`, `testMs`, `cleanupMs`, `resources`, `workerId`, `evidenceStatus`
-(`validation-reuse` or `executed`), `evidenceAssertions`, `evidenceAvoidedMs`, `evidenceSource` and
-`evidenceProducer`, `definitionLocation` and `callbackLocation`. When a test
+`acquisitionMs`, `testMs`, `cleanupMs`, `resources`, `workerId`,
+`definitionLocation` and `callbackLocation`. When a test
 catalog is active, each result also exposes `catalog` as `{id, title}` or `null`;
 the field is omitted when no catalog is active. Dataset cases inherit their
 parent definition metadata. Catalog metadata is presentation metadata only and
 never changes execution identity.
 
 `--junit=FILE` writes JUnit XML generated from the consolidated supervisor
-result; a validation-reused passed case carries `<system-out>validation reuse</system-out>`. `<testsuites>` is named after the composition and `<testsuite>` elements
+result. `<testsuites>` is named after the composition and `<testsuite>` elements
 are grouped by logical test file (never by worker process), so CI test
 identities remain stable across sequential and parallel runs.
 
@@ -304,8 +277,8 @@ independent from the internal worker protocol and does not change stdout or
 stderr. The parent directory must already exist. If the file cannot be opened,
 the invocation fails before execution. If encoding, writing or flushing fails
 after the stream was opened, the first failure is remembered, the stream is
-disabled, execution and cleanup continue normally, failure history is still
-updated, and the CLI exits with `2` after reporting the consolidated result.
+disabled, execution and cleanup continue normally, and the CLI exits with `2`
+after reporting the consolidated result.
 Because no later `run:finish` is written, the partial stream is never advertised
 as complete.
 
@@ -317,19 +290,15 @@ types are:
 - `selection:complete`: selected path count plus the existing selection scope (`selection`, `inventoryRestricted`, `filtered`).
 - `plan:complete`: definition and case counts, planning-error count and worker count.
 - `case:start`: logical case `id` and `workerId`.
-- `case:result`: logical case `id`, terminal `status`, `workerId`, assertion and duration information, `evidenceStatus`, failure `message`, assertion `location`, `definitionLocation` and `callbackLocation` using the same normalization as the JSON report.
+- `case:result`: logical case `id`, terminal `status`, `workerId`, assertion and duration information, failure `message`, assertion `location`, `definitionLocation` and `callbackLocation` using the same normalization as the JSON report.
 - `worker:error`: worker or supervisor diagnostic identity, message and optional `workerId`.
-- `run:finish`: exit code, success flag, consolidated outcome counters, assertion count, missing-case count, planning/runtime error counts, reused-validation count, `emptyReason` and planned case count. Empty selections use zero counters plus their non-null `emptyReason`; plan-only runs use zero outcome counters because no case execution was requested.
+- `run:finish`: exit code, success flag, consolidated outcome counters, assertion count, missing-case count, planning/runtime error counts, `emptyReason` and planned case count. Empty selections use zero counters plus their non-null `emptyReason`; plan-only runs use zero outcome counters because no case execution was requested.
 
 A terminal `case:result` is emitted only when the supervisor accepts the result.
 `case:start` means that the runner started processing a planned case. A
 declaratively skipped case can therefore have both events without executing its
-callback. A validation-reused case has `evidenceStatus: "validation-reuse"` and
-no `case:start`: it did not execute in this run. Cases without reused evidence
-use `evidenceStatus: "executed"`; for a terminal error synthesized after a
-worker crash this means "not reused", not proof that the callback completed.
-Reused passed cases remain inside the passed totals and are also reported in
-`reused`. Worker crashes, timeouts and protocol failures produce
+callback. A terminal error synthesized after a worker crash does not prove
+that the callback completed. Worker crashes, timeouts and protocol failures produce
 `worker:error` diagnostics; unfinished assigned cases receive terminal error
 results when the supervisor can account for them.
 
@@ -347,7 +316,7 @@ scope, empty reason, counts and planning errors.
 `--progress` writes human-readable progress to stderr only. It starts with the
 planned case and worker counts, then writes at most one counter line per second
 plus the completion line. Lines distinguish passed, failed, errored, skipped,
-reused and risky cases. If a run finishes incomplete, a final progress line shows
+risky cases. If a run finishes incomplete, a final progress line shows
 the actual completed count and missing cases without pretending that 100% was
 reached. It has no terminal-UI dependency, does not estimate completion time,
 does not use persistent duration history and does not change the final report.
@@ -361,8 +330,7 @@ are recorded in the changelog.
 
 With `--plan`, `--json=FILE` writes a plan document instead of an execution
 report. Both documents carry `kind` (`run` or `plan`) and the same `selection`
-representation. A plan never acquires resources, writes failure history or
-produces a JUnit report.
+representation. A plan never acquires resources or produces a JUnit report.
 
 ```json
 {
@@ -482,30 +450,11 @@ invalid option combinations.
 Report and event paths are validated canonically before the output is opened:
 dot and parent segments are collapsed, relative aliases are detected, and
 existing files or symlinked parent directories are resolved when possible. The
-CLI exits with `2` rather than overwriting the failure history, incremental
-validation state, `tests/config.php`, the active catalog, the resolved
+CLI exits with `2` rather than overwriting the active catalog, the resolved
 bootstrap/resource/selection definitions, an existing test definition file in
 the inventory, or a Git-tracked workspace file. This is protection against
 operator mistakes, not a security sandbox: a report path may still replace an
-existing untracked report from a previous run. The failure-history protection
-remains especially important because a plan would otherwise replace the store
-with a planning document, and the next `--changed` run would silently lose the
-failures it should reselect.
-
-## Experimental incremental validation
-
-`--incremental` is a local development-workflow optimization. It uses test files
-as validation scopes, Git's tracked/non-ignored workspace inventory as the snapshot
-boundary, the ordinary selection configuration as the impact
-boundary and `.kaly-tests/incremental.json` as the default local store. The
-optional `tests/incremental.php` project contract can declare a PHP version,
-validation epoch and required service versions. Observed environment values are
-recorded as provenance.
-
-There are no per-case reuse annotations, class dependency declarations, Git
-Notes transport, remote cache or worker evidence attestations. Full fresh
-validation remains the independent integration safety net. See
-[Incremental validation](incremental-validation.md).
+existing untracked report from a previous run.
 
 ## Compatibility
 
@@ -531,11 +480,9 @@ validation remains the independent integration safety net. See
   and `WorkerContext::$id` to namespace external state so concurrent runs do not
   collide.
 - Coverage, native mocking, PHPUnit compatibility, distributed workers and a
-  plugin system remain explicit non-goals. Incremental validation in
-  [Incremental validation](incremental-validation.md) is experimental, not
-  production-proven or a release commitment.
+  plugin system remain explicit non-goals.
 - Internals are not public contracts: discovery, planner, container, runner,
-  worker pool/protocol, selectors, Git changes, failure history, reporters,
+  worker pool/protocol, selectors, Git changes, reporters,
   `Assertions`, `Export` and the CLI application are all `@internal`.
 
 During `0.x`, breaking changes are possible. Record them explicitly in the

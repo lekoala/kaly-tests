@@ -23,7 +23,6 @@ use Kaly\Tests\Resource\RunContext;
 use Kaly\Tests\Resource\Scope;
 use Kaly\Tests\Resource\WorkerContext;
 use Kaly\Tests\Runtime;
-use Kaly\Tests\Selection\FailedHistory;
 
 use function Kaly\Tests\expect;
 use function Kaly\Tests\test;
@@ -448,8 +447,8 @@ PHP);
     $seqJunit = $equivDir . '/seq.xml';
     $parJunit = $equivDir . '/par.xml';
 
-    $seq = runCli($equivDir, ['--workers=1', '--no-failed-history', '--json=' . $seqJson, '--junit=' . $seqJunit]);
-    $par = runCli($equivDir, ['--workers=2', '--no-failed-history', '--json=' . $parJson, '--junit=' . $parJunit]);
+    $seq = runCli($equivDir, ['--workers=1', '--json=' . $seqJson, '--junit=' . $seqJunit]);
+    $par = runCli($equivDir, ['--workers=2', '--json=' . $parJson, '--junit=' . $parJunit]);
 
     checkSame(1, $seq['exit'], 'Sequential run exits 1 due to intentional failure.');
     checkSame(1, $par['exit'], 'Parallel run exits 1 due to intentional failure.');
@@ -482,12 +481,12 @@ PHP);
     check(str_contains($seq['stdout'], 'Resource costs:'), 'Sequential text report displays resource costs.');
     check(str_contains($par['stdout'], 'Resource costs:'), 'Parallel text report displays resource costs.');
 
-    $noPerformance = runCli($equivDir, ['--workers=1', '--no-failed-history', '--slowest=0']);
+    $noPerformance = runCli($equivDir, ['--workers=1', '--slowest=0']);
     checkSame(1, $noPerformance['exit'], 'A run with --slowest=0 preserves the test outcome.');
     check(!str_contains($noPerformance['stdout'], 'Slowest cases:'), '--slowest=0 omits slow cases.');
     check(!str_contains($noPerformance['stdout'], 'Resource costs:'), '--slowest=0 omits resource costs.');
 
-    $oneSlow = runCli($equivDir, ['--workers=2', '--no-failed-history', '--slowest=1']);
+    $oneSlow = runCli($equivDir, ['--workers=2', '--slowest=1']);
     checkSame(1, $oneSlow['exit'], 'A run with --slowest=1 preserves the test outcome.');
     $slowMatches = [];
     check(
@@ -932,7 +931,7 @@ PHP);
     $orphanErr = tempnam(sys_get_temp_dir(), 'kaly-orphan-err-');
     $orphanPipes = [];
     $orphanProcess = proc_open(
-        [PHP_BINARY, dirname(__DIR__, 2) . '/bin/kaly-tests', '--workers=2', '--no-failed-history', '--worker-timeout=0'],
+        [PHP_BINARY, dirname(__DIR__, 2) . '/bin/kaly-tests', '--workers=2', '--worker-timeout=0'],
         [0 => ['pipe', 'r'], 1 => ['file', $orphanOut, 'w'], 2 => ['file', $orphanErr, 'w']],
         $orphanPipes,
         $orphanDir,
@@ -982,7 +981,7 @@ PHP);
     removeFile($orphanErr);
 
     // -----------------------------------------------------------------------
-    // 5. Worker cleanup error after green cases marks failure history incomplete
+    // 5. Worker cleanup error after green cases invalidates the current run
     // -----------------------------------------------------------------------
     $cleanupDir = makeTempDir('kaly-parallel-cleanup');
     $tempDirs[] = $cleanupDir;
@@ -1029,16 +1028,9 @@ return [
 ];
 PHP);
 
-    $historyFile = $cleanupDir . '/.kaly-tests/failed.json';
-    $cleanupRun = runCli($cleanupDir, ['--workers=2', '--failed-history=' . $historyFile]);
+    $cleanupRun = runCli($cleanupDir, ['--workers=2']);
     checkSame(1, $cleanupRun['exit'], 'Worker cleanup failure after green cases exits 1.');
     check(str_contains($cleanupRun['stdout'], 'worker teardown boom'), 'Worker cleanup error is reported.');
-    check(is_file($historyFile), 'Failure history is written on parallel worker cleanup error.');
-    $history = new FailedHistory($historyFile);
-    check(
-        $history->marker() !== null,
-        'Failure history marks run incomplete after parallel worker cleanup error.',
-    );
 
     // -----------------------------------------------------------------------
     // 6. Concurrent runs isolation proof using RunContext + WorkerContext
@@ -1101,13 +1093,13 @@ PHP, $i, $i));
     $pipes1 = [];
     $pipes2 = [];
     $proc1 = proc_open(
-        [PHP_BINARY, $bin, '--workers=2', '--no-failed-history', '--json=' . $json1],
+        [PHP_BINARY, $bin, '--workers=2', '--json=' . $json1],
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
         $pipes1,
         $isoDir,
     );
     $proc2 = proc_open(
-        [PHP_BINARY, $bin, '--workers=2', '--no-failed-history', '--json=' . $json2],
+        [PHP_BINARY, $bin, '--workers=2', '--json=' . $json2],
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
         $pipes2,
         $isoDir,
@@ -1188,7 +1180,7 @@ PHP);
 
     putFile($gitDir, 'src/Alpha/Service.php', "<?php\nfinal class AlphaService { public int \$v = 2; }\n");
     $changedJson = $gitDir . '/changed.json';
-    $changedRun = runCli($gitDir, ['--changed', '--workers=2', '--no-failed-history', '--json=' . $changedJson]);
+    $changedRun = runCli($gitDir, ['--changed', '--workers=2', '--json=' . $changedJson]);
     checkSame(0, $changedRun['exit'], '--changed --workers=2 exits 0.');
     $changedDoc = json_decode((string) file_get_contents($changedJson), true, 512, JSON_THROW_ON_ERROR);
     checkSame(2, $changedDoc['workerCount'], '--changed --workers=2 records workerCount=2.');
@@ -1221,7 +1213,7 @@ PHP);
     $utf8Junit = $utf8Dir . '/junit.xml';
     $utf8Json = $utf8Dir . '/report.json';
     $utf8Events = $utf8Dir . '/events.ndjson';
-    $utf8Run = runCli($utf8Dir, ['--workers=2', '--no-failed-history', '--junit=' . $utf8Junit, '--json=' . $utf8Json, '--events=' . $utf8Events]);
+    $utf8Run = runCli($utf8Dir, ['--workers=2', '--junit=' . $utf8Junit, '--json=' . $utf8Json, '--events=' . $utf8Events]);
     checkSame(1, $utf8Run['exit'], 'Parallel run with non-UTF-8 failure exits 1.');
     $utf8XmlRaw = (string) file_get_contents($utf8Junit);
     $utf8Xml = simplexml_load_string($utf8XmlRaw);
@@ -1243,7 +1235,7 @@ PHP);
     $tempDirs[] = $emptyDir;
     mkdir($emptyDir . '/tests', 0o777, true);
     $emptyJunit = $emptyDir . '/empty-junit.xml';
-    $emptyRun = runCli($emptyDir, ['--no-failed-history', '--junit=' . $emptyJunit]);
+    $emptyRun = runCli($emptyDir, ['--junit=' . $emptyJunit]);
     checkSame(1, $emptyRun['exit'], 'no_tests_found exits 1.');
     $emptyXml = simplexml_load_string((string) file_get_contents($emptyJunit));
     check($emptyXml !== false, 'no_tests_found writes valid JUnit XML.');
@@ -1313,7 +1305,7 @@ return [
 PHP, var_export($loadLog, true), implode("\n", $splitCasesCode)));
 
     $splitJson = $splitDir . '/split.json';
-    $splitRun = runCli($splitDir, ['--workers=2', '--no-failed-history', '--json=' . $splitJson]);
+    $splitRun = runCli($splitDir, ['--workers=2', '--json=' . $splitJson]);
     checkSame(0, $splitRun['exit'], 'Single file with 32 definitions and top-level named function passes under --workers=2.');
     $splitDoc = json_decode((string) file_get_contents($splitJson), true, 512, JSON_THROW_ON_ERROR);
     checkSame(32, count($splitDoc['tests']), 'All 32 cases in single split file ran.');
@@ -1383,7 +1375,7 @@ return [
 ];
 PHP);
     $dsJson = $datasetDir . '/ds.json';
-    $dsRun = runCli($datasetDir, ['--workers=2', '--no-failed-history', '--json=' . $dsJson]);
+    $dsRun = runCli($datasetDir, ['--workers=2', '--json=' . $dsJson]);
     checkSame(0, $dsRun['exit'], 'Dataset file passes under --workers=2.');
     $dsDoc = json_decode((string) file_get_contents($dsJson), true, 512, JSON_THROW_ON_ERROR);
     $rowWorkers = [];
@@ -1398,8 +1390,8 @@ PHP);
 
     $filterSeqJson = $datasetDir . '/filter-seq.json';
     $filterParJson = $datasetDir . '/filter-par.json';
-    $filterSeq = runCli($datasetDir, ['--workers=1', '--filter=::rows::r3', '--no-failed-history', '--json=' . $filterSeqJson]);
-    $filterPar = runCli($datasetDir, ['--workers=2', '--filter=::rows::r3', '--no-failed-history', '--json=' . $filterParJson]);
+    $filterSeq = runCli($datasetDir, ['--workers=1', '--filter=::rows::r3', '--json=' . $filterSeqJson]);
+    $filterPar = runCli($datasetDir, ['--workers=2', '--filter=::rows::r3', '--json=' . $filterParJson]);
     checkSame(0, $filterSeq['exit'], 'Filtered dataset sequential run exits 0.');
     checkSame(0, $filterPar['exit'], 'Filtered dataset parallel run exits 0.');
     $filterSeqDoc = json_decode((string) file_get_contents($filterSeqJson), true, 512, JSON_THROW_ON_ERROR);
@@ -1426,7 +1418,7 @@ PHP);
 
     putFile($crashSplitDir, 'tests/many.test.php', "<?php\ndeclare(strict_types=1);\nuse function Kaly\\Tests\\expect;\nuse function Kaly\\Tests\\test;\nreturn [\n" . implode("\n", $crashCases) . "\n];\n");
     $crashSplitJson = $crashSplitDir . '/crash.json';
-    $crashSplitRun = runCli($crashSplitDir, ['--workers=2', '--no-failed-history', '--json=' . $crashSplitJson]);
+    $crashSplitRun = runCli($crashSplitDir, ['--workers=2', '--json=' . $crashSplitJson]);
     checkSame(1, $crashSplitRun['exit'], 'Mid-unit crash on split single file exits 1.');
     $crashSplitDoc = json_decode((string) file_get_contents($crashSplitJson), true, 512, JSON_THROW_ON_ERROR);
     $crashStatuses = [];
@@ -1470,7 +1462,7 @@ PHP);
 
     putFile($changedSplitDir, 'src/Alpha/Service.php', "<?php\nfinal class AlphaSplitService { public int \$v = 2; }\n");
     $changedSplitJson = $changedSplitDir . '/changed4.json';
-    $changedSplitRun = runCli($changedSplitDir, ['--changed', '--workers=4', '--no-failed-history', '--json=' . $changedSplitJson]);
+    $changedSplitRun = runCli($changedSplitDir, ['--changed', '--workers=4', '--json=' . $changedSplitJson]);
     checkSame(0, $changedSplitRun['exit'], '--changed --workers=4 on split file exits 0 without running excluded Beta tests.');
     $changedSplitDoc = json_decode((string) file_get_contents($changedSplitJson), true, 512, JSON_THROW_ON_ERROR);
     checkSame(12, count($changedSplitDoc['tests']), '--changed --workers=4 ran all 12 Alpha cases and zero Beta cases.');

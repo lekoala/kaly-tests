@@ -14,7 +14,7 @@ The repository uses a deliberately hybrid verification architecture:
 
 `composer test` runs the independent contracts first and the native self-tests
 second. Maintainer and CI verification must use this complete fresh inventory;
-do not use changed-only selection or portable evidence reuse to decide whether
+do not use changed-only selection to decide whether
 this repository's own runner regressions need execution.
 
 ```sh
@@ -52,7 +52,7 @@ The native suite currently covers representative pure component behavior:
 
 Migrated redundant checks are removed from the contract harnesses. Checks that
 protect assertion correctness, discovery, planning, execution, worker crash
-semantics, IPC, exit codes, failure history, evidence safety and other false
+semantics, IPC, exit codes, output artifact integrity and other false
 green prevention mechanisms remain independent.
 
 ## PostgreSQL

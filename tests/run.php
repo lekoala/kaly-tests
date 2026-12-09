@@ -18,7 +18,6 @@ $scripts = [
     __DIR__ . '/contracts/events.php',
     __DIR__ . '/contracts/selection.php',
     __DIR__ . '/contracts/parallel.php',
-    __DIR__ . '/contracts/validation.php',
     __DIR__ . '/contracts/catalog.php',
     __DIR__ . '/contracts/http.php',
     __DIR__ . '/contracts/web.php',

@@ -280,9 +280,6 @@ $result = runCatalogCli($root, ['--require-complete']);
 checkSame(2, $result['exit'], 'Strict completeness requires catalog inspection.');
 
 foreach ([
-    '--allow-risky',
-    '--failed-history=history.json',
-    '--incremental',
     '--progress',
     '--worker-timeout=600',
     '--slowest=3',
@@ -302,20 +299,6 @@ checkSame(
     $beforeCatalog,
     (string) file_get_contents($root . '/tests/catalog.md'),
     'A rejected output artifact leaves the catalog unchanged.',
-);
-
-foreach (['tests/catalog.md', 'tests/./catalog.md', 'tests/../tests/catalog.md'] as $historyAlias) {
-    $result = runCatalogCli($root, ['--failed-history=' . $historyAlias]);
-    checkSame(2, $result['exit'], 'The resolved failure-history path cannot overwrite the active catalog.');
-    check(
-        str_contains($result['stderr'], 'failure-history path'),
-        'Failure-history catalog collisions are actionable.',
-    );
-}
-checkSame(
-    $beforeCatalog,
-    (string) file_get_contents($root . '/tests/catalog.md'),
-    'Rejected failure-history invocations leave the catalog unchanged.',
 );
 
 $result = runCatalogCli($root, ['--no-catalog', '--json=no-catalog.json']);
@@ -466,7 +449,7 @@ $result = runCatalogCli($sideEffectRoot, ['--catalog-check']);
 checkSame(0, $result['exit'], 'Catalog inspection plans a resource-dependent definition.');
 check(!is_file($sideEffectRoot . '/tests/resource-acquired'), 'Catalog inspection does not acquire resources.');
 check(!is_file($sideEffectRoot . '/tests/callback-executed'), 'Catalog inspection does not execute callbacks.');
-check(!is_dir($sideEffectRoot . '/.kaly-tests'), 'Catalog inspection does not read or write failure history.');
+check(!is_dir($sideEffectRoot . '/.kaly-tests'), 'Catalog inspection does not read or write runner state.');
 
 $invalidReferenceRoot = makeTempDir('kaly-catalog-invalid-reference');
 writeCatalogProject($invalidReferenceRoot, <<<'PHP'
@@ -569,27 +552,18 @@ writeCatalogProject($titleRoot, <<<'PHP'
     })->with([1], [2]);
     PHP);
 $exactId = 'tests/one.test.php::Q04::#1';
-$result = runCatalogCli($titleRoot, ['--id=' . $exactId, '--failed-history=history.json']);
+$result = runCatalogCli($titleRoot, ['--id=' . $exactId]);
 checkSame(1, $result['exit'], 'Exact dataset targeting executes the failing cataloged case.');
-$history = readJson($titleRoot . '/history.json');
-check(
-    in_array($exactId, $history['failed'] ?? [], true),
-    'Failure history records unchanged dataset execution identities.',
-);
 putFile(
     $titleRoot,
     'tests/catalog.md',
     str_replace('HTML and JSON equivalence', 'Replacement canonical title', catalogDocument()),
 );
-$result = runCatalogCli($titleRoot, ['--id=' . $exactId, '--failed-history=history.json']);
+$result = runCatalogCli($titleRoot, ['--id=' . $exactId]);
 checkSame(1, $result['exit'], 'A catalog title change preserves exact dataset targeting.');
 check(
     str_contains($result['stdout'], $exactId . ' — Replacement canonical title'),
     'A catalog title changes only report metadata, not execution identity.',
-);
-check(
-    !str_contains((string) file_get_contents($titleRoot . '/history.json'), 'Replacement canonical title'),
-    'Failure history does not depend on canonical catalog titles.',
 );
 
 $selectedRoot = makeTempDir('kaly-catalog-selected');
@@ -766,7 +740,7 @@ checkSame(
 checkSame('targeted', $scenarioPlan['scope']['selection'] ?? null, 'A scenario target is reported as a targeted selection.');
 check(str_contains($result['stdout'], 'tests/one.test.php::Q04::#2'), 'A scenario target plans every dataset case.');
 
-$result = runCatalogCli($scenarioRoot, ['--id=Q04', '--json=scenario-run.json', '--failed-history=history.json']);
+$result = runCatalogCli($scenarioRoot, ['--id=Q04', '--json=scenario-run.json']);
 checkSame(0, $result['exit'], 'A catalog scenario identifier executes through --id.');
 checkSame(
     ['tests/one.test.php::Q04::#1', 'tests/one.test.php::Q04::#2'],
@@ -776,7 +750,7 @@ checkSame(
 check(!is_file($scenarioRoot . '/acquired'), 'Resolving a scenario target acquires no resource of other definitions.');
 
 $scenarioTestBefore = file_get_contents($scenarioRoot . '/tests/one.test.php');
-$result = runCatalogCli($scenarioRoot, ['--id=Q04', '--json=tests/one.test.php', '--failed-history=history.json']);
+$result = runCatalogCli($scenarioRoot, ['--id=Q04', '--json=tests/one.test.php']);
 checkSame(2, $result['exit'], 'A report cannot overwrite the test file implementing a catalog scenario.');
 check(str_contains($result['stderr'], 'test input file'), 'The scenario input collision diagnostic is explicit.');
 checkSame($scenarioTestBefore, file_get_contents($scenarioRoot . '/tests/one.test.php'), 'The scenario implementation remains byte-for-byte unchanged.');
