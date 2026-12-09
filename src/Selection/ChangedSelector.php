@@ -455,10 +455,11 @@ final class ChangedSelector
         $targets = [];
 
         foreach ($maps as $map) {
-            $mapSource = $this->pathPrefix($map['source']);
-            $sameSource = $mapSource === $source;
+            $mapSource = rtrim($map['source'], '/');
+            $insideModule = $mapSource === rtrim($source, '/')
+                || str_starts_with($mapSource, $source);
 
-            if ($sameSource && !in_array($map['target'], $targets, true)) {
+            if ($insideModule && !in_array($map['target'], $targets, true)) {
                 $targets[] = $map['target'];
             }
         }

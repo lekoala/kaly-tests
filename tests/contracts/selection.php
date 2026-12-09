@@ -346,6 +346,33 @@ $selection = select($root, $config);
 checkSame(['tests/Booking/Other.test.php', 'tests/Booking/Service.test.php', 'tests/View/List.test.php'], $selection->files, 'A rename inside one module selects the union of its additive impacts.');
 check(!$selection->fullRun, 'A rename inside one module does not force a full run.');
 
+[$root] = repository();
+put($root, 'modules/Shared/Util.php', "<?php\n");
+put($root, 'modules/Booking/Domain/Service.php', "<?php\n");
+put($root, 'modules/Booking/Service.php', "<?php\n");
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'add module map fixtures']);
+$config = SelectionConfig::create()
+    ->tests('tests')
+    ->moduleRoot('modules')
+    ->map('modules/Booking/Domain', 'tests/View/')
+    ->map('modules/Booking/Service.php', 'tests/Billing/Invoice.test.php')
+    ->module('Booking', 'Shared');
+put($root, 'modules/Shared/Util.php', "<?php // shared impact probe\n");
+$selection = select($root, $config);
+checkSame(
+    [
+        'tests/Billing/Invoice.test.php',
+        'tests/Booking/Other.test.php',
+        'tests/Booking/Service.test.php',
+        'tests/Shared/Util.test.php',
+        'tests/View/List.test.php',
+    ],
+    $selection->files,
+    'Dependency propagation includes file-level and directory-level maps inside a consumer module.',
+);
+check(!$selection->fullRun, 'Nested consumer module maps do not force a full run.');
+
 [$root, $config] = repository();
 put($root, 'templates/list.php', "<?php // changed\n");
 $selection = select($root, $config);
