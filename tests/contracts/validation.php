@@ -370,17 +370,28 @@ if ($externalLinkCreated) {
     file_put_contents($nestedLinkRoot . '/.gitignore', (string) file_get_contents($nestedLinkRoot . '/.gitignore') . "ignored/\n");
     mkdir($nestedLinkRoot . '/ignored');
     symlink($externalTargetRoot . '/outside.php', $nestedLinkRoot . '/ignored/Inner.php');
-    symlink('../ignored/Inner.php', $nestedLinkRoot . '/src/Chain.php');
+    symlink($nestedLinkRoot . '/ignored/Inner.php', $nestedLinkRoot . '/src/Chain.php');
     $nestedLinkRun = runCli($nestedLinkRoot, $baseArgs);
     checkSame(2, $nestedLinkRun['exit'], 'Incremental validation refuses an external symlink behind an ignored link.');
     checkContains('symlinks leaving the workspace: src/Chain.php', $nestedLinkRun['stderr'], 'The nested external-symlink refusal is explicit.');
 
     $directoryAliasRoot = makeProject();
     putFile($directoryAliasRoot, 'real/Inside.php', '<?php // owned target');
-    symlink('../real', $directoryAliasRoot . '/src/RealDir');
-    symlink('RealDir/Inside.php', $directoryAliasRoot . '/src/Alias.php');
+    symlink($directoryAliasRoot . '/real', $directoryAliasRoot . '/src/RealDir');
+    symlink($directoryAliasRoot . '/src/RealDir/Inside.php', $directoryAliasRoot . '/src/Alias.php');
     $directoryAliasRun = runCli($directoryAliasRoot, $baseArgs);
     checkSame(0, $directoryAliasRun['exit'], 'Incremental validation accepts a fully owned directory-alias chain.');
+
+    $dotDotAliasRoot = makeProject();
+    $externalAliasBase = makeTempDir('kaly-validation-alias-target-');
+    mkdir($externalAliasBase . '/sub');
+    putFile($externalAliasBase, 'Outside.php', '<?php // external through dot-dot');
+    putFile($dotDotAliasRoot, 'src/Outside.php', '<?php // lexical decoy');
+    symlink($externalAliasBase . '/sub', $dotDotAliasRoot . '/src/Alias');
+    symlink($dotDotAliasRoot . '/src/Alias/../Outside.php', $dotDotAliasRoot . '/src/Chain.php');
+    $dotDotAliasRun = runCli($dotDotAliasRoot, $baseArgs);
+    checkSame(2, $dotDotAliasRun['exit'], 'Incremental validation refuses a symlink hop hidden before a dot-dot segment.');
+    checkContains('src/Chain.php', $dotDotAliasRun['stderr'], 'The dot-dot symlink refusal is explicit.');
 } else {
     echo "External symlink incremental probe skipped: symbolic links are unavailable.\n";
 }

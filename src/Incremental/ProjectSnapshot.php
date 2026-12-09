@@ -96,27 +96,33 @@ final class ProjectSnapshot
     /** @param array<string, bool> $inventory */
     private static function isExternalLinkTarget(string $root, string $linkPath, string $target, array $inventory): bool
     {
-        $root = TestSource::canonicalPath($root);
-        $rootForCompare = PHP_OS_FAMILY === 'Windows' ? strtolower($root) : $root;
-        $resolvedRoot = realpath($root);
-        $physicalRoot = is_string($resolvedRoot) ? TestSource::canonicalPath($resolvedRoot) : $root;
-        $physicalRootForCompare = PHP_OS_FAMILY === 'Windows' ? strtolower($physicalRoot) : $physicalRoot;
+        $root = TestSource::canonicalPath(str_replace('\\', '/', $root));
+        $linkPath = str_replace('\\', '/', $linkPath);
+        $target = str_replace('\\', '/', $target);
         $absolute = preg_match('#^(?:[A-Za-z]:[\\\\/]|[\\\\/])#', $target) === 1
             ? $target
             : dirname($linkPath) . '/' . $target;
-        $absolute = TestSource::canonicalPath($absolute);
+        $resolvedRoot = realpath($root);
+        $physicalRoot = is_string($resolvedRoot) ? str_replace('\\', '/', $resolvedRoot) : $root;
+
+        return !self::controlledTargetPath($absolute, $root, $physicalRoot, $inventory);
+    }
+
+    /**
+     * Validates a filesystem path without lexically erasing symlinked parent
+     * components before `..` segments.
+     *
+     * @param array<string, bool> $inventory
+     */
+    private static function controlledTargetPath(string $path, string $root, string $physicalRoot, array $inventory): bool
+    {
+        $path = str_replace('\\', '/', $path);
         $seen = [];
 
         while (true) {
-            $absoluteForCompare = PHP_OS_FAMILY === 'Windows' ? strtolower($absolute) : $absolute;
+            $relative = self::workspaceRelativePath($path, $root);
 
-            if ($absoluteForCompare !== $rootForCompare && !str_starts_with($absoluteForCompare, $rootForCompare . '/')) {
-                return true;
-            }
-
-            $relative = str_starts_with($absolute, $root . '/') ? substr($absolute, strlen($root) + 1) : '';
-
-            if ($relative === '') {
+            if ($relative === null) {
                 return false;
             }
 
@@ -125,7 +131,7 @@ final class ProjectSnapshot
             $rewritten = false;
 
             foreach ($segments as $index => $segment) {
-                if ($segment === '') {
+                if ($segment === '' || $segment === '.') {
                     continue;
                 }
 
@@ -135,28 +141,29 @@ final class ProjectSnapshot
                     continue;
                 }
 
-                $linkRelative = str_starts_with($current, $root . '/') ? substr($current, strlen($root) + 1) : '';
+                // No earlier component in this rewritten path is a symlink, so
+                // lexical normalization is safe for the link's own identity.
+                $canonicalCurrent = TestSource::canonicalPath($current);
+                $linkRelative = self::workspaceRelativePath($canonicalCurrent, $root);
+                $seenKey = PHP_OS_FAMILY === 'Windows' ? strtolower($canonicalCurrent) : $canonicalCurrent;
 
-                if ($linkRelative === '' || !isset($inventory[$linkRelative])) {
-                    return true;
+                if ($linkRelative === null || $linkRelative === '' || !isset($inventory[$linkRelative]) || isset($seen[$seenKey])) {
+                    return false;
                 }
 
-                if (isset($seen[$current])) {
-                    return true;
-                }
-
-                $seen[$current] = true;
+                $seen[$seenKey] = true;
                 $next = readlink($current);
 
                 if (!is_string($next)) {
-                    return true;
+                    return false;
                 }
 
-                $rest = array_slice($segments, $index + 1);
-                $absolute = preg_match('#^(?:[A-Za-z]:[\\\\/]|[\\\\/])#', $next) === 1
+                $next = str_replace('\\', '/', $next);
+                $nextPath = preg_match('#^(?:[A-Za-z]:[\\\\/]|[\\\\/])#', $next) === 1
                     ? $next
-                    : dirname($current) . '/' . $next;
-                $absolute = TestSource::canonicalPath($absolute . ($rest === [] ? '' : '/' . implode('/', $rest)));
+                    : dirname($canonicalCurrent) . '/' . $next;
+                $rest = array_slice($segments, $index + 1);
+                $path = $nextPath . ($rest === [] ? '' : '/' . implode('/', $rest));
                 $rewritten = true;
                 break;
             }
@@ -165,28 +172,41 @@ final class ProjectSnapshot
                 continue;
             }
 
-            $resolvedTarget = realpath($absolute);
+            $resolved = realpath($path);
 
-            if (!is_string($resolvedTarget)) {
-                return true;
-            }
-
-            $resolvedTarget = TestSource::canonicalPath($resolvedTarget);
-            $resolvedForCompare = PHP_OS_FAMILY === 'Windows' ? strtolower($resolvedTarget) : $resolvedTarget;
-
-            if ($resolvedForCompare !== $physicalRootForCompare && !str_starts_with($resolvedForCompare, $physicalRootForCompare . '/')) {
-                return true;
-            }
-
-            if (is_dir($absolute)) {
+            if (!is_string($resolved)) {
                 return false;
             }
 
-            // A target chain may only traverse Git-owned files. An ignored or
-            // otherwise unowned target can change without changing the outer
-            // link fingerprint.
-            return !is_file($absolute) || !isset($inventory[$relative]);
+            $resolved = str_replace('\\', '/', $resolved);
+            $resolvedRelative = self::workspaceRelativePath($resolved, $physicalRoot);
+
+            if ($resolvedRelative === null) {
+                return false;
+            }
+
+            if (is_dir($resolved)) {
+                return true;
+            }
+
+            return is_file($resolved) && isset($inventory[$resolvedRelative]);
         }
+    }
+
+    private static function workspaceRelativePath(string $path, string $root): ?string
+    {
+        $pathForCompare = PHP_OS_FAMILY === 'Windows' ? strtolower($path) : $path;
+        $rootForCompare = PHP_OS_FAMILY === 'Windows' ? strtolower($root) : $root;
+
+        if ($pathForCompare === $rootForCompare) {
+            return '';
+        }
+
+        if (!str_starts_with($pathForCompare, $rootForCompare . '/')) {
+            return null;
+        }
+
+        return substr($path, strlen($root) + 1);
     }
 
     /**
