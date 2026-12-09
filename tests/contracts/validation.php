@@ -376,7 +376,8 @@ if ($externalLinkCreated) {
     checkContains('src/Chain.php', $nestedLinkRun['stderr'], 'The nested external-symlink refusal is explicit.');
 
     $internalLinkRoot = makeProject();
-    symlink('Subject.php', $internalLinkRoot . '/src/RelativeLink.php');
+    $relativeTarget = PHP_OS_FAMILY === 'Windows' ? $internalLinkRoot . '/src/Subject.php' : 'Subject.php';
+    symlink($relativeTarget, $internalLinkRoot . '/src/RelativeLink.php');
     symlink($internalLinkRoot . '/src/Subject.php', $internalLinkRoot . '/src/AbsoluteLink.php');
     $internalLinkRun = runCli($internalLinkRoot, $baseArgs);
     checkSame(0, $internalLinkRun['exit'], 'Incremental validation accepts direct links to snapshot-owned files.');
@@ -399,8 +400,10 @@ if ($externalLinkCreated) {
     checkContains('src/RealDir', $directoryLinkRun['stderr'], 'The directory-symlink refusal is explicit.');
 
     $internalChainRoot = makeProject();
-    symlink('Subject.php', $internalChainRoot . '/src/Inner.php');
-    symlink('Inner.php', $internalChainRoot . '/src/Chain.php');
+    $innerTarget = PHP_OS_FAMILY === 'Windows' ? $internalChainRoot . '/src/Subject.php' : 'Subject.php';
+    $chainTarget = PHP_OS_FAMILY === 'Windows' ? $internalChainRoot . '/src/Inner.php' : 'Inner.php';
+    symlink($innerTarget, $internalChainRoot . '/src/Inner.php');
+    symlink($chainTarget, $internalChainRoot . '/src/Chain.php');
     $internalChainRun = runCli($internalChainRoot, $baseArgs);
     checkSame(2, $internalChainRun['exit'], 'Incremental validation refuses chained symlinks conservatively.');
     checkContains('src/Chain.php', $internalChainRun['stderr'], 'The chained-symlink refusal is explicit.');

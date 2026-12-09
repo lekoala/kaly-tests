@@ -93,11 +93,15 @@ final class ChangedSelector
         $selectPrefix = static function (string $prefix, string $reason) use ($inventory, &$selected): bool {
             $found = false;
             $base = rtrim($prefix, '/');
+            $caseInsensitive = PHP_OS_FAMILY === 'Windows';
+            $baseKey = $caseInsensitive ? strtolower($base) : $base;
 
             foreach ($inventory as $file) {
                 // A target is a directory prefix or an exact test file; `.`
                 // is the explicit workspace-root prefix.
-                if ($base !== '.' && $file !== $base && !str_starts_with($file, $base . '/')) {
+                $fileKey = $caseInsensitive ? strtolower($file) : $file;
+
+                if ($base !== '.' && $fileKey !== $baseKey && !str_starts_with($fileKey, $baseKey . '/')) {
                     continue;
                 }
 
