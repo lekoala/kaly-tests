@@ -25,7 +25,7 @@ final class SelectionConfig
     /** @var list<string> */
     private array $invalidationPaths = [];
 
-    /** @var array<string, list<string>> */
+    /** @var array<array-key, list<string>> */
     private array $moduleDependencies = [];
 
     private string $moduleRoot = 'src';
@@ -112,7 +112,9 @@ final class SelectionConfig
         $module = $this->moduleName($module, 'A module name');
         $storageKey = $module;
 
-        foreach (array_keys($this->moduleDependencies) as $existingModule) {
+        foreach (array_keys($this->moduleDependencies) as $existingKey) {
+            $existingModule = (string) $existingKey;
+
             if ($this->sameModuleName($existingModule, $module)) {
                 $storageKey = $existingModule;
                 break;
@@ -188,7 +190,7 @@ final class SelectionConfig
 
     /**
      * @internal
-     * @return array<string, list<string>>
+     * @return array<array-key, list<string>>
      */
     public function moduleDependencies(): array
     {

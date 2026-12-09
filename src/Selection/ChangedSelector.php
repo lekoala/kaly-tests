@@ -485,7 +485,7 @@ final class ChangedSelector
     }
 
     /**
-     * @param array<string, list<string>> $dependencies
+     * @param array<array-key, list<string>> $dependencies
      * @param list<array{source: string, target: string}> $maps
      * @param callable(string, string): bool $selectPrefix
      */
@@ -625,7 +625,7 @@ final class ChangedSelector
     }
 
     /**
-     * @param array<string, list<string>> $dependencies
+     * @param array<array-key, list<string>> $dependencies
      * @return list<string>
      */
     private function modulesDependingOn(string $module, array $dependencies): array
@@ -637,7 +637,8 @@ final class ChangedSelector
         while ($queue !== []) {
             $current = array_shift($queue);
 
-            foreach ($dependencies as $consumer => $declared) {
+            foreach ($dependencies as $consumerKey => $declared) {
+                $consumer = (string) $consumerKey;
                 $dependsOnCurrent = false;
 
                 foreach ($declared as $dependency) {

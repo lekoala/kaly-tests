@@ -551,6 +551,19 @@ if (PHP_OS_FAMILY === 'Windows') {
 }
 
 [$root] = repository();
+put($root, 'src/2025/Service.php', "<?php\n");
+put($root, 'src/2026/Consumer.php', "<?php\n");
+put($root, 'tests/2025/Service.test.php', "<?php\n");
+put($root, 'tests/2026/Consumer.test.php', "<?php\n");
+git($root, ['add', 'src/2025', 'src/2026', 'tests/2025', 'tests/2026']);
+git($root, ['commit', '-m', 'add numeric modules']);
+$config = SelectionConfig::create()->tests('tests')->module('2025', 'Shared')->module('2026', '2025');
+put($root, 'src/Shared/Util.php', "<?php // numeric module probe\n");
+$selection = select($root, $config);
+checkContains('tests/2025/Service.test.php', implode(',', $selection->files), 'A numeric module name participates in dependency selection.');
+checkContains('tests/2026/Consumer.test.php', implode(',', $selection->files), 'Numeric module dependencies remain transitive.');
+
+[$root] = repository();
 $config = SelectionConfig::create()
     ->tests('tests')
     ->map('templates/', 'tests/View/')
