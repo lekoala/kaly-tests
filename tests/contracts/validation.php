@@ -408,13 +408,17 @@ if ($externalLinkCreated) {
     checkSame(2, $internalChainRun['exit'], 'Incremental validation refuses chained symlinks conservatively.');
     checkContains('src/Chain.php', $internalChainRun['stderr'], 'The chained-symlink refusal is explicit.');
 
-    $complexTargetRoot = makeProject();
-    symlink('../src/Subject.php', $complexTargetRoot . '/src/DotDot.php');
-    symlink($complexTargetRoot . '//src/./Subject.php', $complexTargetRoot . '/src/Redundant.php');
-    $complexTargetRun = runCli($complexTargetRoot, $baseArgs);
-    checkSame(2, $complexTargetRun['exit'], 'Incremental validation refuses complex symlink target syntax.');
-    checkContains('src/DotDot.php', $complexTargetRun['stderr'], 'The dot-dot target refusal is explicit.');
-    checkContains('src/Redundant.php', $complexTargetRun['stderr'], 'The redundant-syntax target refusal is explicit.');
+    if (PHP_OS_FAMILY !== 'Windows') {
+        $complexTargetRoot = makeProject();
+        symlink('../src/Subject.php', $complexTargetRoot . '/src/DotDot.php');
+        symlink($complexTargetRoot . '//src/./Subject.php', $complexTargetRoot . '/src/Redundant.php');
+        $complexTargetRun = runCli($complexTargetRoot, $baseArgs);
+        checkSame(2, $complexTargetRun['exit'], 'Incremental validation refuses complex symlink target syntax.');
+        checkContains('src/DotDot.php', $complexTargetRun['stderr'], 'The dot-dot target refusal is explicit.');
+        checkContains('src/Redundant.php', $complexTargetRun['stderr'], 'The redundant-syntax target refusal is explicit.');
+    } else {
+        echo "Complex symlink target probe skipped: Windows normalizes or rejects these relative fixtures.\n";
+    }
 
     if (PHP_OS_FAMILY !== 'Windows') {
         $growingCycleRoot = makeProject();
