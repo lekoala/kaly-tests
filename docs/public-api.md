@@ -122,7 +122,7 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--worker-timeout=SEC` | `600` | Worker inactivity watchdog in seconds (`0` disables) |
 | `--json=FILE` | none | Write a JSON report; with the `plan` command, a plan document |
 | `--junit=FILE` | none | Write a JUnit XML report grouped by composition and logical test file; execution-only, rejected by `plan` |
-| `--events=FILE` | none | Write incremental public NDJSON execution events |
+| `--events=FILE` | none | Write streaming public NDJSON execution events |
 | `--progress` | off | Write throttled human-readable execution progress to stderr |
 | `--slowest=N` | `5` | Display up to `N` slowest executed cases and costliest resources in the final text report (`0` disables these sections) |
 | `--bootstrap=FILE` | none | Load a project bootstrap after the package autoloader and before discovery |
@@ -282,7 +282,7 @@ are navigation metadata, never part of the test identity. The existing failure
 ## Execution events and progress
 
 `--events=FILE` opts in to one newline-delimited JSON event stream for that
-invocation. The file is written incrementally and flushed as events are emitted;
+invocation. The file is appended and flushed as events are emitted;
 it is not generated from the final report. In parallel mode the supervisor owns
 the public stream: workers never append to it directly. The event path is
 independent from the internal worker protocol and does not change stdout or

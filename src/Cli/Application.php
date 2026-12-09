@@ -120,7 +120,7 @@ use const STDOUT;
  *   id: ?string,
  *   catalog: ?string,
  *   noCatalog: bool,
- *   catalogCheck: bool,
+ *   catalogInspection: bool,
  *   requireComplete: bool,
  *   workersExplicit: bool,
  *   workerTimeoutExplicit: bool,
@@ -230,7 +230,7 @@ final class Application
             }
         }
 
-        if ($options['catalogCheck'] && $catalog === null) {
+        if ($options['catalogInspection'] && $catalog === null) {
             throw new InvalidArgumentException('The catalog command requires an available catalog.');
         }
 
@@ -425,7 +425,7 @@ final class Application
         try {
             $tests = (new Discovery())->discover($discoveryPaths, $this->root, true);
         } catch (DiscoveryError $error) {
-            if (!$options['catalogCheck'] || $catalog === null) {
+            if (!$options['catalogInspection'] || $catalog === null) {
                 throw $error;
             }
 
@@ -441,7 +441,7 @@ final class Application
             ? null
             : CatalogIndex::fromDiscovered($catalog, $tests, $this->root);
 
-        if ($catalogIndex !== null && !$options['catalogCheck'] && $catalogIndex->diagnostics !== []) {
+        if ($catalogIndex !== null && !$options['catalogInspection'] && $catalogIndex->diagnostics !== []) {
             $messages = [];
 
             foreach ($catalogIndex->diagnostics as $diagnostic) {
@@ -478,8 +478,8 @@ final class Application
                 throw new InvalidArgumentException('Selected test files produced no definitions.');
             }
 
-            if ($options['catalogCheck'] && $catalog !== null && $catalogIndex !== null) {
-                return $this->finishCatalogCheck(
+            if ($options['catalogInspection'] && $catalog !== null && $catalogIndex !== null) {
+                return $this->finishCatalogInspection(
                     $catalog,
                     $catalogIndex,
                     [],
@@ -559,8 +559,8 @@ final class Application
 
         $effective = new PlanningResult($plans, $effectiveErrors);
 
-        if ($options['catalogCheck'] && $catalog !== null && $catalogIndex !== null) {
-            return $this->finishCatalogCheck(
+        if ($options['catalogInspection'] && $catalog !== null && $catalogIndex !== null) {
+            return $this->finishCatalogInspection(
                 $catalog,
                 $catalogIndex,
                 $effectiveErrors,
@@ -671,7 +671,6 @@ final class Application
             return $this->exitWithEventReportingStatus($planExitCode, $eventStream);
         }
 
-        $executionPlans = $plans;
         $expectedIds = [];
 
         foreach ($plans as $plan) {
@@ -742,12 +741,12 @@ final class Application
                     $recordCaseResult,
                     $recordWorkerError,
                 );
-                $raw = $pool->run($executionPlans, $effectiveErrors);
+                $raw = $pool->run($plans, $effectiveErrors);
             } else {
                 $pid = getmypid();
                 $workerContext = new WorkerContext($runContext, 1, $pid === false ? 0 : $pid);
                 $raw = (new Runner($resources, $workerContext))->run(
-                    $executionPlans,
+                    $plans,
                     $recordCaseResult,
                     $recordCaseStart === null ? null : static fn (string $id) => $recordCaseStart($id, 1),
                 );
@@ -850,7 +849,7 @@ final class Application
      *   bootstrap: ?string,
      *   changed: bool,
      *   changedRef: ?string,
-             *   filter: ?string,
+     *   filter: ?string,
      *   without: list<string>,
      *   requires: list<string>,
      *   plan: bool,
@@ -859,14 +858,14 @@ final class Application
      *   workers: int,
      *   workerTimeout: int,
      *   workerDir: ?string,
-             *   events: ?string,
+     *   events: ?string,
      *   progress: bool,
      *   target: ?string,
      *   targetLine: ?int,
      *   id: ?string,
      *   catalog: ?string,
      *   noCatalog: bool,
-     *   catalogCheck: bool,
+     *   catalogInspection: bool,
      *   requireComplete: bool,
      *   workersExplicit: bool,
      *   workerTimeoutExplicit: bool,
@@ -875,7 +874,7 @@ final class Application
      *   help: bool
      * }
      */
-    private function parse(array $arguments, bool $planMode = false, bool $catalogMode = false): array
+    private function parse(array $arguments, bool $planMode = false, bool $catalogInspection = false): array
     {
         $options = [
             'tests' => 'tests',
@@ -903,7 +902,7 @@ final class Application
             'id' => null,
             'catalog' => null,
             'noCatalog' => false,
-            'catalogCheck' => $catalogMode,
+            'catalogInspection' => $catalogInspection,
             'requireComplete' => false,
             'workersExplicit' => false,
             'workerTimeoutExplicit' => false,
@@ -1118,15 +1117,15 @@ final class Application
             throw new InvalidArgumentException('--catalog cannot be combined with --no-catalog.');
         }
 
-        if ($options['catalogCheck'] && $options['noCatalog']) {
+        if ($options['catalogInspection'] && $options['noCatalog']) {
             throw new InvalidArgumentException('The catalog command cannot be combined with --no-catalog.');
         }
 
-        if ($options['requireComplete'] && !$options['catalogCheck']) {
+        if ($options['requireComplete'] && !$options['catalogInspection']) {
             throw new InvalidArgumentException('--require-complete requires the catalog command.');
         }
 
-        if ($options['catalogCheck']) {
+        if ($options['catalogInspection']) {
             $restrictions = [];
 
             if ($options['testsExplicit']) {
@@ -1509,9 +1508,9 @@ final class Application
     }
 
     /**
-     * Validates an exact identity structurally before any history write and
-     * detects identities that two definitions can produce before planning
-     * removes one side of a final case-id collision.
+     * Validates an exact identity structurally and detects identities that two
+     * definitions can produce before planning removes one side of a final
+     * case-id collision.
      *
      * @param list<DiscoveredTest> $tests
      */
@@ -1800,32 +1799,6 @@ final class Application
         return $normalized;
     }
 
-    /**
-     * A stable, path-derived name for a composition. The content of the file is
-     * deliberately not hashed: editing a factory must not orphan the history.
-     */
-    private function compositionSlug(string $resourcesPath): string
-    {
-        $root = rtrim($this->normalizePath($this->root), '/');
-        $path = $this->normalizePath($resourcesPath);
-
-        if (str_starts_with($path, $root . '/')) {
-            $path = substr($path, strlen($root) + 1);
-        }
-
-        $identity = $path;
-
-        if (str_ends_with($path, '.php')) {
-            $path = substr($path, 0, -4);
-        }
-
-        $slug = preg_replace('/[^A-Za-z0-9._-]+/', '-', str_replace('/', '-', $path));
-
-        $base = $slug === null || $slug === '' ? 'composition' : $slug;
-
-        return $base . '-' . substr(hash('sha256', $identity), 0, 12);
-    }
-
     /** @param list<TestPlan> $plans */
     private function filterMatchesAny(array $plans, string $filter): bool
     {
@@ -1948,7 +1921,7 @@ final class Application
      * @param list<array{id: string, message: string}> $planningErrors
      * @param list<CatalogDiagnostic> $inventoryDiagnostics
      */
-    private function finishCatalogCheck(
+    private function finishCatalogInspection(
         TestCatalog $catalog,
         CatalogIndex $index,
         array $planningErrors,
@@ -2200,7 +2173,7 @@ Usage:
   --worker-timeout=SEC  Worker inactivity timeout in seconds (default: 600, 0 disables)
   --json=FILE           Write a JSON report (a plan document with the plan command)
   --junit=FILE          Write a JUnit XML report
-  --events=FILE         Write incremental NDJSON execution events
+  --events=FILE         Write streaming NDJSON execution events
   --progress            Write throttled progress to stderr
   --slowest=N           Display the N slowest executed cases (default: 5, 0 disables)
   --bootstrap=FILE      Load a project bootstrap before discovery
@@ -2208,7 +2181,8 @@ Usage:
 
 Plan inspection accepts composition and selection options plus --json; it
 rejects execution reports, events, progress and worker configuration. Catalog
-inspection accepts only catalog configuration, --require-complete and --json.
+inspection accepts project definition inputs and catalog configuration plus
+--require-complete and --json; it rejects execution and scope restrictions.
 
 TEXT;
     }
