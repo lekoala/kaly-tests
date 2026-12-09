@@ -83,8 +83,11 @@ JSON run reports remain experimental but now expose authoritative top-level
 `complete` and `successful` fields. Interpret them together with `scope`: a
 successful filtered, targeted, changed or inventory-restricted run is not
 evidence of successful full-project validation. `no_tests_found` is never
-successful. Reports no longer contain validation-reuse provenance because every
-reported case belongs to the current invocation.
+successful. `no_tests_found` also uses one canonical `<discovery>` runtime
+error across JSON, JUnit and event reporting; other empty scopes remain empty
+but successful only with their explicit `emptyReason`. Reports no longer contain
+validation-reuse provenance because every reported case belongs to the current
+invocation.
 
 ### Migration checklist
 
