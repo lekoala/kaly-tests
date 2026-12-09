@@ -26,7 +26,9 @@ use function sort;
 use function str_ends_with;
 use function str_replace;
 use function str_starts_with;
+use function strcasecmp;
 use function strlen;
+use function strtolower;
 use function substr;
 
 /**
@@ -93,8 +95,9 @@ final class ChangedSelector
             $base = rtrim($prefix, '/');
 
             foreach ($inventory as $file) {
-                // A target is a directory prefix or an exact test file.
-                if ($file !== $base && !str_starts_with($file, $base . '/')) {
+                // A target is a directory prefix or an exact test file; `.`
+                // is the explicit workspace-root prefix.
+                if ($base !== '.' && $file !== $base && !str_starts_with($file, $base . '/')) {
                     continue;
                 }
 
@@ -456,7 +459,7 @@ final class ChangedSelector
         $prefixes = [];
 
         foreach ($maps as $map) {
-            if (rtrim($map['source'], '/') . '/' === $source) {
+            if ($this->pathPrefix($map['source']) === $source) {
                 $prefixes[] = $map['target'];
             }
         }
@@ -466,7 +469,7 @@ final class ChangedSelector
         }
 
         foreach ($this->conventions as $directory) {
-            $prefixes[] = rtrim($directory, '/') . '/' . $module . '/';
+            $prefixes[] = $this->pathPrefix($directory) . $module . '/';
         }
 
         return array_values(array_unique($prefixes));
@@ -519,7 +522,7 @@ final class ChangedSelector
         foreach ($invalidation as $prefix) {
             $prefix = rtrim($prefix, '/');
 
-            if ($path === $prefix || str_starts_with($path, $prefix . '/')) {
+            if ($prefix === '.' || $path === $prefix || str_starts_with($path, $prefix . '/')) {
                 return true;
             }
         }
@@ -561,7 +564,7 @@ final class ChangedSelector
     {
         $configured = rtrim($configured, '/');
 
-        return $path === $configured || str_starts_with($path, $configured . '/');
+        return $configured === '.' || $path === $configured || str_starts_with($path, $configured . '/');
     }
 
     private function moduleOfSourcePath(string $path): ?string
@@ -579,7 +582,12 @@ final class ChangedSelector
 
     private function moduleRootPrefix(): string
     {
-        return rtrim($this->config->moduleRootPath(), '/') . '/';
+        return $this->pathPrefix($this->config->moduleRootPath());
+    }
+
+    private function pathPrefix(string $path): string
+    {
+        return $path === '.' ? '' : rtrim($path, '/') . '/';
     }
 
     private function moduleOfPath(string $path): ?string
@@ -591,7 +599,7 @@ final class ChangedSelector
         }
 
         foreach ($this->conventions as $directory) {
-            $prefix = rtrim($directory, '/') . '/';
+            $prefix = $this->pathPrefix($directory);
 
             if (!str_starts_with($path, $prefix)) {
                 continue;
@@ -615,14 +623,25 @@ final class ChangedSelector
     {
         $result = [];
         $queue = [$module];
-        $seen = [$module => true];
+        $seen = [$this->moduleIdentityKey($module) => true];
 
         while ($queue !== []) {
             $current = array_shift($queue);
 
             foreach ($dependencies as $consumer => $declared) {
-                if (in_array($current, $declared, true) && !isset($seen[$consumer])) {
-                    $seen[$consumer] = true;
+                $dependsOnCurrent = false;
+
+                foreach ($declared as $dependency) {
+                    if ($this->sameModuleName($dependency, $current)) {
+                        $dependsOnCurrent = true;
+                        break;
+                    }
+                }
+
+                $consumerKey = $this->moduleIdentityKey($consumer);
+
+                if ($dependsOnCurrent && !isset($seen[$consumerKey])) {
+                    $seen[$consumerKey] = true;
                     $result[] = $consumer;
                     $queue[] = $consumer;
                 }
@@ -630,6 +649,16 @@ final class ChangedSelector
         }
 
         return $result;
+    }
+
+    private function sameModuleName(string $left, string $right): bool
+    {
+        return PHP_OS_FAMILY === 'Windows' ? strcasecmp($left, $right) === 0 : $left === $right;
+    }
+
+    private function moduleIdentityKey(string $module): string
+    {
+        return PHP_OS_FAMILY === 'Windows' ? strtolower($module) : $module;
     }
 
     /** @return list<string> */
@@ -714,8 +743,8 @@ final class ChangedSelector
         ];
 
         foreach ($testDirectories as $directory) {
-            $paths[] = $directory . '/resources.php';
-            $paths[] = $directory . '/selection.php';
+            $paths[] = $this->pathPrefix($directory) . 'resources.php';
+            $paths[] = $this->pathPrefix($directory) . 'selection.php';
         }
 
         return array_values(array_unique(array_merge($paths, $this->config->invalidationPaths())));

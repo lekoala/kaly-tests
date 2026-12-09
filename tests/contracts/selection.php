@@ -437,6 +437,14 @@ try {
     check(str_contains($exception->getMessage(), 'invalidation path cannot be empty'), 'The empty invalidation-path error is explicit.');
 }
 
+try {
+    SelectionConfig::create()->map('', 'tests');
+    check(false, 'An empty map source is rejected.');
+} catch (SelectionError $exception) {
+    check(str_contains($exception->getMessage(), 'requires both a source and a target path'), 'The empty map-path error is explicit.');
+}
+checkSame(['tests'], SelectionConfig::create()->tests()->testDirectories(), 'Calling tests() without arguments keeps the default inventory.');
+
 $workspaceInventoryRoot = makeTempDir('kaly-selection-root-');
 put($workspaceInventoryRoot, 'root.test.php', <<<'PHP'
 <?php
@@ -451,6 +459,82 @@ PHP);
 $result = cli($workspaceInventoryRoot, ['--tests=.', '--no-failed-history']);
 checkSame(0, $result['exit'], 'A workspace-root test inventory runs successfully.');
 checkContains('root.test.php::works', $result['stdout'], 'The workspace-root inventory discovers root-level tests.');
+
+[$root] = repository();
+$config = SelectionConfig::create()->tests('tests')->map('.', 'tests/View');
+put($root, 'templates/list.php', "<?php // changed through root map\n");
+$selection = select($root, $config);
+checkSame(['tests/View/List.test.php'], $selection->files, 'A workspace-root map matches workspace-relative changes.');
+
+[$root] = repository();
+$config = SelectionConfig::create()->tests('tests')->map('src/Booking', '.');
+put($root, 'src/Booking/Service.php', "<?php // changed through root target\n");
+$selection = select($root, $config);
+checkSame(5, count($selection->files), 'A workspace-root map target selects the whole inventory.');
+
+[$root] = repository();
+$config = SelectionConfig::create()->tests('tests')->invalidateOn('.');
+put($root, 'README.md', "# Documentation\n");
+$selection = select($root, $config);
+check($selection->fullRun, 'A workspace-root invalidation path forces a full run even for documentation.');
+
+[$root] = repository();
+$config = SelectionConfig::create()->tests('tests')->moduleRoot('.');
+put($root, 'Booking/Service.php', "<?php // module at workspace root\n");
+$selection = select($root, $config);
+checkContains('tests/Booking/Service.test.php', implode(',', $selection->files), 'A workspace-root module root uses first-level directories as modules.');
+check(!$selection->fullRun, 'A workspace-root module does not fall back to a full run.');
+
+$invalidWorkspacePaths = ['/tmp/outside', '../outside', 'src/../../outside', 'C:\\outside', '//server/share'];
+foreach ($invalidWorkspacePaths as $invalidWorkspacePath) {
+    foreach ([
+        static fn (string $path): SelectionConfig => SelectionConfig::create()->tests($path),
+        static fn (string $path): SelectionConfig => SelectionConfig::create()->map($path, 'tests'),
+        static fn (string $path): SelectionConfig => SelectionConfig::create()->invalidateOn($path),
+        static fn (string $path): SelectionConfig => SelectionConfig::create()->moduleRoot($path),
+    ] as $configureInvalidPath) {
+        try {
+            $configureInvalidPath($invalidWorkspacePath);
+            check(false, 'A selection path outside the workspace is rejected: ' . $invalidWorkspacePath);
+        } catch (SelectionError $exception) {
+            check(str_contains($exception->getMessage(), 'inside the workspace'), 'The outside-workspace error is explicit: ' . $invalidWorkspacePath);
+        }
+    }
+}
+
+foreach (['', ' Booking', 'Booking ', 'Booking/Admin', 'Booking\\Admin', '.', '..'] as $invalidModule) {
+    try {
+        SelectionConfig::create()->module($invalidModule);
+        check(false, 'An invalid module name is rejected.');
+    } catch (SelectionError $exception) {
+        check(str_contains($exception->getMessage(), 'module name'), 'The invalid module-name error is explicit.');
+    }
+}
+
+try {
+    SelectionConfig::create()->module('Booking', '');
+    check(false, 'An empty module dependency is rejected.');
+} catch (SelectionError $exception) {
+    check(str_contains($exception->getMessage(), 'dependency name'), 'The empty module-dependency error is explicit.');
+}
+
+try {
+    SelectionConfig::create()->module('Booking', 'Booking');
+    check(false, 'A module self-dependency is rejected.');
+} catch (SelectionError $exception) {
+    check(str_contains($exception->getMessage(), 'depend on itself'), 'The module self-dependency error is explicit.');
+}
+
+[$root] = repository();
+$config = SelectionConfig::create()->tests('tests')->module('booking', 'Shared');
+put($root, 'src/Shared/Util.php', "<?php // case probe\n");
+$selection = select($root, $config);
+
+if (PHP_OS_FAMILY === 'Windows') {
+    checkContains('tests/Booking/Service.test.php', implode(',', $selection->files), 'Module dependency matching is case-insensitive on Windows.');
+} else {
+    check(!in_array('tests/Booking/Service.test.php', $selection->files, true), 'Module dependency matching stays case-sensitive outside Windows.');
+}
 
 [$root] = repository();
 $config = SelectionConfig::create()
@@ -1204,7 +1288,7 @@ $third = new FailedHistory($historyPath);
 $third->snapshot();
 $third->update([], false, [], [], new RunOutcome('run-c', [], true));
 checkSame(null, (new FailedHistory($historyPath))->marker(), 'A fresh successful full run clears the marker.');
-checkSame([], glob($historyRoot . '/failed.json.tmp-*') ?: [], 'No temporary history file is left behind.');
+checkSame([], glob($historyRoot . '/*tmp-*') ?: [], 'No temporary history file is left behind.');
 
 foreach (['restricted', 'filtered'] as $label) {
     $path = $historyRoot . '/' . $label . '.json';
@@ -1303,9 +1387,15 @@ checkSame(0, $result['exit'], 'A restricted full run succeeds after removing the
 $marker = historyMarker($root);
 checkSame('worker_lifecycle', $marker['reasons'][0] ?? null, 'A restricted successful run keeps the marker.');
 
+file_put_contents($root . '/.kaly-tests/failed.json', $structurallyCorruptHistory);
 $result = cli($root, ['--tests=tests']);
 checkSame(0, $result['exit'], 'A full run succeeds after removing the failure.');
+checkContains('Invalid failure history rebuilt after a complete unrestricted validation:', $result['stderr'], 'Automatic corrupt-history reconstruction is explicit.');
 checkSame(null, historyMarker($root), 'A successful unrestricted full run clears the marker.');
+$rebuiltHistory = json_decode((string) file_get_contents($root . '/.kaly-tests/failed.json'), true);
+checkSame(2, $rebuiltHistory['version'] ?? null, 'A successful unrestricted full run rebuilds valid failure history.');
+checkSame([], $rebuiltHistory['failed'] ?? null, 'Rebuilt history contains only the validated failure state.');
+checkSame([], glob($root . '/.kaly-tests/*tmp-*') ?: [], 'History reconstruction leaves no temporary file.');
 
 [$root] = repository(true);
 unlink($root . '/tests/selection.php');
@@ -1367,6 +1457,14 @@ $plan = json_decode((string) file_get_contents($planPath), true);
 checkSame('plan', $plan['kind'] ?? null, 'A filtered plan is still a plan document.');
 checkSame([], $plan['tests'] ?? null, 'A filtered plan lists no test.');
 checkSame('excluded_by_filters', $plan['emptyReason'] ?? null, 'A filtered plan reports the exclusion.');
+
+$result = cli($root, ['--tests=tests', '--filter=booking', '--requires=missing', '--plan', '--json=' . $planPath]);
+checkSame(0, $result['exit'], 'A matching --filter emptied by another filter remains an empty success.');
+$plan = json_decode((string) file_get_contents($planPath), true);
+checkSame('excluded_by_filters', $plan['emptyReason'] ?? null, 'The combined-filter empty reason is explicit.');
+$result = cli($root, ['--tests=tests', '--filter=absent', '--requires=missing', '--plan']);
+checkSame(2, $result['exit'], 'An unmatched --filter remains an error before other filters.');
+checkContains('--filter did not match any test case.', $result['stderr'], 'The unmatched-filter error is explicit with combined filters.');
 
 // One CLI scenario locks the plan document contract: datasets, tags, skips,
 // transitive resources and the guarantee that planning acquires nothing.

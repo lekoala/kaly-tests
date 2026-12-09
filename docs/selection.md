@@ -97,11 +97,22 @@ alternative is an unclassified change and a full run.
 Selection paths are canonicalized lexically before matching: `./src/Store`,
 `src//Store` and `src\\Store` denote the same configured path as `src/Store`.
 This canonical identity does not require the file to exist, so a deleted source
-or test remains selectable by its logical workspace path. Empty test-directory
-or invalidation paths are configuration errors rather than ignored entries.
+or test remains selectable by its logical workspace path. `.` is the explicit
+workspace-root path: a root test inventory scans the project root, `map('.',
+...)` matches workspace-relative changes, a map target of `.` denotes the whole
+test inventory, and `invalidateOn('.')` forces a full run for any workspace
+change. Absolute paths, drive-qualified paths and paths
+escaping the workspace through `..` are configuration errors. Calling `tests()`
+without arguments simply leaves the default `tests` inventory unchanged; passing
+an empty string is different and invalid. Empty test-directory, map or
+invalidation paths are configuration errors rather than ignored entries.
 
-Module names are matched against `<moduleRoot>/<module>/`; the root is `src`
-unless `moduleRoot()` configures another convention such as `modules`. A change
+Module names are single workspace path segments: empty, whitespace-padded,
+dotted or separator-containing names are configuration errors, as are empty or
+self dependencies. Names are matched against `<moduleRoot>/<module>/`; the root
+is `src` unless `moduleRoot()` configures another convention such as `modules`
+(or `.` for first-level workspace directories). Dependency matching is
+case-insensitive on Windows and case-sensitive elsewhere. A change
 to `src/Booking/...` (or `modules/Booking/...` with that configuration) selects
 `<test-directory>/Booking/...` in every configured test
 directory. A dependency declaration selects the consumer's test prefix
@@ -206,8 +217,10 @@ The file is
 read and rewritten under a lock, then replaced atomically, so concurrent
 supervisors preserve each other's entries. An unreadable or corrupt store is
 never treated as proof that no failure exists: `--changed` widens to the full
-selection and reports the invalid store. The invalid store is left untouched
-rather than rewritten from a restricted run; repair or remove it explicitly.
+selection and reports the invalid store. A partial or restricted run leaves the
+invalid store untouched. A complete, successful, unrestricted and unfiltered
+validation may rebuild it from the validated inventory under the same exclusive
+lock and atomic replacement; the reconstruction is reported explicitly.
 
 ### One history per composition
 
@@ -256,8 +269,11 @@ guarantee.
 `--filter` is a direct case query, a complete miss is an invocation error rather
 than a successful empty validation. Tag exclusions can still reduce a valid
 selection to zero; that is reported as `excluded_by_filters` with exit `0`.
-Every non-error empty outcome prints `No tests selected (<reason>).`, and the
-JSON document carries the same token in `emptyReason`.
+When the filters are combined, the regex contract is evaluated first: a complete
+regex miss remains an invocation error, while a regex match emptied only by tag
+filters remains `excluded_by_filters`. Every non-error empty outcome prints
+`No tests selected (<reason>).`, and the JSON document carries the same token
+in `emptyReason`.
 
 ## Limits
 

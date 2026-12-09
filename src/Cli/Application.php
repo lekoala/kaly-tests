@@ -632,6 +632,7 @@ final class Application
         $planning = $this->hintResourceResolution($planning);
         $planningMs = (hrtime(true) - $planningStartedAt) / 1_000_000;
 
+        $filterMatched = $options['filter'] !== null && $this->filterMatchesAny($planning->plans, $options['filter']);
         $plans = $this->filter($planning->plans, $options);
 
         if ($targetLineDefinitionIds !== null) {
@@ -708,7 +709,7 @@ final class Application
         if ($plans === [] && $effectiveErrors === []) {
             $emptyReason = $planning->plans === [] ? 'no_tests_found' : 'excluded_by_filters';
 
-            if ($emptyReason === 'excluded_by_filters' && $options['filter'] !== null) {
+            if ($emptyReason === 'excluded_by_filters' && $options['filter'] !== null && !$filterMatched) {
                 throw new InvalidArgumentException('--filter did not match any test case.');
             }
 
@@ -2284,6 +2285,20 @@ final class Application
         $base = $slug === null || $slug === '' ? 'composition' : $slug;
 
         return $base . '-' . substr(hash('sha256', $identity), 0, 12);
+    }
+
+    /** @param list<TestPlan> $plans */
+    private function filterMatchesAny(array $plans, string $filter): bool
+    {
+        foreach ($plans as $plan) {
+            foreach ($plan->cases as $case) {
+                if (preg_match($filter, $case->id) === 1) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

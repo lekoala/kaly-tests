@@ -6,8 +6,12 @@ namespace Kaly\Tests\Selection;
 
 use Kaly\Tests\Definition\TestSource;
 
+use function array_keys;
 use function array_values;
-use function in_array;
+use function preg_match;
+use function str_contains;
+use function str_starts_with;
+use function strcasecmp;
 use function trim;
 
 final class SelectionConfig
@@ -105,23 +109,35 @@ final class SelectionConfig
 
     public function module(string $module, string ...$dependsOn): self
     {
-        $module = trim($module);
+        $module = $this->moduleName($module, 'A module name');
+        $storageKey = $module;
 
-        if ($module === '') {
-            throw new SelectionError('A module name cannot be empty.');
-        }
-
-        $dependencies = $this->moduleDependencies[$module] ?? [];
-
-        foreach ($dependsOn as $dependency) {
-            $dependency = trim($dependency);
-
-            if ($dependency !== '' && !in_array($dependency, $dependencies, true)) {
-                $dependencies[] = $dependency;
+        foreach (array_keys($this->moduleDependencies) as $existingModule) {
+            if ($this->sameModuleName($existingModule, $module)) {
+                $storageKey = $existingModule;
+                break;
             }
         }
 
-        $this->moduleDependencies[$module] = $dependencies;
+        $dependencies = $this->moduleDependencies[$storageKey] ?? [];
+
+        foreach ($dependsOn as $dependency) {
+            $dependency = $this->moduleName($dependency, 'A module dependency name');
+
+            if ($this->sameModuleName($module, $dependency)) {
+                throw new SelectionError('A module cannot depend on itself: ' . $module);
+            }
+
+            foreach ($dependencies as $existing) {
+                if ($this->sameModuleName($existing, $dependency)) {
+                    continue 2;
+                }
+            }
+
+            $dependencies[] = $dependency;
+        }
+
+        $this->moduleDependencies[$storageKey] = $dependencies;
 
         return $this;
     }
@@ -179,6 +195,24 @@ final class SelectionConfig
         return $this->moduleDependencies;
     }
 
+    private function moduleName(string $module, string $label): string
+    {
+        if ($module === '' || trim($module) !== $module) {
+            throw new SelectionError($label . ' cannot be empty or padded with whitespace.');
+        }
+
+        if ($module === '.' || $module === '..' || str_contains($module, '/') || str_contains($module, '\\')) {
+            throw new SelectionError($label . ' must be one workspace path segment: ' . $module);
+        }
+
+        return $module;
+    }
+
+    private function sameModuleName(string $left, string $right): bool
+    {
+        return PHP_OS_FAMILY === 'Windows' ? strcasecmp($left, $right) === 0 : $left === $right;
+    }
+
     private function normalize(string $path): string
     {
         $canonical = TestSource::canonicalPath($path);
@@ -187,6 +221,15 @@ final class SelectionConfig
             return '.';
         }
 
-        return trim($canonical, '/');
+        if (
+            str_starts_with($canonical, '/')
+            || preg_match('/^[A-Za-z]:/', $canonical) === 1
+            || $canonical === '..'
+            || str_starts_with($canonical, '../')
+        ) {
+            throw new SelectionError('Selection paths must stay inside the workspace: ' . $path);
+        }
+
+        return $canonical;
     }
 }

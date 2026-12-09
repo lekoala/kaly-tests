@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kaly\Tests\Selection;
 
 use Kaly\Tests\Execution\TestStatus;
+use Kaly\Tests\Filesystem\AtomicFileWriter;
 use RuntimeException;
 
 use function array_fill_keys;
@@ -12,12 +13,10 @@ use function array_keys;
 use function array_merge;
 use function array_unique;
 use function array_values;
-use function bin2hex;
 use function dirname;
 use function explode;
 use function fclose;
 use function file_get_contents;
-use function file_put_contents;
 use function flock;
 use function fopen;
 use function gmdate;
@@ -29,13 +28,10 @@ use function is_string;
 use function json_decode;
 use function json_encode;
 use function mkdir;
-use function random_bytes;
-use function rename;
 use function rtrim;
 use function sort;
 use function str_replace;
 use function str_starts_with;
-use function unlink;
 
 use const JSON_PRETTY_PRINT;
 use const JSON_THROW_ON_ERROR;
@@ -128,8 +124,11 @@ final class FailedHistory
 
         try {
             $state = $this->readState();
+            $unreadable = $this->warning !== null;
+            $invalidDocument = $unreadable && str_starts_with($this->warning ?? '', 'Invalid failure history');
+            $mayRebuild = $invalidDocument && $outcome->mayClear && $outcome->incompleteReasons === [];
 
-            if ($this->warning !== null) {
+            if ($unreadable && !$mayRebuild) {
                 return;
             }
 
@@ -173,6 +172,10 @@ final class FailedHistory
             $state = $this->normalizeState($state);
             $this->writeState($state);
             $this->applyState($state);
+
+            if ($mayRebuild) {
+                $this->warning = 'Invalid failure history rebuilt after a complete unrestricted validation: ' . $this->path;
+            }
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);
@@ -410,17 +413,7 @@ final class FailedHistory
             JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES,
         ) . "\n";
 
-        $temporary = $this->path . '.tmp-' . bin2hex(random_bytes(6));
-
-        if (file_put_contents($temporary, $contents) === false) {
-            throw new RuntimeException('Cannot write failure history: ' . $this->path);
-        }
-
-        if (!rename($temporary, $this->path)) {
-            unlink($temporary);
-
-            throw new RuntimeException('Cannot replace failure history: ' . $this->path);
-        }
+        AtomicFileWriter::write($this->path, $contents, 'failure history');
     }
 
     /**
