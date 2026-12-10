@@ -212,9 +212,11 @@ stdout. Selection diagnostics, warnings and configuration
 errors go to stderr. No diagnostic is printed to stdout before the tests run.
 Final human-readable case lines use symbolic status prefixes (`✓`, `✗`, `-` or
 `!`) while preserving the textual status. Planning, runtime and missing-result
-diagnostics are red when color is enabled. ANSI colors are emitted only when
-stdout is a terminal and `NO_COLOR` is absent; redirected output remains
-uncolored.
+diagnostics are red when color is enabled. ANSI colors are emitted when stdout
+is a terminal or when `FORCE_COLOR` has a truthy value such as `1`; `NO_COLOR`
+takes precedence. Redirected output remains uncolored by default. The explicit
+force is useful when Composer runs the PHP child process through a pipe on
+Windows while still displaying that output in a terminal.
 
 The final text report includes compact current-run performance visibility. By
 default, `Slowest cases` lists up to five executed cases ranked by total

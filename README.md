@@ -150,6 +150,21 @@ only when they take at least 100 ms by default. `--slowest-ms=N` changes that
 threshold, `--slowest-ms=0` shows every measured row and `--slowest=0` disables
 those sections.
 
+Composer may run the PHP child process through a pipe on Windows, which hides
+the terminal from automatic color detection. Set `FORCE_COLOR=1` in the
+Composer script when the output is still displayed in a terminal:
+
+```json
+"scripts": {
+    "tests": [
+        "@putenv FORCE_COLOR=1",
+        "@php vendor/bin/kaly-tests"
+    ]
+}
+```
+
+`NO_COLOR` keeps precedence and disables colors even when `FORCE_COLOR` is set.
+
 ## Test server-rendered web behavior without a browser
 
 Optional PSR-15 web resources can navigate documents, follow links, submit the actual rendered form and preserve cookies in the same PHP process. Redirects remain explicit, responses stay PSR-7 for `expectResponse()`, and unsupported form behavior fails rather than being approximated:

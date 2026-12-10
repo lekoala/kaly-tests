@@ -519,6 +519,23 @@ PHP);
     checkSame($hasSlowCase, str_contains($defaultPerformance['stdout'], 'Slowest cases:'), 'The default slow-case threshold follows measured case durations.');
     checkSame($hasCostlyResource, str_contains($defaultPerformance['stdout'], 'Resource costs:'), 'The default resource-cost threshold follows measured resource costs.');
 
+    putenv('FORCE_COLOR=1');
+    $forcedColor = runCli($equivDir, ['--workers=1']);
+    putenv('FORCE_COLOR');
+    check(str_contains($forcedColor['stdout'], "\033[32m"), 'FORCE_COLOR=1 enables colors through a piped child process.');
+
+    putenv('FORCE_COLOR=0');
+    $unforcedColor = runCli($equivDir, ['--workers=1']);
+    putenv('FORCE_COLOR');
+    check(!str_contains($unforcedColor['stdout'], "\033["), 'FORCE_COLOR=0 keeps automatic piped-output detection.');
+
+    putenv('FORCE_COLOR=1');
+    putenv('NO_COLOR=1');
+    $noColorWins = runCli($equivDir, ['--workers=1']);
+    putenv('FORCE_COLOR');
+    putenv('NO_COLOR');
+    check(!str_contains($noColorWins['stdout'], "\033["), 'NO_COLOR takes precedence over FORCE_COLOR.');
+
     $oneSlow = runCli($equivDir, ['--workers=2', '--slowest=1', '--slowest-ms=0']);
     checkSame(1, $oneSlow['exit'], 'A run with --slowest=1 preserves the test outcome.');
     $slowMatches = [];
