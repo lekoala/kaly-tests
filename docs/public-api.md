@@ -211,7 +211,8 @@ The CLI writes the final report, the plan and an empty-selection outcome to
 stdout. Selection diagnostics, warnings and configuration
 errors go to stderr. No diagnostic is printed to stdout before the tests run.
 Final human-readable case lines use symbolic status prefixes (`✓`, `✗`, `-` or
-`!`) while preserving the textual status. ANSI colors are emitted only when
+`!`) while preserving the textual status. Planning, runtime and missing-result
+diagnostics are red when color is enabled. ANSI colors are emitted only when
 stdout is a terminal and `NO_COLOR` is absent; redirected output remains
 uncolored.
 

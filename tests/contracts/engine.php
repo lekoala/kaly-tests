@@ -587,6 +587,18 @@ $coloredSurfaceText = (new TextReporter(color: true))->report($surfaceResult);
 checkContains("\033[32m\u{2713} PASSED ", $coloredSurfaceText, 'TTY-enabled output colors passing statuses green.');
 checkContains("\033[31m\u{2717} FAILED ", $coloredSurfaceText, 'TTY-enabled output colors failing statuses red.');
 
+$diagnosticResult = new RunResult(
+    results: [],
+    planningErrors: [['id' => 'planned', 'message' => 'invalid plan']],
+    durationMs: 0.0,
+    runtimeErrors: [['id' => 'runtime', 'message' => 'worker failed']],
+    expectedIds: ['missing'],
+);
+$coloredDiagnosticText = (new TextReporter(color: true))->report($diagnosticResult);
+checkContains("\033[31mPLAN    planned: invalid plan\033[0m", $coloredDiagnosticText, 'TTY-enabled output colors planning errors red.');
+checkContains("\033[31mRUNTIME runtime: worker failed\033[0m", $coloredDiagnosticText, 'TTY-enabled output colors runtime errors red.');
+checkContains("\033[31mMISSING missing: planned case produced no result\033[0m", $coloredDiagnosticText, 'TTY-enabled output colors missing results red.');
+
 // ---------------------------------------------------------------------------
 // Slow-case and resource-cost reporting
 // ---------------------------------------------------------------------------

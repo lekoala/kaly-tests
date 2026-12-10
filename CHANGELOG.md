@@ -31,9 +31,9 @@
 
 ### Changed
 
-- Final human-readable test results use compact `✓`/`✗` status prefixes, with
-  ANSI colors only when stdout is a terminal and `NO_COLOR` is absent; redirected
-  output remains uncolored.
+- Final human-readable test results use compact `✓`/`✗` status prefixes and red
+  planning/runtime diagnostics, with ANSI colors only when stdout is a terminal
+  and `NO_COLOR` is absent; redirected output remains uncolored.
 - Unified changed-file selection around additive impact edges: explicit maps no
   longer replace conventional module impact, documentation remains inert unless
   explicitly mapped (including inside the test inventory), and module/path matching uses one

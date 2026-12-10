@@ -42,15 +42,15 @@ final class TextReporter
         $lines = [];
 
         foreach ($result->planningErrors as $error) {
-            $lines[] = sprintf('PLAN    %s: %s', $error['id'], $error['message']);
+            $lines[] = $this->paint(sprintf('PLAN    %s: %s', $error['id'], $error['message']), '31');
         }
 
         foreach ($result->runtimeErrors as $error) {
-            $lines[] = sprintf('RUNTIME %s: %s', $error['id'], $error['message']);
+            $lines[] = $this->paint(sprintf('RUNTIME %s: %s', $error['id'], $error['message']), '31');
         }
 
         foreach ($result->missingIds() as $id) {
-            $lines[] = sprintf('MISSING %s: planned case produced no result', $id);
+            $lines[] = $this->paint(sprintf('MISSING %s: planned case produced no result', $id), '31');
         }
 
         foreach ($result->results as $case) {
