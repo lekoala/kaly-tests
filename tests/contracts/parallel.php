@@ -17,6 +17,7 @@ use Kaly\Tests\Execution\TestStatus;
 use Kaly\Tests\Planning\CasePlan;
 use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Planning\TestPlan;
+use Kaly\Tests\Reporting\TextReporter;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Resource\ResourceException;
 use Kaly\Tests\Resource\RunContext;
@@ -492,10 +493,31 @@ PHP);
     check(!str_contains($noPerformance['stdout'], 'Slowest cases:'), '--slowest=0 omits slow cases.');
     check(!str_contains($noPerformance['stdout'], 'Resource costs:'), '--slowest=0 omits resource costs.');
 
-    $defaultPerformance = runCli($equivDir, ['--workers=1']);
+    $defaultPerformanceJson = $equivDir . '/default-performance.json';
+    $defaultPerformance = runCli($equivDir, ['--workers=1', '--json=' . $defaultPerformanceJson]);
     checkSame(1, $defaultPerformance['exit'], 'A default-threshold run preserves the test outcome.');
-    check(!str_contains($defaultPerformance['stdout'], 'Slowest cases:'), 'The default slow-case threshold omits fast cases.');
-    check(!str_contains($defaultPerformance['stdout'], 'Resource costs:'), 'The default resource-cost threshold omits cheap resources.');
+    $defaultPerformanceDoc = json_decode((string) file_get_contents($defaultPerformanceJson), true, 512, JSON_THROW_ON_ERROR);
+    $performanceThresholdMs = (float) TextReporter::DEFAULT_SLOWEST_MS;
+    $hasSlowCase = false;
+
+    foreach ($defaultPerformanceDoc['tests'] as $case) {
+        if (($case['durationMs'] ?? 0.0) >= $performanceThresholdMs) {
+            $hasSlowCase = true;
+            break;
+        }
+    }
+
+    $hasCostlyResource = false;
+
+    foreach ($defaultPerformanceDoc['resourceStats'] as $stats) {
+        if (($stats['acquisitionMs'] ?? 0.0) + ($stats['cleanupMs'] ?? 0.0) >= $performanceThresholdMs) {
+            $hasCostlyResource = true;
+            break;
+        }
+    }
+
+    checkSame($hasSlowCase, str_contains($defaultPerformance['stdout'], 'Slowest cases:'), 'The default slow-case threshold follows measured case durations.');
+    checkSame($hasCostlyResource, str_contains($defaultPerformance['stdout'], 'Resource costs:'), 'The default resource-cost threshold follows measured resource costs.');
 
     $oneSlow = runCli($equivDir, ['--workers=2', '--slowest=1', '--slowest-ms=0']);
     checkSame(1, $oneSlow['exit'], 'A run with --slowest=1 preserves the test outcome.');
