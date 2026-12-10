@@ -5,11 +5,14 @@ description: Design and run application validation with lekoala/kaly-tests in PH
 
 # Validate applications with Kaly Tests
 
-Follow the application's repository instructions and CI policy. Read its
-Composer scripts, installed Kaly Tests version, existing tests and datasets, and
-the resource, bootstrap and selection configuration relevant to the task. Use
-the installed runner's `--help` and package documentation under
-`vendor/lekoala/kaly-tests/docs/` (adjust for a custom Composer vendor directory).
+Follow the application's repository instructions and CI policy. Discover the
+project's actual task interface instead of assuming Composer scripts: inspect
+repository documentation, CI commands, and any Make, Just, Task, Mise, other
+task-runner or existing Composer script configuration. Read the installed
+Kaly Tests version, existing tests and datasets, and the resource, bootstrap
+and selection configuration relevant to the task. Use the installed runner's `--help` and
+package documentation under `vendor/lekoala/kaly-tests/docs/` (adjust for a
+custom Composer vendor directory).
 Start with `public-api.md` when checking which commands or APIs are available.
 
 Identify the observable behavior at risk and the smallest check that exercises
@@ -105,10 +108,11 @@ includes = ["vendor/lekoala/kaly-tests/**/*.php"]
 
 ## Select and verify
 
-Use the project's scripts for focused diagnosis. When the installed runner
-supports direct targets, pass a test file or `FILE:LINE`, or use `--id=ID` with
-an exact case identity from the plan or report, including any dataset suffix.
-When the project has an active catalog, `--id=Q04` targets the definition that
+Use the project's discovered task interface for focused diagnosis, or invoke
+`vendor/bin/kaly-tests` directly when no project wrapper exists. When the
+installed runner supports direct targets, pass a test file or `FILE:LINE`, or
+use `--id=ID` with an exact case identity from the plan or report, including
+any dataset suffix. When the project has an active catalog, `--id=Q04` targets the definition that
 implements that scenario, with all its cases. Prefer these targets to rerunning
 the full suite or writing a throwaway script while iterating.
 

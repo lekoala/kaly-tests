@@ -46,6 +46,6 @@ php bin/kaly-tests --tests=examples/postgres
 On Windows PowerShell, set the variables with `$env:KALY_TEST_POSTGRES_DSN` (and
 the other two) before running the command.
 
-The opt-in `composer test:postgres` contract check covers rollback, constraint
+The opt-in `php tests/postgres.php` contract check covers rollback, constraint
 errors, commit visibility, reset and sequence behavior against the same kind of
 dedicated database.

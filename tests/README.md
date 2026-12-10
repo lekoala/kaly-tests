@@ -12,22 +12,22 @@ The repository uses a deliberately hybrid verification architecture:
 3. Black-box CLI contracts remain independent even when they exercise behavior
    that also has component-level native coverage.
 
-`composer test` runs the independent contracts first and the native self-tests
-second. Maintainer and CI verification must use this complete fresh inventory;
-do not use changed-only selection to decide whether
-this repository's own runner regressions need execution.
+Run the independent contracts first and the native self-tests second.
+Maintainer and CI verification must use this complete fresh inventory; do not
+use changed-only selection to decide whether this repository's own runner
+regressions need execution.
 
 ```sh
-composer test             # contracts, then native self-tests
-composer test:contracts   # independent contract harnesses only
-composer test:unit        # native Kaly Tests self-tests only
-composer test:no-assertions
+php tests/run.php                                      # independent contract harnesses
+php bin/kaly-tests --tests=tests/unit                  # native self-tests
+php -d zend.assertions=-1 tests/run.php                # contracts without assertions
+php -d zend.assertions=-1 bin/kaly-tests --tests=tests/unit
 ```
 
 `tests/run.php` forwards the current `zend.assertions` value explicitly to each
-contract child process, and the Composer no-assertions command forwards the
-same setting to the native runner. Every contract harness must print exactly
-one `KALY_CONTRACT_COMPLETE name=<harness> checks=<count>` marker before a
+contract child process, and the explicit `-d zend.assertions=-1` runner
+invocation forwards the same setting to the native runner. Every contract
+harness must print exactly one `KALY_CONTRACT_COMPLETE name=<harness> checks=<count>` marker before a
 successful exit. The supervisor rejects a missing or duplicate marker and a
 zero-check harness unless the marker carries an explicitly authorized skip
 reason.
@@ -63,7 +63,7 @@ green prevention mechanisms remain independent.
 KALY_TEST_POSTGRES_DSN='pgsql:host=127.0.0.1;port=5432;dbname=kaly_tests' \
 KALY_TEST_POSTGRES_USER=postgres \
 KALY_TEST_POSTGRES_PASSWORD=secret \
-composer test:postgres
+php tests/postgres.php
 ```
 
 It covers transaction rollback after a constraint error, commit visibility from

@@ -280,13 +280,13 @@ failure, two concurrent four-worker runs, and an independent check that no
 schema remains:
 
 ```sh
-composer test:postgres
+php tests/postgres.php
 ```
 
 It requires the same environment variables and uses the provider guard: no
 default DSN, and a database name must contain `test` unless
 `KALY_TEST_POSTGRES_ALLOW_DESTRUCTIVE=1` is set. It is not part of
-`composer test`.
+the default contract suite.
 
 ## Reusing an existing application container
 

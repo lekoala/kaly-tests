@@ -10,7 +10,7 @@ declare(strict_types=1);
  *   KALY_TEST_POSTGRES_DSN='pgsql:host=127.0.0.1;port=5432;dbname=kaly_tests' \
  *   KALY_TEST_POSTGRES_USER=postgres \
  *   KALY_TEST_POSTGRES_PASSWORD=secret \
- *   composer test:postgres
+ *   php tests/postgres.php
  *
  * The database name must contain "test" unless
  * KALY_TEST_POSTGRES_ALLOW_DESTRUCTIVE=1 is set. The script truncates its own

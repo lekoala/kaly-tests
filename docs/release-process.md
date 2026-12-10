@@ -15,13 +15,15 @@ version-specific gates here; record the result in the release notes or PR.
 - [ ] Public API, changelog and migration notes are synchronized with the diff.
 - [ ] Documentation distinguishes implemented functionality, experimental
       functionality, explicit non-goals and historical research.
-- [ ] `composer test` and `composer test:no-assertions` pass with the minimum
-      supported Kaly DI 0.6.0 release and with the latest 0.6.x release.
+- [ ] `php tests/run.php`, `php bin/kaly-tests --tests=tests/unit` and their
+      `zend.assertions=-1` variants pass with the minimum supported Kaly DI
+      0.6.0 release and with the latest 0.6.x release.
 - [ ] `php bin/kaly-tests --tests=examples/resources` passes.
 - [ ] `cd examples/catalog && php ../../bin/kaly-tests catalog` and the
       strict `--require-complete` variant return the documented exit codes.
-- [ ] `composer analyze`, `composer lint` and `composer validate --strict` exit
-      without errors; remaining warnings are reviewed as deliberate.
+- [ ] `php vendor/bin/mago analyze src`, `php vendor/bin/mago lint` and
+      `composer validate --strict` exit without errors; remaining warnings are
+      reviewed as deliberate.
 - [ ] The CI matrix is green on the integration commit, including Windows,
       PostgreSQL and static analysis.
 - [ ] Relevant examples and installation instructions have been executed in a
