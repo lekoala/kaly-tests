@@ -193,8 +193,18 @@ file_put_contents($consumer . '/composer.json', json_encode([
     ]],
 ], JSON_PRETTY_PRINT));
 $composerBinary = getenv('COMPOSER_BINARY');
-$composerBinary = is_string($composerBinary) && $composerBinary !== '' ? $composerBinary : 'composer';
-$installCommand = implode(' ', array_map('escapeshellarg', [$composerBinary, 'install', '--no-dev', '--no-interaction', '--quiet']));
+
+if (is_string($composerBinary) && $composerBinary !== '') {
+    $installCommand = implode(' ', array_map(
+        'escapeshellarg',
+        [$composerBinary, 'install', '--no-dev', '--no-interaction', '--quiet'],
+    ));
+} else {
+    // Resolve Composer through the host shell when the harness was not itself
+    // started through Composer; Windows otherwise cannot execute the bare proxy.
+    $installCommand = 'composer install --no-dev --no-interaction --quiet';
+}
+
 $install = runProcess($installCommand, $consumer);
 checkSame(0, $install['exit'], 'A consumer can install kaly-tests without development dependencies. ' . $install['stderr']);
 $installed = json_decode((string) file_get_contents($consumer . '/vendor/composer/installed.json'), true);
