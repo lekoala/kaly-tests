@@ -580,6 +580,12 @@ checkContains('Expected 2', $surface['test.test.php::assertion inside toThrow']-
 
 $surfaceText = (new TextReporter())->report($surfaceResult);
 checkContains('        at ', $surfaceText, 'The text report prints the location.');
+checkContains("\u{2713} PASSED  test.test.php::extended surface", $surfaceText, 'Passing cases use a compact visual status prefix.');
+checkContains("\u{2717} FAILED  test.test.php::context", $surfaceText, 'Failing cases use a compact visual status prefix.');
+
+$coloredSurfaceText = (new TextReporter(color: true))->report($surfaceResult);
+checkContains("\033[32m\u{2713} PASSED ", $coloredSurfaceText, 'TTY-enabled output colors passing statuses green.');
+checkContains("\033[31m\u{2717} FAILED ", $coloredSurfaceText, 'TTY-enabled output colors failing statuses red.');
 
 // ---------------------------------------------------------------------------
 // Slow-case and resource-cost reporting
@@ -657,7 +663,19 @@ $timingResult = new RunResult(
     ],
 );
 
-$timingText = (new TextReporter())->report($timingResult);
+$defaultTimingText = (new TextReporter())->report($timingResult);
+check(!str_contains($defaultTimingText, 'Slowest cases:'), 'The default threshold omits fast slow-case rows.');
+check(!str_contains($defaultTimingText, 'Resource costs:'), 'The default threshold omits cheap resource-cost rows.');
+
+$thresholdTimingText = (new TextReporter())->report($timingResult, slowestMs: 20);
+checkContains('  20.0 ms timing.test.php::rows::a tie', $thresholdTimingText, 'The slow-case threshold is inclusive.');
+check(!str_contains($thresholdTimingText, '  10.0 ms timing.test.php::medium case'), 'The slow-case threshold omits faster rows.');
+
+$resourceThresholdText = (new TextReporter())->report($timingResult, slowestMs: 10);
+checkContains('AlphaResource', $resourceThresholdText, 'The resource-cost threshold keeps costly resources.');
+check(!str_contains($resourceThresholdText, 'BetaResource'), 'The resource-cost threshold omits cheap resources.');
+
+$timingText = (new TextReporter())->report($timingResult, slowestMs: 0);
 checkContains('Slowest cases:', $timingText, 'The text report contains a slow-case section.');
 $slowStart = strpos($timingText, "Slowest cases:\n");
 check(is_int($slowStart), 'The slow-case section start can be isolated.');
@@ -683,12 +701,12 @@ checkSame(<<<'TEXT'
   2.0 ms BetaResource (test scope, 3 acquisitions, acquisition 1.0 ms, cleanup 1.0 ms)
 TEXT, rtrim($resourceSection, "\n"), 'Resource costs use deterministic ordering and compact aggregate durations.');
 
-$limitedText = (new TextReporter())->report($timingResult, slowest: 2);
+$limitedText = (new TextReporter())->report($timingResult, slowest: 2, slowestMs: 0);
 checkContains('  20.0 ms timing.test.php::rows::a tie', $limitedText, 'The configured limit keeps the first tie.');
 check(!str_contains($limitedText, '  20.0 ms timing.test.php::rows::b tie'), 'The configured limit truncates slow cases.');
 check(!str_contains($limitedText, 'BetaResource'), 'The configured limit truncates resource costs.');
 
-$disabledText = (new TextReporter())->report($timingResult, slowest: 0);
+$disabledText = (new TextReporter())->report($timingResult, slowest: 0, slowestMs: 0);
 check(!str_contains($disabledText, 'Slowest cases:'), '--slowest=0 disables slow-case reporting.');
 check(!str_contains($disabledText, 'Resource costs:'), '--slowest=0 disables resource-cost reporting.');
 
@@ -708,7 +726,7 @@ $noExecutedResult = new RunResult(
         'ZeroResource' => ['scope' => 'test', 'acquisitions' => 1, 'acquisitionMs' => 0.0, 'cleanupMs' => 0.0],
     ],
 );
-$noExecutedText = (new TextReporter())->report($noExecutedResult);
+$noExecutedText = (new TextReporter())->report($noExecutedResult, slowestMs: 0);
 check(!str_contains($noExecutedText, 'Slowest cases:'), 'Never-executed cases do not create a slow-case section.');
 check(!str_contains($noExecutedText, 'Resource costs:'), 'Zero-cost resource statistics do not create a resource section.');
 

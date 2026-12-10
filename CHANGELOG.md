@@ -6,6 +6,9 @@
 
 - `skipIf()` applies a static skip to several test definitions while preserving
   their individual identities and datasets.
+- `--slowest-ms=N` sets the minimum duration shown in slow-case and
+  resource-cost sections. The default threshold is 100 ms and `0` restores
+  reporting of every measured row.
 
 ### Removed
 
@@ -28,6 +31,9 @@
 
 ### Changed
 
+- Final human-readable test results use compact `✓`/`✗` status prefixes, with
+  ANSI colors only when stdout is a terminal and `NO_COLOR` is absent; redirected
+  output remains uncolored.
 - Unified changed-file selection around additive impact edges: explicit maps no
   longer replace conventional module impact, documentation remains inert unless
   explicitly mapped (including inside the test inventory), and module/path matching uses one

@@ -1405,6 +1405,10 @@ $rejectedEvents = cli($planRoot, ['plan', '--tests=tests', '--events=' . $planRo
 checkSame(2, $rejectedEvents['exit'], 'A plan rejects execution events.');
 $rejectedWorkers = cli($planRoot, ['plan', '--tests=tests', '--workers=2']);
 checkSame(2, $rejectedWorkers['exit'], 'A plan rejects worker execution configuration.');
+$rejectedSlowest = cli($planRoot, ['plan', '--tests=tests', '--slowest=1']);
+checkSame(2, $rejectedSlowest['exit'], 'A plan rejects slow-case execution configuration.');
+$rejectedSlowestMs = cli($planRoot, ['plan', '--tests=tests', '--slowest-ms=0']);
+checkSame(2, $rejectedSlowestMs['exit'], 'A plan rejects slow-case threshold configuration.');
 $rejectedInternalWorker = cli($planRoot, ['plan', '--worker=' . $planRoot . '/worker-job']);
 checkSame(2, $rejectedInternalWorker['exit'], 'A plan cannot dispatch an internal worker.');
 checkContains('--worker', $rejectedInternalWorker['stderr'], 'The plan/internal-worker diagnostic is explicit.');

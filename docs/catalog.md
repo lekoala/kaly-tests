@@ -198,7 +198,7 @@ inventory. The `catalog` command therefore rejects selection and execution
 restrictions such as `--changed`, `--filter`, `--without`, `--requires`,
 `--id`, positional targets, `--workers`, `--junit`, `--events` and
 `--progress`. Options that only affect execution or workers are likewise
-rejected: `--worker-timeout` and `--slowest`. An explicit `--tests`
+rejected: `--worker-timeout`, `--slowest` and `--slowest-ms`. An explicit `--tests`
 override is rejected in this version even when it names the same directory.
 
 A catalog may exist before any PHP test. If the inventory is valid but empty,
@@ -230,7 +230,7 @@ completeness.
 When a catalog is active, human-readable results append the canonical title:
 
 ```text
-PASSED tests/Customers.test.php::Q04 — HTML and JSON equivalence
+✓ PASSED  tests/Customers.test.php::Q04 — HTML and JSON equivalence
 ```
 
 Text plans include a `catalog:` line. Plan and run JSON add an optional

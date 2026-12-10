@@ -6,23 +6,38 @@ namespace Kaly\Tests\Reporting;
 
 use Kaly\Tests\Execution\RunResult;
 use Kaly\Tests\Execution\TestResult;
+use Kaly\Tests\Execution\TestStatus;
 
 use function array_slice;
 use function count;
 use function explode;
 use function implode;
 use function sprintf;
+use function str_pad;
 use function strcmp;
 use function strtoupper;
 use function usort;
 
+use const STR_PAD_RIGHT;
+
 /** @internal */
 final class TextReporter
 {
+    public const DEFAULT_SLOWEST_MS = 100;
+
+    public function __construct(
+        private readonly bool $color = false,
+    ) {}
+
     /**
      * @param array<string, array{id: string, title: string}|null>|null $catalogMetadata
      */
-    public function report(RunResult $result, ?array $catalogMetadata = null, int $slowest = 5): string
+    public function report(
+        RunResult $result,
+        ?array $catalogMetadata = null,
+        int $slowest = 5,
+        int $slowestMs = self::DEFAULT_SLOWEST_MS,
+    ): string
     {
         $lines = [];
 
@@ -39,9 +54,8 @@ final class TextReporter
         }
 
         foreach ($result->results as $case) {
-            $label = strtoupper($case->status->value);
             $catalog = $catalogMetadata[$case->id] ?? null;
-            $lines[] = sprintf('%-7s %s%s', $label, $case->id, $catalog === null ? '' : ' — ' . $catalog['title']);
+            $lines[] = sprintf('%s %s%s', $this->statusPrefix($case->status), $case->id, $catalog === null ? '' : ' — ' . $catalog['title']);
 
             if ($case->message !== '') {
                 foreach (explode("\n", $case->message) as $messageLine) {
@@ -74,7 +88,7 @@ final class TextReporter
         }
 
         if ($slowest > 0) {
-            $performanceLines = $this->performanceLines($result, $slowest);
+            $performanceLines = $this->performanceLines($result, $slowest, $slowestMs);
 
             if ($performanceLines !== [] && $hasWorkerSummary) {
                 $lines[] = '';
@@ -95,12 +109,12 @@ final class TextReporter
     }
 
     /** @return list<string> */
-    private function performanceLines(RunResult $result, int $limit): array
+    private function performanceLines(RunResult $result, int $limit, int $thresholdMs): array
     {
         $cases = [];
 
         foreach ($result->results as $case) {
-            if ($case->durationMs <= 0.0) {
+            if ($case->durationMs <= 0.0 || $case->durationMs < (float) $thresholdMs) {
                 continue;
             }
 
@@ -136,7 +150,7 @@ final class TextReporter
         foreach ($result->resourceStats as $id => $stats) {
             $totalMs = $stats['acquisitionMs'] + $stats['cleanupMs'];
 
-            if ($totalMs <= 0.0) {
+            if ($totalMs <= 0.0 || $totalMs < (float) $thresholdMs) {
                 continue;
             }
 
@@ -175,6 +189,27 @@ final class TextReporter
         }
 
         return $lines;
+    }
+
+    private function statusPrefix(TestStatus $status): string
+    {
+        [$symbol, $color] = match ($status) {
+            TestStatus::Passed => ["\u{2713}", '32'],
+            TestStatus::Failed, TestStatus::Error => ["\u{2717}", '31'],
+            TestStatus::Skipped => ['-', '90'],
+            TestStatus::Risky => ['!', '33'],
+        };
+
+        return $this->paint($symbol . ' ' . str_pad(strtoupper($status->value), 7, ' ', STR_PAD_RIGHT), $color);
+    }
+
+    private function paint(string $text, string $color): string
+    {
+        if (!$this->color) {
+            return $text;
+        }
+
+        return "\033[" . $color . 'm' . $text . "\033[0m";
     }
 
     /** @param array<string, float> $phases */
