@@ -59,10 +59,17 @@ boundary: declare the parameter with the interface type and register the
 concrete factory under the interface id.
 
 A factory declares its own dependencies through its typed parameters; those
-dependencies are resolved recursively and must be registered too. A release
-callback receives the released instance as its only argument. It cannot declare
-additional dependencies; resolve any auxiliary cleanup through the resource
-itself. `tag()` enables the `--without=TAG` and `--requires=TAG` CLI filters.
+dependencies are resolved recursively and must be registered too, except for
+the runtime-provided `RunContext` and `WorkerContext`. It is never invoked with
+the application container as an implicit argument. This is intentionally
+different from kaly-di's `Definitions::set()`: a factory registered there is
+invoked with the application container, while a Kaly Tests resource factory
+receives the resources declared by its typed parameters.
+
+A release callback receives the released instance as its only argument. It
+cannot declare additional dependencies; resolve any auxiliary cleanup through
+the resource itself. `tag()` enables the `--without=TAG` and `--requires=TAG`
+CLI filters.
 
 A factory must not skip. `skip()` is only interpreted in the test body, so an
 environment that is unavailable is an error rather than a skipped suite.

@@ -20,6 +20,9 @@
 ### Documentation
 
 - Documented how to include Kaly Tests in Mago analysis.
+- Corrected the semantic web composition example to use a real booted Kaly
+  application handler and documented how resource factory parameters differ
+  from kaly-di container factories.
 - Added a concise upgrade guide for the command-oriented CLI and removal of
   validation memory.
 

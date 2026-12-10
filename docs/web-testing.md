@@ -26,24 +26,49 @@ Symfony 7.4's DomCrawler uses `masterminds/html5`. Versions before 2.8 pass `nul
 
 A web client is an ordinary Test-scoped resource. The application owns its handler, bootstrapping and service replacement.
 
+For a Kaly application, a booted `App` is already the PSR-15 handler. Require the application's ordinary bootstrap, replace external services before boot when necessary, then expose the application and client as resources. This example assumes the conventional `tests/resources.php` location:
+
 ```php
+use Kaly\Core\App;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Web\WebClient;
 use Nyholm\Psr7\Factory\Psr17Factory;
 
 return ResourceDefinitions::create()
-    ->factory(App::class, static fn (): App => App::bootForTests())
+    ->factory(
+        App::class,
+        static function (): App {
+            /** @var App $app */
+            $app = require dirname(__DIR__) . '/bootstrap.php';
+
+            // Replace the real connection and external services with disposable
+            // test dependencies here, before boot.
+
+            try {
+                return $app->boot();
+            } catch (Throwable $exception) {
+                $app->shutdown();
+
+                throw $exception;
+            }
+        },
+        static function (App $app): void {
+            $app->shutdown();
+        },
+    )
     ->factory(Psr17Factory::class, static fn (): Psr17Factory => new Psr17Factory())
     ->factory(
         WebClient::class,
         static fn (App $app, Psr17Factory $factory): WebClient => new WebClient(
-            $app->requestHandler(),
+            $app,
             $factory,
             $factory,
         ),
     )
     ->tag(WebClient::class, 'web');
 ```
+
+For another PSR-15 application, keep the same composition shape and pass the application's existing request handler instead of `App`.
 
 The default Test scope gives every case independent cookies, navigation state and documents. Several independent clients may be declared when a scenario needs several users or sessions.
 
@@ -101,7 +126,7 @@ Symfony BrowserKit already implements a large part of the browser-independent na
 - redirect method conversion or preservation;
 - DOM form extraction and choice-control semantics through DomCrawler.
 
-`WebClient` is therefore intentionally thin, but it is not merely a renamed BrowserKit facade. Kaly's layer provides the pieces BrowserKit does not own:
+`WebClient` is therefore intentionally thin, but it is not merely a renamed BrowserKit facade. The Kaly Tests layer provides the pieces BrowserKit does not own:
 
 1. an in-process PSR-15/PSR-7 transport;
 2. strict response access as PSR-7 for `expectResponse()`;
