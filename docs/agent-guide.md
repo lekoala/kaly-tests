@@ -111,7 +111,8 @@ run is active, and `--progress` for human-readable stderr progress. Keep each
 output path distinct. The final text report already ranks the slowest executed
 cases and costliest resources from current-run measurements; inspect it before
 starting a separate profiling workflow, tune the row count with `--slowest=N`,
-or use `--slowest=0` when the compact sections are unwanted. Resource
+the minimum duration with `--slowest-ms=N` (default 100), or use `--slowest=0`
+when the compact sections are unwanted. Resource
 acquisition timings include dependency acquisition and may overlap, so treat
 them as diagnostic signals rather than additive exclusive costs or wall-clock
 time. Run the complete

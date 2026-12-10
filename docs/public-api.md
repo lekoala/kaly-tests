@@ -130,6 +130,7 @@ Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
 | `--events=FILE` | none | Write streaming public NDJSON execution events |
 | `--progress` | off | Write throttled human-readable execution progress to stderr |
 | `--slowest=N` | `5` | Display up to `N` slowest executed cases and costliest resources in the final text report (`0` disables these sections) |
+| `--slowest-ms=N` | `100` | Minimum duration shown in the slow-case and resource-cost sections (`0` disables the threshold) |
 | `--bootstrap=FILE` | none | Load a project bootstrap after the package autoloader and before discovery |
 | `--id=ID` | none | Run one exact test or dataset case identity, or, with an active catalog, the definition implementing a catalog scenario (`--id=Q04`); no regex or substring matching |
 | `--help`, `-h` | | Print usage |
@@ -209,6 +210,11 @@ the built-in `tests` root is used; declare a custom root in `selection.php`.
 The CLI writes the final report, the plan and an empty-selection outcome to
 stdout. Selection diagnostics, warnings and configuration
 errors go to stderr. No diagnostic is printed to stdout before the tests run.
+Final human-readable case lines use symbolic status prefixes (`✓`, `✗`, `-` or
+`!`) while preserving the textual status. Planning, runtime and missing-result
+diagnostics are red when color is enabled. ANSI colors are emitted only when
+stdout is a terminal and `NO_COLOR` is absent; redirected output remains
+uncolored.
 
 The final text report includes compact current-run performance visibility. By
 default, `Slowest cases` lists up to five executed cases ranked by total
@@ -221,10 +227,12 @@ deterministic. Cases with no measured execution duration are excluded.
 time, including their scope and acquisition counts. Resource acquisition timings
 are inclusive of dependency acquisition, may overlap across cases or workers,
 and must not be interpreted as additive exclusive costs or total wall-clock
-time. `--slowest=N` changes the row limit for both sections and `--slowest=0` omits them. Each section is omitted when it
-has no eligible row. This reporting reuses measurements from the current run
-only and never changes selection, scheduling, assertions, statuses or exit
-codes.
+time. Rows must take at least 100 ms by default; `--slowest-ms=N` changes that
+threshold for both sections and `--slowest-ms=0` disables it. `--slowest=N`
+changes the row limit for both sections and `--slowest=0` omits them. Each
+section is omitted when it has no eligible row. This reporting reuses
+measurements from the current run only and never changes selection, scheduling,
+assertions, statuses or exit codes.
 
 `--json`, `--junit` and `--events` must use distinct files. Final JSON and
 JUnit reports are written through an exclusively created temporary file and then

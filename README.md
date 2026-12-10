@@ -62,10 +62,7 @@ vendor/bin/kaly-tests
 ```
 
 ```text
-PASSED  tests/Example.test.php::VAT is included in the total
-
-Slowest cases:
-  1.7 ms tests/Example.test.php::VAT is included in the total (acquisition 0.0 ms, test 0.8 ms, cleanup 0.0 ms)
+✓ PASSED  tests/Example.test.php::VAT is included in the total
 
 Tests: 1, passed: 1, failed: 0, errors: 0, skipped: 0, risky: 0, assertions: 1, time: 1.7 ms
 Phases: selection 0.0 ms, discovery 0.5 ms, planning 0.5 ms, execution 1.9 ms (acquisition 0.0 ms, test 0.8 ms, cleanup 0.0 ms)
@@ -141,13 +138,17 @@ vendor/bin/kaly-tests tests/Service.test.php:42
 vendor/bin/kaly-tests --id='tests/Service.test.php::rejects expiry'
 vendor/bin/kaly-tests --events=events.ndjson --progress
 vendor/bin/kaly-tests --slowest=10            # expand the performance summary
+vendor/bin/kaly-tests --slowest-ms=0          # include every measured performance row
 ```
 
 `--changed` is conservative local feedback, not a release proof. Parallel
 execution keeps Test resources per case and Worker resources per worker
 process. Structured events are incremental NDJSON for tooling; `--progress` is
-human-readable stderr output. The final text report lists the slowest executed
-cases and costliest resources by default; `--slowest=0` disables those sections.
+human-readable stderr output. The final text report uses visual status prefixes
+(with color when stdout is a terminal) and lists slow cases or costly resources
+only when they take at least 100 ms by default. `--slowest-ms=N` changes that
+threshold, `--slowest-ms=0` shows every measured row and `--slowest=0` disables
+those sections.
 
 ## Test server-rendered web behavior without a browser
 

@@ -58,17 +58,15 @@ vendor/bin/kaly-tests
 ```
 
 ```text
-PASSED  tests/Example.test.php::VAT is included in the total
-
-Slowest cases:
-  2.4 ms tests/Example.test.php::VAT is included in the total (acquisition 0.0 ms, test 1.5 ms, cleanup 0.0 ms)
+✓ PASSED  tests/Example.test.php::VAT is included in the total
 
 Tests: 1, passed: 1, failed: 0, errors: 0, skipped: 0, risky: 0, assertions: 1, time: 2.4 ms
 Phases: selection 0.0 ms, discovery 1.1 ms, planning 1.2 ms, execution 2.4 ms (acquisition 0.0 ms, test 1.5 ms, cleanup 0.0 ms)
 ```
 
 Timings vary; the line format is stable enough for humans, not a machine
-contract.
+contract. Fast cases like this one do not appear in `Slowest cases` because the
+default performance threshold is 100 ms.
 
 The default test directory is `tests`. The runner discovers files ending in
 `.test.php`, recursively, in sorted order. A file may return one

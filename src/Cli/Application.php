@@ -56,7 +56,9 @@ use function bin2hex;
 use function count;
 use function dirname;
 use function explode;
+use function function_exists;
 use function fwrite;
+use function getenv;
 use function getmypid;
 use function hrtime;
 use function implode;
@@ -75,6 +77,7 @@ use function rtrim;
 use function set_error_handler;
 use function sort;
 use function sprintf;
+use function stream_isatty;
 use function str_contains;
 use function str_ends_with;
 use function str_replace;
@@ -126,6 +129,8 @@ use const STDOUT;
  *   workerTimeoutExplicit: bool,
  *   slowest: int,
  *   slowestExplicit: bool,
+ *   slowestMs: int,
+ *   slowestMsExplicit: bool,
  *   help: bool
  * }
  *
@@ -769,8 +774,8 @@ final class Application
             'cleanupMs' => $this->sumPhase($result, static fn (TestResult $case): float => $case->cleanupMs),
         ];
 
-        $reporter = new TextReporter();
-        fwrite(STDOUT, $reporter->report($result, $catalogCaseMetadata, $options['slowest']));
+        $reporter = new TextReporter(color: $this->stdoutSupportsColor());
+        fwrite(STDOUT, $reporter->report($result, $catalogCaseMetadata, $options['slowest'], $options['slowestMs']));
         fwrite(STDOUT, $reporter->phasesLine($phases) . "\n");
 
         if ($options['json'] !== null) {
@@ -851,6 +856,8 @@ final class Application
      *   workerTimeoutExplicit: bool,
      *   slowest: int,
      *   slowestExplicit: bool,
+     *   slowestMs: int,
+     *   slowestMsExplicit: bool,
      *   help: bool
      * }
      */
@@ -888,6 +895,8 @@ final class Application
             'workerTimeoutExplicit' => false,
             'slowest' => 5,
             'slowestExplicit' => false,
+            'slowestMs' => TextReporter::DEFAULT_SLOWEST_MS,
+            'slowestMsExplicit' => false,
             'help' => false,
         ];
 
@@ -1011,6 +1020,12 @@ final class Application
                 continue;
             }
 
+            if (str_starts_with($argument, '--slowest-ms=')) {
+                $options['slowestMs'] = $this->intValue($argument, 13, '--slowest-ms', 0);
+                $options['slowestMsExplicit'] = true;
+                continue;
+            }
+
             if (str_starts_with($argument, '--workers=')) {
                 $options['workers'] = $this->intValue($argument, 10, '--workers', 1);
                 $options['workersExplicit'] = true;
@@ -1071,6 +1086,7 @@ final class Application
                 '--worker-timeout' => $options['workerTimeoutExplicit'],
                 '--worker' => $options['workerDir'] !== null,
                 '--slowest' => $options['slowestExplicit'],
+                '--slowest-ms' => $options['slowestMsExplicit'],
             ] as $option => $used) {
                 if ($used) {
                     $planOnlyOptions[] = $option;
@@ -1129,6 +1145,7 @@ final class Application
                 '--worker-timeout' => $options['workerTimeoutExplicit'],
                 '--worker' => $options['workerDir'] !== null,
                 '--slowest' => $options['slowestExplicit'],
+                '--slowest-ms' => $options['slowestMsExplicit'],
             ] as $option => $used) {
                 if ($used) {
                     $restrictions[] = $option;
@@ -2126,6 +2143,19 @@ final class Application
         return $this->outputPathGuard->samePath($left, $right);
     }
 
+    private function stdoutSupportsColor(): bool
+    {
+        if (getenv('NO_COLOR') !== false || getenv('TERM') === 'dumb' || !stream_isatty(STDOUT)) {
+            return false;
+        }
+
+        if (function_exists('sapi_windows_vt100_support')) {
+            return sapi_windows_vt100_support(STDOUT);
+        }
+
+        return true;
+    }
+
     private function usage(): string
     {
         return <<<'TEXT'
@@ -2155,7 +2185,8 @@ Usage:
   --junit=FILE          Write a JUnit XML report
   --events=FILE         Write streaming NDJSON execution events
   --progress            Write throttled progress to stderr
-  --slowest=N           Display the N slowest executed cases (default: 5, 0 disables)
+  --slowest=N           Display up to N slowest cases/resources (default: 5, 0 disables)
+  --slowest-ms=N        Minimum duration shown in performance sections (default: 100, 0 disables)
   --bootstrap=FILE      Load a project bootstrap before discovery
   --help                Show this help
 

@@ -419,7 +419,7 @@ check(!str_contains($technical['stdout'], 'DETECTED · Line 7: >= → <'), 'A ru
 
 [$utf8BoundaryRoot] = mutationProject('kaly-mutation-utf8-boundary-', false);
 // Put the first two-byte character across the detail's 800-byte cut.
-$utf8OutputPrefixBytes = strlen("ERROR   tests/price.test.php::guard\n        RuntimeException: ");
+$utf8OutputPrefixBytes = strlen("\u{2717} ERROR   tests/price.test.php::guard\n        RuntimeException: ");
 $utf8Padding = str_repeat('A', 799 - $utf8OutputPrefixBytes);
 $utf8Tail = str_repeat('é', 8);
 putFile($utf8BoundaryRoot, 'src/Price.php', <<<PHP

@@ -17,6 +17,7 @@ use Kaly\Tests\Execution\TestStatus;
 use Kaly\Tests\Planning\CasePlan;
 use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Planning\TestPlan;
+use Kaly\Tests\Reporting\TextReporter;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Resource\ResourceException;
 use Kaly\Tests\Resource\RunContext;
@@ -328,6 +329,12 @@ try {
     $badSlowestAlpha = runCli($cliValidationDir, ['--slowest=abc']);
     checkSame(2, $badSlowestAlpha['exit'], '--slowest=abc exits with code 2.');
 
+    $badSlowestMsNegative = runCli($cliValidationDir, ['--slowest-ms=-1']);
+    checkSame(2, $badSlowestMsNegative['exit'], '--slowest-ms=-1 exits with code 2.');
+
+    $badSlowestMsAlpha = runCli($cliValidationDir, ['--slowest-ms=abc']);
+    checkSame(2, $badSlowestMsAlpha['exit'], '--slowest-ms=abc exits with code 2.');
+
     // -----------------------------------------------------------------------
     // 3. Sequential vs parallel equivalence, worker reuse, stdout noise,
     //    JSON + JUnit XML reporting
@@ -447,8 +454,8 @@ PHP);
     $seqJunit = $equivDir . '/seq.xml';
     $parJunit = $equivDir . '/par.xml';
 
-    $seq = runCli($equivDir, ['--workers=1', '--json=' . $seqJson, '--junit=' . $seqJunit]);
-    $par = runCli($equivDir, ['--workers=2', '--json=' . $parJson, '--junit=' . $parJunit]);
+    $seq = runCli($equivDir, ['--workers=1', '--slowest-ms=0', '--json=' . $seqJson, '--junit=' . $seqJunit]);
+    $par = runCli($equivDir, ['--workers=2', '--slowest-ms=0', '--json=' . $parJson, '--junit=' . $parJunit]);
 
     checkSame(1, $seq['exit'], 'Sequential run exits 1 due to intentional failure.');
     checkSame(1, $par['exit'], 'Parallel run exits 1 due to intentional failure.');
@@ -486,7 +493,33 @@ PHP);
     check(!str_contains($noPerformance['stdout'], 'Slowest cases:'), '--slowest=0 omits slow cases.');
     check(!str_contains($noPerformance['stdout'], 'Resource costs:'), '--slowest=0 omits resource costs.');
 
-    $oneSlow = runCli($equivDir, ['--workers=2', '--slowest=1']);
+    $defaultPerformanceJson = $equivDir . '/default-performance.json';
+    $defaultPerformance = runCli($equivDir, ['--workers=1', '--json=' . $defaultPerformanceJson]);
+    checkSame(1, $defaultPerformance['exit'], 'A default-threshold run preserves the test outcome.');
+    $defaultPerformanceDoc = json_decode((string) file_get_contents($defaultPerformanceJson), true, 512, JSON_THROW_ON_ERROR);
+    $performanceThresholdMs = (float) TextReporter::DEFAULT_SLOWEST_MS;
+    $hasSlowCase = false;
+
+    foreach ($defaultPerformanceDoc['tests'] as $case) {
+        if (($case['durationMs'] ?? 0.0) >= $performanceThresholdMs) {
+            $hasSlowCase = true;
+            break;
+        }
+    }
+
+    $hasCostlyResource = false;
+
+    foreach ($defaultPerformanceDoc['resourceStats'] as $stats) {
+        if (($stats['acquisitionMs'] ?? 0.0) + ($stats['cleanupMs'] ?? 0.0) >= $performanceThresholdMs) {
+            $hasCostlyResource = true;
+            break;
+        }
+    }
+
+    checkSame($hasSlowCase, str_contains($defaultPerformance['stdout'], 'Slowest cases:'), 'The default slow-case threshold follows measured case durations.');
+    checkSame($hasCostlyResource, str_contains($defaultPerformance['stdout'], 'Resource costs:'), 'The default resource-cost threshold follows measured resource costs.');
+
+    $oneSlow = runCli($equivDir, ['--workers=2', '--slowest=1', '--slowest-ms=0']);
     checkSame(1, $oneSlow['exit'], 'A run with --slowest=1 preserves the test outcome.');
     $slowMatches = [];
     check(
