@@ -9,6 +9,9 @@
 - `--slowest-ms=N` sets the minimum duration shown in slow-case and
   resource-cost sections. The default threshold is 100 ms and `0` restores
   reporting of every measured row.
+- `FORCE_COLOR=1` forces ANSI colors when automatic terminal detection is
+  unavailable, including PHP child processes launched through Composer on
+  Windows. `NO_COLOR` keeps precedence.
 
 ### Removed
 

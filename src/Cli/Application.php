@@ -2145,7 +2145,22 @@ final class Application
 
     private function stdoutSupportsColor(): bool
     {
-        if (getenv('NO_COLOR') !== false || getenv('TERM') === 'dumb' || !stream_isatty(STDOUT)) {
+        if (getenv('NO_COLOR') !== false) {
+            return false;
+        }
+
+        $forceColor = getenv('FORCE_COLOR');
+
+        if (
+            $forceColor !== false
+            && $forceColor !== ''
+            && $forceColor !== '0'
+            && strtolower($forceColor) !== 'false'
+        ) {
+            return true;
+        }
+
+        if (getenv('TERM') === 'dumb' || !stream_isatty(STDOUT)) {
             return false;
         }
 

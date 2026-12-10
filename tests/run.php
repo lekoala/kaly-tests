@@ -41,6 +41,7 @@ function removeTempFile(string $path): void
 
 $assertions = (string) ini_get('zend.assertions');
 $environment = getenv();
+unset($environment['FORCE_COLOR'], $environment['NO_COLOR']);
 $environment['KALY_TEST_EXPECT_ASSERTIONS'] = $assertions;
 $status = 0;
 
