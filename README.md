@@ -150,9 +150,19 @@ only when they take at least 100 ms by default. `--slowest-ms=N` changes that
 threshold, `--slowest-ms=0` shows every measured row and `--slowest=0` disables
 those sections.
 
-Composer may run the PHP child process through a pipe on Windows, which hides
-the terminal from automatic color detection. Set `FORCE_COLOR=1` in the
-Composer script when the output is still displayed in a terminal:
+Direct invocation is the canonical execution path. On Windows, or wherever a
+shell proxy is inconvenient, invoke the PHP entrypoint explicitly:
+
+```sh
+php vendor/bin/kaly-tests
+php vendor/bin/kaly-tests --changed
+```
+
+Composer scripts remain supported in consuming projects, but they are no longer
+the recommended task interface. Composer may also run the PHP child process
+through a pipe on Windows, which hides the terminal from automatic color
+detection. If a project keeps a Composer script whose output is displayed in a
+terminal, set `FORCE_COLOR=1`:
 
 ```json
 "scripts": {

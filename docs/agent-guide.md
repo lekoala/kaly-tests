@@ -158,23 +158,29 @@ Submit forms extracted from the rendered page rather than duplicating actions, h
 ## Project-level verification recipes
 
 Kaly Tests does not orchestrate a project's whole verification pipeline. The
-application owns its Composer scripts, CI jobs and release policy. A typical
-recipe combines full-scope static analysis with selected tests locally:
+application owns its task interface, CI jobs and release policy. Discover the
+actual interface instead of assuming Composer scripts: it may be direct
+commands documented in the repository, a project task runner, or existing
+Composer scripts.
 
-Define `verify` for the local loop and `verify:full` for complete fresh
-validation; [Getting started](getting-started.md#project-verification-recipes)
-shows the Composer script shape.
+Direct `vendor/bin/kaly-tests` invocation is the canonical runner path, and no
+task runner is mandatory.
+[Getting started](getting-started.md#project-verification-recipes) shows
+runner-agnostic local and full verification commands. Composer scripts
+remain valid in existing projects but are no longer the recommended
+orchestration layer.
 
 Adapt tool names to the project. Static analysis retains its normal project
 scope: do not restrict Mago or PHPStan to changed files merely because Kaly
-Tests selects changed scenarios. `verify` is a local feedback loop, not a
-release gate. `verify:full` (or the project's equivalent CI matrix) remains the
-integration safety net. It must cover every required composition, not merely
-one default invocation: for example SQLite and PostgreSQL compositions need
-explicit recipes when both are required. Do not make expectations depend on
-ignored personal files such as `.env.local` or incidental shell variables;
-supply only infrastructure connection details explicitly through resource
-composition when they do not change the behavior being validated.
+Tests selects changed scenarios. A focused local target is a feedback loop,
+not a release gate. The full fresh validation recipe (or the project's
+equivalent CI matrix) remains the integration safety net. It must cover every required
+composition, not merely one default invocation: for example SQLite and
+PostgreSQL compositions need explicit recipes when both are required. Do not
+make expectations depend on ignored personal files such as `.env.local` or
+incidental shell variables; supply only infrastructure connection details
+explicitly through resource composition when they do not change the behavior
+being validated.
 
 ## Simultaneous agent execution
 
@@ -224,9 +230,11 @@ the engine.
 ## Commands in this repository
 
 ```sh
-composer test                 # independent engine and selection contracts
-composer test:no-assertions   # same contracts with zend.assertions=-1
-composer test:postgres        # opt-in, requires KALY_TEST_POSTGRES_DSN
+php tests/run.php
+php bin/kaly-tests --tests=tests/unit
+php -d zend.assertions=-1 tests/run.php
+php -d zend.assertions=-1 bin/kaly-tests --tests=tests/unit
+php tests/postgres.php   # opt-in, requires KALY_TEST_POSTGRES_DSN
 php bin/kaly-tests --tests=examples/resources
 php examples/exploration/runtime.php
 ```
@@ -271,6 +279,6 @@ library's own development instructions):
 - Do not treat test count or assertion count as a quality target.
 ```
 
-Adapt the commands to the application's actual Composer setup and test policies.
+Adapt the commands to the application's actual task interface and test policies.
 The consuming repository owns module mappings, integration safety, external
 service isolation and any stricter requirements for critical behavior.

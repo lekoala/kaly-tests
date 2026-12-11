@@ -8,17 +8,23 @@ expected contract before proposing a new API.
 
 ```sh
 composer install
-composer test
-composer test:no-assertions
+php tests/run.php
+php bin/kaly-tests --tests=tests/unit
+php -d zend.assertions=-1 tests/run.php
+php -d zend.assertions=-1 bin/kaly-tests --tests=tests/unit
 ```
+
+Repository validation uses direct PHP and Mago invocations. No task runner is
+required in a development checkout or a consuming application.
 
 To test a checkout from another local project, use a Composer `path` repository
 pointing at the checkout and require `lekoala/kaly-tests` as `@dev`. This is a
 contributor workflow; consuming projects should install the published Packagist
 package.
 
-`composer test` runs the independent contract harness in `tests/contracts/`.
-`composer test:no-assertions` forwards `zend.assertions=-1` to both harnesses.
+`php tests/run.php` runs the independent contract harness in `tests/contracts/`.
+The explicit `-d zend.assertions=-1` invocations forward that setting to both
+harnesses.
 
 PostgreSQL integration is opt-in and needs an explicit disposable database:
 
@@ -26,7 +32,7 @@ PostgreSQL integration is opt-in and needs an explicit disposable database:
 KALY_TEST_POSTGRES_DSN='pgsql:host=127.0.0.1;port=5432;dbname=kaly_tests' \
 KALY_TEST_POSTGRES_USER=postgres \
 KALY_TEST_POSTGRES_PASSWORD=secret \
-composer test:postgres
+php tests/postgres.php
 ```
 
 The script never starts a database, refuses a database name without `test`
@@ -38,9 +44,9 @@ Mago is configured in `mago.toml` and is a CI gate for `mago analyze src`.
 advisory. The maintainability metrics are configured as warnings, with a
 constructor threshold for immutable value objects. `tests/` is excluded from
 the analyzer because the contract harness spawns processes and decodes dynamic
-JSON; its helpers are validated by execution. Run `composer lint` and
-`composer analyze` locally before committing. Do not add another analyzer in
-the meantime.
+JSON; its helpers are validated by execution. Run `php vendor/bin/mago lint`
+and `php vendor/bin/mago analyze src` locally before committing. Do not add
+another analyzer in the meantime.
 
 ## Provenance and verification record
 

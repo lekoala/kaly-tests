@@ -72,7 +72,8 @@ foreach ([
     'Durable regression test',
     'Full fresh validation',
     '## Project-level verification recipes',
-    'verify:full',
+    'actual task interface',
+    'full fresh validation recipe',
     'Mago or PHPStan',
     '## Simultaneous agent execution',
     'RunContext',
@@ -105,7 +106,12 @@ documentationCheck(str_contains($readme, 'img.shields.io/packagist/php-v/lekoala
 documentationCheck(str_contains($gettingStarted, 'composer require --dev lekoala/kaly-tests'), 'Getting started uses the published Packagist installation command.');
 
 documentationCheck(str_contains($gettingStarted, '## Project verification recipes'), 'Getting started has a project verification section.');
-documentationCheck(str_contains($gettingStarted, '"verify:full"'), 'Getting started documents a full verification recipe.');
+foreach (['php vendor/bin/mago analyze', 'php vendor/bin/kaly-tests --changed', 'php vendor/bin/kaly-tests --workers=4', 'no task runner is required'] as $required) {
+    documentationCheck(str_contains($gettingStarted, $required), 'Getting started documents runner-agnostic verification: ' . $required);
+}
+documentationCheck(!str_contains($gettingStarted, 'PHP ?= php'), 'Getting started does not standardize project verification on Make.');
+documentationCheck(str_contains($readme, 'php vendor/bin/kaly-tests'), 'README documents the portable explicit-PHP invocation.');
+documentationCheck(str_contains($publicApi, 'php vendor/bin/kaly-tests'), 'Public API documents the portable explicit-PHP invocation.');
 documentationCheck(str_contains($design, '## Non-goals'), 'Design keeps an explicit non-goals section.');
 documentationCheck(str_contains($selection, '--changed=REF'), 'Selection documentation distinguishes referenced changed selection.');
 documentationCheck(str_contains($selection, '## No validation memory'), 'Selection documents the no-validation-memory boundary.');
@@ -147,9 +153,10 @@ foreach ([$readme, $agentGuide, $gettingStarted, $publicApi, $selection] as $doc
 }
 
 documentationCheck(str_contains($composerJson, '"lekoala/kaly-di": "^0.6"'), 'Composer requires the supported Kaly DI 0.6 line.');
+documentationCheck(!str_contains($composerJson, '"scripts"'), 'Composer no longer owns repository task orchestration.');
 documentationCheck(!str_contains($composerJson, '^0.4'), 'Composer no longer declares Kaly DI 0.4 compatibility.');
 documentationCheck(!str_contains($ciWorkflow, 'matrix.di'), 'CI no longer has a Kaly DI matrix axis.');
-foreach (['8.3', '8.4', '8.5', '8.6', 'windows-latest', 'composer test:postgres', 'composer analyze'] as $required) {
+foreach (['8.3', '8.4', '8.5', '8.6', 'windows-latest', 'php tests/run.php', 'php bin/kaly-tests --tests=tests/unit', 'php -d zend.assertions=-1 tests/run.php', 'php tests/postgres.php', 'php vendor/bin/mago analyze src'] as $required) {
     documentationCheck(str_contains($ciWorkflow, $required), 'CI preserves coverage: ' . $required);
 }
 

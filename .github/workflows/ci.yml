@@ -26,8 +26,10 @@ jobs:
           coverage: none
       - run: composer validate --strict
       - run: composer update --no-interaction --prefer-dist
-      - run: composer test
-      - run: composer test:no-assertions
+      - run: php tests/run.php
+      - run: php bin/kaly-tests --tests=tests/unit
+      - run: php -d zend.assertions=-1 tests/run.php
+      - run: php -d zend.assertions=-1 bin/kaly-tests --tests=tests/unit
 
   lowest:
     runs-on: ubuntu-latest
@@ -41,8 +43,10 @@ jobs:
           tools: composer:v2
           coverage: none
       - run: composer update --prefer-lowest --prefer-dist --no-interaction
-      - run: composer test
-      - run: composer test:no-assertions
+      - run: php tests/run.php
+      - run: php bin/kaly-tests --tests=tests/unit
+      - run: php -d zend.assertions=-1 tests/run.php
+      - run: php -d zend.assertions=-1 bin/kaly-tests --tests=tests/unit
 
   windows:
     runs-on: windows-latest
@@ -57,7 +61,8 @@ jobs:
           extensions: pdo_sqlite
           coverage: none
       - run: composer install --no-interaction --prefer-dist
-      - run: composer test
+      - run: php tests/run.php
+      - run: php bin/kaly-tests --tests=tests/unit
 
   postgres:
     runs-on: ubuntu-latest
@@ -84,7 +89,7 @@ jobs:
           extensions: pdo_pgsql, pgsql
           coverage: none
       - run: composer install --no-interaction --prefer-dist
-      - run: composer test:postgres
+      - run: php tests/postgres.php
         env:
           KALY_TEST_POSTGRES_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=kaly_tests'
           KALY_TEST_POSTGRES_USER: postgres
@@ -102,5 +107,5 @@ jobs:
           tools: composer:v2
           coverage: none
       - run: composer install --no-interaction --prefer-dist
-      - run: composer lint
-      - run: composer analyze
+      - run: php vendor/bin/mago lint
+      - run: php vendor/bin/mago analyze src

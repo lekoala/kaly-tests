@@ -32,11 +32,13 @@ The independent contract harness in `tests/contracts/` must not use the runner t
 Commands:
 
 ```sh
-composer test             # contracts, then native self-tests
-composer test:contracts
-composer test:unit
-composer test:no-assertions
-composer test:postgres   # opt-in, needs KALY_TEST_POSTGRES_DSN
+php tests/run.php
+php bin/kaly-tests --tests=tests/unit
+php -d zend.assertions=-1 tests/run.php
+php -d zend.assertions=-1 bin/kaly-tests --tests=tests/unit
+php tests/postgres.php   # opt-in, needs KALY_TEST_POSTGRES_DSN
+php vendor/bin/mago lint
+php vendor/bin/mago analyze src
 php bin/kaly-tests --tests=examples/resources
 ```
 

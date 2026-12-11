@@ -57,6 +57,14 @@ return [
 vendor/bin/kaly-tests
 ```
 
+The explicit PHP invocation is a portable equivalent, particularly useful on
+Windows:
+
+```sh
+php vendor/bin/kaly-tests
+php vendor/bin/kaly-tests --changed
+```
+
 ```text
 ✓ PASSED  tests/Example.test.php::VAT is included in the total
 
@@ -164,28 +172,34 @@ tests. See [Test catalogs](catalog.md).
 
 ## Project verification recipes
 
-The runner does not orchestrate the whole project pipeline. Keep verification
-recipes in the application, for example:
+The runner does not orchestrate the whole project pipeline. Direct invocation
+is the canonical execution path, and no task runner is required. Keep the
+project's verification recipes runner-agnostic: repository documentation, a
+project task runner, existing Composer scripts and CI YAML are all valid places
+to expose the same underlying commands.
 
-```json
-{
-    "scripts": {
-        "verify": [
-            "mago analyze",
-            "kaly-tests --changed"
-        ],
-        "verify:full": [
-            "mago analyze",
-            "kaly-tests --workers=4"
-        ]
-    }
-}
+A local feedback loop can combine full-scope static analysis with a focused
+runner invocation:
+
+```sh
+php vendor/bin/mago analyze
+php vendor/bin/kaly-tests --changed
 ```
 
-Static analysis retains its normal full project scope. `verify` is a local
-feedback loop; the full fresh validation recipe remains the integration and
-release safety net. It must cover every required composition, not merely one
-default invocation. See
+The full fresh validation recipe remains the integration and release safety
+net:
+
+```sh
+php vendor/bin/mago analyze
+php vendor/bin/kaly-tests --workers=4
+```
+
+Adapt tool names and worker counts to the project. If the project wraps these
+commands in a task interface, that interface should forward runner arguments
+transparently rather than hiding them. Existing Composer scripts keep working,
+but they are no longer the recommended orchestration layer. Static analysis
+retains its normal full project scope. Full validation must cover every
+required composition, not merely one default invocation. See
 [Using Kaly Tests as a coding agent](agent-guide.md).
 
 The complete option and report reference is in

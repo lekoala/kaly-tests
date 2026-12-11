@@ -25,6 +25,12 @@
 
 ### Documentation
 
+- Documented direct `vendor/bin/kaly-tests` invocation as the canonical consumer
+  execution path, with explicit PHP invocation as the portable Windows-friendly
+  alternative. Repository development and CI commands now use direct PHP and
+  Mago invocations rather than Composer scripts or a replacement task runner;
+  consuming projects may keep Composer scripts, but they are no longer the
+  recommended orchestration layer.
 - Documented how to include Kaly Tests in Mago analysis.
 - Corrected the semantic web composition example to use a real booted Kaly
   application handler and documented how resource factory parameters differ

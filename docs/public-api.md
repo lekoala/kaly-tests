@@ -100,7 +100,9 @@ relying on an internal contract.
 
 ## CLI
 
-Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`.
+Binary: `vendor/bin/kaly-tests`, package source `bin/kaly-tests`. Direct
+invocation is the canonical execution path; `php vendor/bin/kaly-tests` is the
+portable explicit-PHP equivalent, particularly useful on Windows.
 
 | Command | Meaning |
 | --- | --- |
@@ -215,8 +217,10 @@ Final human-readable case lines use symbolic status prefixes (`✓`, `✗`, `-` 
 diagnostics are red when color is enabled. ANSI colors are emitted when stdout
 is a terminal or when `FORCE_COLOR` has a truthy value such as `1`; `NO_COLOR`
 takes precedence. Redirected output remains uncolored by default. The explicit
-force is useful when Composer runs the PHP child process through a pipe on
-Windows while still displaying that output in a terminal.
+force is useful when a process launcher runs the PHP child process through a
+pipe on Windows while still displaying that output in a terminal. Composer
+scripts are one such launcher, although direct invocation is the recommended
+task interface.
 
 The final text report includes compact current-run performance visibility. By
 default, `Slowest cases` lists up to five executed cases ranked by total
