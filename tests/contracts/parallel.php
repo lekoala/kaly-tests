@@ -1297,7 +1297,6 @@ PHP);
     $splitDir = makeTempDir('split-');
     $tempDirs[] = $splitDir;
     $loadLog = $splitDir . '/loads.log';
-    $caseLog = $splitDir . '/cases.log';
     $resourceLog = $splitDir . '/resources.log';
     putFile($splitDir, 'tests/resources.php', sprintf(<<<'PHP'
 <?php
@@ -1344,19 +1343,17 @@ use function Kaly\Tests\expect;
 use function Kaly\Tests\test;
 
 const KALY_SPLIT_LOAD_LOG = %s;
-const KALY_SPLIT_CASE_LOG = %s;
+const KALY_SPLIT_RESOURCE_LOG = %s;
 
 function kaly_cache_guard_helper(): int
 {
     return 42;
 }
 
-// Keep the first ready worker from consuming every batch before a second worker executes a case.
+// Keep the first ready worker from consuming every batch before a second worker acquires its resource.
 function kaly_cache_guard_wait_for_second_worker(): void
 {
     static $timedOut = false;
-
-    file_put_contents(KALY_SPLIT_CASE_LOG, (string) getmypid() . "\n", FILE_APPEND | LOCK_EX);
 
     if ($timedOut) {
         return;
@@ -1365,10 +1362,11 @@ function kaly_cache_guard_wait_for_second_worker(): void
     $deadline = microtime(true) + 5.0;
 
     while (microtime(true) < $deadline) {
-        $contents = is_file(KALY_SPLIT_CASE_LOG) ? (string) file_get_contents(KALY_SPLIT_CASE_LOG) : '';
-        $pids = array_unique(array_filter(explode("\n", trim($contents))));
+        $contents = is_file(KALY_SPLIT_RESOURCE_LOG) ? (string) file_get_contents(KALY_SPLIT_RESOURCE_LOG) : '';
+        preg_match_all('/^acquire:(\d+)$/m', $contents, $matches);
+        $workerIds = array_unique($matches[1]);
 
-        if (count($pids) >= 2) {
+        if (count($workerIds) >= 2) {
             return;
         }
 
@@ -1383,7 +1381,7 @@ file_put_contents(KALY_SPLIT_LOAD_LOG, (string) getmypid() . "\n", FILE_APPEND |
 return [
 %s
 ];
-PHP, var_export($loadLog, true), var_export($caseLog, true), implode("\n", $splitCasesCode)));
+PHP, var_export($loadLog, true), var_export($resourceLog, true), implode("\n", $splitCasesCode)));
 
     $splitJson = $splitDir . '/split.json';
     $splitRun = runCli($splitDir, ['--workers=2', '--json=' . $splitJson]);

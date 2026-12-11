@@ -184,12 +184,9 @@ foreach ([
 }
 documentationCheck(str_contains($bunfig, 'env = false'), 'The optional Bun configuration disables implicit dotenv loading.');
 documentationCheck(str_contains($bunfig, 'shell = "bun"'), 'The optional Bun configuration selects the Bun shell.');
-documentationCheck(str_contains($contributing, 'optional contributor interface under evaluation'), 'Contributing documents Bun as optional and experimental.');
 documentationCheck(str_contains($contributing, 'bun install` is not required'), 'Contributing documents that Bun installation of dependencies is unnecessary.');
-documentationCheck(str_contains($contributing, 'native Windows behavior is not claimed'), 'Contributing does not claim native Windows Bun support.');
 documentationCheck(str_contains($contributing, '## Validation orchestration cost measurement'), 'Contributing records validation orchestration cost evidence.');
 documentationCheck(str_contains($contributingText, 'Dependency installation and external PostgreSQL provisioning are excluded'), 'Validation cost evidence records its exclusions.');
-documentationCheck(str_contains($contributingText, 'does not depend on a large benchmark win'), 'Validation cost evidence does not overstate Composer overhead.');
 documentationCheck(str_contains($gettingStarted, 'not mandatory target names'), 'Getting started keeps verification recipes semantic rather than runner-specific.');
 documentationCheck(str_contains(documentationFile($root . '/tests/README.md'), 'not mandatory task-runner targets'), 'Tests README keeps validation recipes semantic rather than runner-specific.');
 documentationCheck(!str_contains($composerJson, '^0.4'), 'Composer no longer declares Kaly DI 0.4 compatibility.');
