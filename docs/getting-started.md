@@ -54,16 +54,11 @@ return [
 3. Run the binary from the project root:
 
 ```sh
-vendor/bin/kaly-tests
-```
-
-The explicit PHP invocation is a portable equivalent, particularly useful on
-Windows:
-
-```sh
 php vendor/bin/kaly-tests
-php vendor/bin/kaly-tests --changed
 ```
+
+The explicit PHP invocation is portable, particularly useful on Windows where
+a shell proxy is inconvenient.
 
 ```text
 ✓ PASSED  tests/Example.test.php::VAT is included in the total
@@ -134,12 +129,12 @@ custom root must declare itself in `selection.php`. See
 ## Commands and exit codes
 
 ```sh
-vendor/bin/kaly-tests                  # full suite
-vendor/bin/kaly-tests plan             # plan without executing
-vendor/bin/kaly-tests --changed        # working-tree selection
-vendor/bin/kaly-tests --changed=main   # also include committed branch changes
-vendor/bin/kaly-tests catalog          # inspect lightweight specification implementations
-vendor/bin/kaly-tests --help
+php vendor/bin/kaly-tests                  # full suite
+php vendor/bin/kaly-tests plan             # plan without executing
+php vendor/bin/kaly-tests --changed        # working-tree selection
+php vendor/bin/kaly-tests --changed=main   # also include committed branch changes
+php vendor/bin/kaly-tests catalog          # inspect lightweight specification implementations
+php vendor/bin/kaly-tests --help
 ```
 
 | Exit code | Meaning |
@@ -177,6 +172,11 @@ is the canonical execution path, and no task runner is required. Keep the
 project's verification recipes runner-agnostic: repository documentation, a
 project task runner, existing Composer scripts and CI YAML are all valid places
 to expose the same underlying commands.
+
+Names such as `test-contracts`, `test-unit`, `test-no-assertions`, `lint`,
+`analyze` and `check` are useful only as semantic compositions of those
+commands. They are not mandatory target names, and a runner recipe should not
+hide the underlying command line or its arguments.
 
 A local feedback loop can combine full-scope static analysis with a focused
 runner invocation:

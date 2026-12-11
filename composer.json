@@ -70,6 +70,8 @@
             "/dist",
             "/docs/release-process.md",
             "/mago.toml",
+            "/package.json",
+            "/bunfig.toml",
             "/tests",
             "/vendor"
         ]

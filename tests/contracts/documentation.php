@@ -52,6 +52,10 @@ $webTesting = documentationFile($root . '/docs/web-testing.md');
 $releaseProcess = documentationFile($root . '/docs/release-process.md');
 $upgrade = documentationFile($root . '/UPGRADE.md');
 $composerJson = documentationFile($root . '/composer.json');
+$contributing = documentationFile($root . '/CONTRIBUTING.md');
+$packageJson = documentationFile($root . '/package.json');
+$bunfig = documentationFile($root . '/bunfig.toml');
+$gitattributes = documentationFile($root . '/.gitattributes');
 $ciWorkflow = documentationFile($root . '/.github/workflows/ci.yml');
 
 function documentationText(string $contents): string
@@ -64,6 +68,7 @@ $designText = documentationText($design);
 $selectionText = documentationText($selection);
 $readmeText = documentationText($readme);
 $releaseProcessText = documentationText($releaseProcess);
+$contributingText = documentationText($contributing);
 
 foreach ([
     '## Economical validation workflow',
@@ -131,7 +136,7 @@ foreach ([$readme, $agentGuide, $gettingStarted, $publicApi, $selection] as $doc
         documentationCheck(!str_contains($document, $removedCommand), 'Removed command mode is undocumented: ' . $removedCommand);
     }
 }
-documentationCheck(str_contains(documentationFile($root . '/docs/mutation-proof.md'), 'vendor/bin/kaly-tests mutate src/Price.php:42'), 'Mutation documentation uses the mutate command.');
+documentationCheck(str_contains(documentationFile($root . '/docs/mutation-proof.md'), 'php vendor/bin/kaly-tests mutate src/Price.php:42'), 'Mutation documentation uses the explicit-PHP mutate command.');
 documentationCheck(!file_exists($root . '/docs/incremental-validation.md'), 'The removed incremental-validation document is absent.');
 foreach ([
     '`kaly-tests --plan ...`',
@@ -154,6 +159,36 @@ foreach ([$readme, $agentGuide, $gettingStarted, $publicApi, $selection] as $doc
 
 documentationCheck(str_contains($composerJson, '"lekoala/kaly-di": "^0.6"'), 'Composer requires the supported Kaly DI 0.6 line.');
 documentationCheck(!str_contains($composerJson, '"scripts"'), 'Composer no longer owns repository task orchestration.');
+documentationCheck(str_contains($composerJson, '"/package.json"'), 'Composer archives exclude the optional Bun package manifest.');
+documentationCheck(str_contains($composerJson, '"/bunfig.toml"'), 'Composer archives exclude the optional Bun configuration.');
+documentationCheck(str_contains($gitattributes, '/package.json export-ignore'), 'Git archives exclude the optional Bun package manifest.');
+documentationCheck(str_contains($gitattributes, '/bunfig.toml export-ignore'), 'Git archives exclude the optional Bun configuration.');
+
+$package = json_decode($packageJson, true);
+documentationCheck(is_array($package), 'The optional Bun package manifest is valid JSON.');
+documentationCheck(($package['private'] ?? false) === true, 'The optional Bun package manifest is private.');
+documentationCheck(!isset($package['dependencies']) && !isset($package['devDependencies']), 'The optional Bun interface has no JavaScript dependencies.');
+$packageScripts = $package['scripts'] ?? null;
+documentationCheck(is_array($packageScripts), 'The optional Bun package manifest exposes scripts.');
+foreach ([
+    'test-contracts' => 'php tests/run.php',
+    'test-unit' => 'php bin/kaly-tests --tests=tests/unit',
+    'test' => 'php tests/run.php && php bin/kaly-tests --tests=tests/unit',
+    'test-no-assertions' => 'php -d zend.assertions=-1 tests/run.php && php -d zend.assertions=-1 bin/kaly-tests --tests=tests/unit',
+    'lint' => 'php vendor/bin/mago lint',
+    'analyze' => 'php vendor/bin/mago analyze src',
+    'analyze-all' => 'php vendor/bin/mago analyze',
+    'check' => 'php vendor/bin/mago lint && php vendor/bin/mago analyze src',
+] as $script => $command) {
+    documentationCheck(($packageScripts[$script] ?? null) === $command, 'The optional Bun script mirrors direct invocation: ' . $script);
+}
+documentationCheck(str_contains($bunfig, 'env = false'), 'The optional Bun configuration disables implicit dotenv loading.');
+documentationCheck(str_contains($bunfig, 'shell = "bun"'), 'The optional Bun configuration selects the Bun shell.');
+documentationCheck(str_contains($contributing, 'bun install` is not required'), 'Contributing documents that Bun installation of dependencies is unnecessary.');
+documentationCheck(str_contains($contributing, '## Validation orchestration cost measurement'), 'Contributing records validation orchestration cost evidence.');
+documentationCheck(str_contains($contributingText, 'Dependency installation and external PostgreSQL provisioning are excluded'), 'Validation cost evidence records its exclusions.');
+documentationCheck(str_contains($gettingStarted, 'not mandatory target names'), 'Getting started keeps verification recipes semantic rather than runner-specific.');
+documentationCheck(str_contains(documentationFile($root . '/tests/README.md'), 'not mandatory task-runner targets'), 'Tests README keeps validation recipes semantic rather than runner-specific.');
 documentationCheck(!str_contains($composerJson, '^0.4'), 'Composer no longer declares Kaly DI 0.4 compatibility.');
 documentationCheck(!str_contains($ciWorkflow, 'matrix.di'), 'CI no longer has a Kaly DI matrix axis.');
 foreach (['8.3', '8.4', '8.5', '8.6', 'windows-latest', 'php tests/run.php', 'php bin/kaly-tests --tests=tests/unit', 'php -d zend.assertions=-1 tests/run.php', 'php tests/postgres.php', 'php vendor/bin/mago analyze src'] as $required) {

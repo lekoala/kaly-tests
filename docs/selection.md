@@ -10,9 +10,9 @@ regex matching.
 The workflow is:
 
 ```sh
-vendor/bin/kaly-tests plan --changed
-vendor/bin/kaly-tests --changed
-vendor/bin/kaly-tests plan --changed=origin/main
+php vendor/bin/kaly-tests plan --changed
+php vendor/bin/kaly-tests --changed
+php vendor/bin/kaly-tests plan --changed=origin/main
 ```
 
 A plan is an inspection, not an execution:
@@ -44,7 +44,7 @@ Selection still happens before test-file discovery when a catalog is active.
 A selected run validates only the catalog references in the files it actually
 discovers; it does not load unrelated definitions and a green partial run does
 not prove specification completeness. Use the unrestricted
-`vendor/bin/kaly-tests catalog` command for global missing-scenario
+`php vendor/bin/kaly-tests catalog` command for global missing-scenario
 conclusions. If specification edits should widen execution selection, declare
 that explicitly with `invalidateOn('tests/catalog.md')` or a project-specific
 map. See [Test catalogs](catalog.md).
@@ -137,9 +137,9 @@ custom root must declare itself in `selection.php`.
 A positional argument selects one test file inside the configured inventory:
 
 ```sh
-vendor/bin/kaly-tests tests/Booking/Service.test.php
-vendor/bin/kaly-tests tests/Booking/Service.test.php:42
-vendor/bin/kaly-tests --id="tests/Booking/Service.test.php::rejects expired bookings"
+php vendor/bin/kaly-tests tests/Booking/Service.test.php
+php vendor/bin/kaly-tests tests/Booking/Service.test.php:42
+php vendor/bin/kaly-tests --id="tests/Booking/Service.test.php::rejects expired bookings"
 ```
 
 `FILE` runs every definition in that file without loading unrelated definition

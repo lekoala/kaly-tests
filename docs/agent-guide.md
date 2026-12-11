@@ -62,8 +62,8 @@ adapted to a revised specification.
 Use catalog inspection independently of test execution:
 
 ```sh
-vendor/bin/kaly-tests catalog
-vendor/bin/kaly-tests catalog --require-complete
+php vendor/bin/kaly-tests catalog
+php vendor/bin/kaly-tests catalog --require-complete
 ```
 
 A missing implementation is a specification/inventory finding, not a failed
@@ -98,10 +98,10 @@ wider selection. Do not infer safety from zero selected tests.
 For direct investigation, prefer the narrowest truthful target:
 
 ```sh
-vendor/bin/kaly-tests tests/Booking/Service.test.php
-vendor/bin/kaly-tests tests/Booking/Service.test.php:42
-vendor/bin/kaly-tests --id="tests/Booking/Service.test.php::rejects expired bookings"
-vendor/bin/kaly-tests --id=Q04   # with an active catalog: the scenario's definition
+php vendor/bin/kaly-tests tests/Booking/Service.test.php
+php vendor/bin/kaly-tests tests/Booking/Service.test.php:42
+php vendor/bin/kaly-tests --id="tests/Booking/Service.test.php::rejects expired bookings"
+php vendor/bin/kaly-tests --id=Q04   # with an active catalog: the scenario's definition
 ```
 
 Add `--json=FILE` to a plan to capture the selection, scope, planned cases,
@@ -132,7 +132,7 @@ When a new regression or boundary test protects an operator-sensitive line,
 use targeted mutation proof after the test passes:
 
 ```sh
-vendor/bin/kaly-tests mutate src/Booking/Price.php:42 tests/Booking/Price.test.php
+php vendor/bin/kaly-tests mutate src/Booking/Price.php:42 tests/Booking/Price.test.php
 ```
 
 Inspect each `UNDETECTED` mutation before adding assertions: it may reveal a
@@ -141,7 +141,7 @@ unspecified behavior. For a regression test whose explicit purpose is to kill
 all generated mutations on that line, use strict mode:
 
 ```sh
-vendor/bin/kaly-tests mutate src/Booking/Price.php:42 tests/Booking/Price.test.php --require-detected
+php vendor/bin/kaly-tests mutate src/Booking/Price.php:42 tests/Booking/Price.test.php --require-detected
 ```
 
 Do not turn the number of killed mutations into a project-wide score and do not
@@ -163,8 +163,8 @@ actual interface instead of assuming Composer scripts: it may be direct
 commands documented in the repository, a project task runner, or existing
 Composer scripts.
 
-Direct `vendor/bin/kaly-tests` invocation is the canonical runner path, and no
-task runner is mandatory.
+Direct `php vendor/bin/kaly-tests` invocation is the canonical runner path,
+and no task runner is mandatory.
 [Getting started](getting-started.md#project-verification-recipes) shows
 runner-agnostic local and full verification commands. Composer scripts
 remain valid in existing projects but are no longer the recommended

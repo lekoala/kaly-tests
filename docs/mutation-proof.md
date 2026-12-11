@@ -14,13 +14,13 @@ of code.**
 ## Run a targeted proof
 
 ```sh
-vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php
+php vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php
 ```
 
 A line range is supported:
 
 ```sh
-vendor/bin/kaly-tests mutate src/Price.php:42-48 --filter='/boundary/'
+php vendor/bin/kaly-tests mutate src/Price.php:42-48 --filter='/boundary/'
 ```
 
 Explicit test targeting is required. Use a positional test file, `--id`,
@@ -34,7 +34,7 @@ For a regression test that is expected to kill every generated mutation, opt in
 to strict detection:
 
 ```sh
-vendor/bin/kaly-tests mutate \
+php vendor/bin/kaly-tests mutate \
     src/Price.php:42 \
     tests/Price.test.php \
     --require-detected
@@ -153,7 +153,7 @@ another process must observe the same source tree. The proof lock excludes other
 an ordinary run report:
 
 ```sh
-vendor/bin/kaly-tests mutate \
+php vendor/bin/kaly-tests mutate \
     src/Price.php:42 \
     tests/Price.test.php \
     --json=mutation-proof.json

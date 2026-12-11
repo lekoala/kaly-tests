@@ -58,7 +58,7 @@ return [
 Run it from the project root:
 
 ```sh
-vendor/bin/kaly-tests
+php vendor/bin/kaly-tests
 ```
 
 ```text
@@ -129,16 +129,16 @@ checkout because example support classes use `autoload-dev`.
 ## Validate and observe
 
 ```sh
-vendor/bin/kaly-tests                         # full validation
-vendor/bin/kaly-tests --workers=4             # persistent parallel workers
-vendor/bin/kaly-tests plan --changed          # inspect working-tree selection
-vendor/bin/kaly-tests --changed               # validate working-tree changes
-vendor/bin/kaly-tests --changed=origin/main   # include committed branch changes
-vendor/bin/kaly-tests tests/Service.test.php:42
-vendor/bin/kaly-tests --id='tests/Service.test.php::rejects expiry'
-vendor/bin/kaly-tests --events=events.ndjson --progress
-vendor/bin/kaly-tests --slowest=10            # expand the performance summary
-vendor/bin/kaly-tests --slowest-ms=0          # include every measured performance row
+php vendor/bin/kaly-tests                         # full validation
+php vendor/bin/kaly-tests --workers=4             # persistent parallel workers
+php vendor/bin/kaly-tests plan --changed          # inspect working-tree selection
+php vendor/bin/kaly-tests --changed               # validate working-tree changes
+php vendor/bin/kaly-tests --changed=origin/main   # include committed branch changes
+php vendor/bin/kaly-tests tests/Service.test.php:42
+php vendor/bin/kaly-tests --id='tests/Service.test.php::rejects expiry'
+php vendor/bin/kaly-tests --events=events.ndjson --progress
+php vendor/bin/kaly-tests --slowest=10            # expand the performance summary
+php vendor/bin/kaly-tests --slowest-ms=0          # include every measured performance row
 ```
 
 `--changed` is conservative local feedback, not a release proof. Parallel
@@ -195,7 +195,7 @@ When a boundary or regression test matters, ask whether it would notice small
 operator changes in the implementation line it protects:
 
 ```sh
-vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php
+php vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php
 ```
 
 Kaly Tests generates independent lexical mutations with PHP's native tokenizer,
@@ -205,7 +205,7 @@ source byte for byte and reports each mutation as `DETECTED`, `UNDETECTED` or
 surviving mutation fails the command:
 
 ```sh
-vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php --require-detected
+php vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php --require-detected
 ```
 
 This is targeted evidence, not a project-wide mutation score. See
@@ -248,7 +248,7 @@ test('Q04', function (DemoApp $demo): void {
 Inspect implementation completeness:
 
 ```sh
-vendor/bin/kaly-tests catalog
+php vendor/bin/kaly-tests catalog
 ```
 
 ```text

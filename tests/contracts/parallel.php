@@ -1331,7 +1331,7 @@ PHP, var_export($resourceLog, true)));
 
     for ($i = 1; $i <= 32; $i++) {
         $splitCasesCode[] = sprintf(
-            "    test('case %02d', function (SplitWorkerResource \$res): void { usleep(8_000); expect(kaly_cache_guard_helper())->toBe(42); expect(\$res->workerId > 0)->toBeTrue(); }),",
+            "    test('case %02d', function (SplitWorkerResource \$res): void { kaly_cache_guard_wait_for_second_worker(); usleep(8_000); expect(kaly_cache_guard_helper())->toBe(42); expect(\$res->workerId > 0)->toBeTrue(); }),",
             $i,
         );
     }
@@ -1342,17 +1342,46 @@ declare(strict_types=1);
 use function Kaly\Tests\expect;
 use function Kaly\Tests\test;
 
+const KALY_SPLIT_LOAD_LOG = %s;
+const KALY_SPLIT_RESOURCE_LOG = %s;
+
 function kaly_cache_guard_helper(): int
 {
     return 42;
 }
 
-file_put_contents(%s, (string) getmypid() . "\n", FILE_APPEND | LOCK_EX);
+// Keep the first ready worker from consuming every batch before a second worker acquires its resource.
+function kaly_cache_guard_wait_for_second_worker(): void
+{
+    static $timedOut = false;
+
+    if ($timedOut) {
+        return;
+    }
+
+    $deadline = microtime(true) + 5.0;
+
+    while (microtime(true) < $deadline) {
+        $contents = is_file(KALY_SPLIT_RESOURCE_LOG) ? (string) file_get_contents(KALY_SPLIT_RESOURCE_LOG) : '';
+        preg_match_all('/^acquire:(\d+)$/m', $contents, $matches);
+        $workerIds = array_unique($matches[1]);
+
+        if (count($workerIds) >= 2) {
+            return;
+        }
+
+        usleep(1_000);
+    }
+
+    $timedOut = true;
+}
+
+file_put_contents(KALY_SPLIT_LOAD_LOG, (string) getmypid() . "\n", FILE_APPEND | LOCK_EX);
 
 return [
 %s
 ];
-PHP, var_export($loadLog, true), implode("\n", $splitCasesCode)));
+PHP, var_export($loadLog, true), var_export($resourceLog, true), implode("\n", $splitCasesCode)));
 
     $splitJson = $splitDir . '/split.json';
     $splitRun = runCli($splitDir, ['--workers=2', '--json=' . $splitJson]);

@@ -22,10 +22,10 @@ task interfaces should use the command-oriented form; direct invocation is the
 canonical execution path:
 
 ```sh
-vendor/bin/kaly-tests run
-vendor/bin/kaly-tests run --changed
-vendor/bin/kaly-tests plan --changed
-vendor/bin/kaly-tests catalog --bootstrap=tests/bootstrap.php --catalog=docs/test-catalog.md
+php vendor/bin/kaly-tests run
+php vendor/bin/kaly-tests run --changed
+php vendor/bin/kaly-tests plan --changed
+php vendor/bin/kaly-tests catalog --bootstrap=tests/bootstrap.php --catalog=docs/test-catalog.md
 ```
 
 The explicit PHP form `php vendor/bin/kaly-tests ...` is a portable equivalent,

@@ -9,5 +9,7 @@
 /AGENTS.md export-ignore
 /CONTRIBUTING.md export-ignore
 /mago.toml export-ignore
+/package.json export-ignore
+/bunfig.toml export-ignore
 /tests export-ignore
 /docs/release-process.md export-ignore

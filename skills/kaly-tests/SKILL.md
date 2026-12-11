@@ -56,7 +56,7 @@ or boundary test protects an operator-sensitive implementation line, run it
 after the test passes:
 
 ```sh
-vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php
+php vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php
 ```
 
 Analyze `UNDETECTED` results before strengthening the test: they can be real
@@ -109,7 +109,7 @@ includes = ["vendor/lekoala/kaly-tests/**/*.php"]
 ## Select and verify
 
 Use the project's discovered task interface for focused diagnosis, or invoke
-`vendor/bin/kaly-tests` directly when no project wrapper exists. When the
+`php vendor/bin/kaly-tests` directly when no project wrapper exists. When the
 installed runner supports direct targets, pass a test file or `FILE:LINE`, or
 use `--id=ID` with an exact case identity from the plan or report, including
 any dataset suffix. When the project has an active catalog, `--id=Q04` targets the definition that
