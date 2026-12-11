@@ -55,7 +55,7 @@ it:
 
 ```sh
 composer require --dev lekoala/kaly-tests
-vendor/bin/kaly-tests
+php vendor/bin/kaly-tests
 ```
 
 Run the command in a clean directory containing a representative test. For a

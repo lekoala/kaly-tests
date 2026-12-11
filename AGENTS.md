@@ -39,6 +39,7 @@ php -d zend.assertions=-1 bin/kaly-tests --tests=tests/unit
 php tests/postgres.php   # opt-in, needs KALY_TEST_POSTGRES_DSN
 php vendor/bin/mago lint
 php vendor/bin/mago analyze src
+php vendor/bin/mago analyze
 php bin/kaly-tests --tests=examples/resources
 ```
 

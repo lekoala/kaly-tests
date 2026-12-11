@@ -24,6 +24,10 @@ php -d zend.assertions=-1 tests/run.php                # contracts without asser
 php -d zend.assertions=-1 bin/kaly-tests --tests=tests/unit
 ```
 
+`test-contracts`, `test-unit`, `test` and `test-no-assertions` are semantic
+names for these compositions, not mandatory task-runner targets. Direct
+invocation remains the canonical repository validation path.
+
 `tests/run.php` forwards the current `zend.assertions` value explicitly to each
 contract child process, and the explicit `-d zend.assertions=-1` runner
 invocation forwards the same setting to the native runner. Every contract

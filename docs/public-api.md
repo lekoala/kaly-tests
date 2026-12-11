@@ -174,7 +174,7 @@ invocation error; an inventory with no test file at all remains
 The `mutate FILE:LINE` or `mutate FILE:START-END` command runs a targeted
 mutation proof. Ordinary test selection arguments after the mutation target are
 forwarded to each execution; for example
-`vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php` mutates
+`php vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php` mutates
 supported operators on line 42 and runs that test file after a passing baseline.
 `--require-detected` is optional strict regression validation: the command exits
 `1` when any generated mutation survives. Without it, survivors are reported as

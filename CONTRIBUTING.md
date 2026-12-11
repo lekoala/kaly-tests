@@ -17,6 +17,35 @@ php -d zend.assertions=-1 bin/kaly-tests --tests=tests/unit
 Repository validation uses direct PHP and Mago invocations. No task runner is
 required in a development checkout or a consuming application.
 
+The semantic validation recipes are compositions, not mandatory target names
+for any particular runner:
+
+| Recipe | Composition |
+| --- | --- |
+| `test-contracts` | `php tests/run.php` |
+| `test-unit` | `php bin/kaly-tests --tests=tests/unit` |
+| `test` | `test-contracts` then `test-unit` |
+| `test-no-assertions` | both test stages with `php -d zend.assertions=-1` |
+| `lint` | `php vendor/bin/mago lint` |
+| `analyze` | `php vendor/bin/mago analyze src` |
+| `analyze-all` | `php vendor/bin/mago analyze` |
+| `check` | `lint` then `analyze` |
+
+### Optional Bun contributor experiment
+
+Bun 1.4+ can expose the same compositions through the root `package.json` as an
+optional contributor interface under evaluation. It is not required for CI,
+repository validation, distribution or consuming applications, and direct
+invocation remains canonical. Use explicit script invocations such as
+`bun run test`, `bun run test-no-assertions` or `bun run check`; do not use
+`bun test`, which invokes Bun's own test runner. There are no JavaScript
+dependencies, so `bun install` is not required. `bunfig.toml` disables implicit
+`.env` loading and selects Bun's shell for script execution. Linux verification
+covered arguments containing spaces, non-zero exit propagation, disabled
+implicit `.env` loading, absence of install artifacts and process-group
+interruption without surviving PHP children. The experiment is currently
+verified on Linux only; native Windows behavior is not claimed.
+
 To test a checkout from another local project, use a Composer `path` repository
 pointing at the checkout and require `lekoala/kaly-tests` as `@dev`. This is a
 contributor workflow; consuming projects should install the published Packagist
@@ -47,6 +76,53 @@ the analyzer because the contract harness spawns processes and decodes dynamic
 JSON; its helpers are validated by execution. Run `php vendor/bin/mago lint`
 and `php vendor/bin/mago analyze src` locally before committing. Do not add
 another analyzer in the meantime.
+
+## Validation orchestration cost measurement
+
+The Composer-to-direct migration was measured on 2026-12-11 on the
+`devin/1796982018-runner-independent-commands` working tree based on `f044c6a`.
+The Composer baseline was pre-removal commit `10124ec` in a separate warm
+worktree. Both sides used the same Linux x86_64 Devin VM (kernel 6.8, 8 Intel
+Xeon vCPUs, 31 GiB RAM), PHP 8.4.15 and Composer 2.11.3. Measurements are
+wall-clock process times on a warm checkout with dependencies already
+installed. Test stages used two repetitions; lint and analysis used three. The
+tables report the median, with the minimum in parentheses. Composed direct
+times are sums of the separately measured direct stages. Dependency
+installation and external PostgreSQL provisioning are excluded; PostgreSQL was
+not part of the measurement.
+
+Direct stage costs:
+
+| Stage | Command | Median seconds (minimum) |
+| --- | --- | ---: |
+| Contract harness | `php tests/run.php` | 103.548 (101.507) |
+| Native self-tests | `php bin/kaly-tests --tests=tests/unit` | 0.464 (0.410) |
+| Contracts without assertions | `php -d zend.assertions=-1 tests/run.php` | 101.333 (99.033) |
+| Native self-tests without assertions | `php -d zend.assertions=-1 bin/kaly-tests --tests=tests/unit` | 0.479 (0.475) |
+| Lint | `php vendor/bin/mago lint` | 0.334 (0.233) |
+| Analysis of `src` | `php vendor/bin/mago analyze src` | 0.431 (0.334) |
+| Full analysis | `php vendor/bin/mago analyze` | 0.333 (0.328) |
+
+Composer-wrapped and direct compositions:
+
+| Composition | Composer median seconds (minimum) | Direct median seconds (minimum) | Composer minus direct |
+| --- | ---: | ---: | ---: |
+| Assertions-enabled tests | 102.963 (100.079) | 104.012 (101.917) | -1.049 |
+| Assertions-disabled tests | 105.711 (104.041) | 101.812 (99.508) | +3.900 |
+| Lint | 0.618 (0.588) | 0.334 (0.233) | +0.284 |
+| Analysis of `src` | 0.721 (0.635) | 0.431 (0.334) | +0.290 |
+| Full analysis | 0.696 (0.651) | 0.333 (0.328) | +0.363 |
+| Local validation total | 210.013 (205.343) | 206.588 (201.993) | +3.425 |
+
+The local validation total combines assertions-enabled tests,
+assertions-disabled tests, lint and analysis of `src`; it excludes full
+analysis, PostgreSQL and dependency installation. The full-suite comparison is
+dominated by normal run-to-run variation: with only two repetitions, the
+assertions-enabled Composer median was slightly lower than the direct median.
+The consistent measurable Composer cost appears in short commands, about
+280-360 ms per invocation on this Linux VM. The removal therefore does not
+depend on a large benchmark win; it removes unnecessary orchestration while
+keeping the validation cost visible.
 
 ## Provenance and verification record
 

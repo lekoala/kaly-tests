@@ -133,8 +133,8 @@ with `--no-catalog`, and `--require-complete` requires the `catalog` command.
 With an active catalog, `--id` also accepts a scenario identifier:
 
 ```sh
-vendor/bin/kaly-tests --id=Q04
-vendor/bin/kaly-tests plan --id=Q04
+php vendor/bin/kaly-tests --id=Q04
+php vendor/bin/kaly-tests plan --id=Q04
 ```
 
 The identifier selects the one definition that implements the scenario and all
@@ -161,9 +161,9 @@ An identity that contains `::` is always an execution identity, as before.
 ## Inspecting completeness
 
 ```sh
-vendor/bin/kaly-tests catalog
-vendor/bin/kaly-tests catalog --require-complete
-vendor/bin/kaly-tests catalog --json=catalog.json
+php vendor/bin/kaly-tests catalog
+php vendor/bin/kaly-tests catalog --require-complete
+php vendor/bin/kaly-tests catalog --json=catalog.json
 ```
 
 Example output:
