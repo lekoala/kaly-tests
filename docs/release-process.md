@@ -17,7 +17,7 @@ version-specific gates here; record the result in the release notes or PR.
       functionality, explicit non-goals and historical research.
 - [ ] `php tests/run.php`, `php bin/kaly-tests --tests=tests/unit` and their
       `zend.assertions=-1` variants pass with the minimum supported Kaly DI
-      0.6.0 release and with the latest 0.6.x release.
+      0.7.0 release and with the latest 0.7.x release.
 - [ ] `php bin/kaly-tests --tests=examples/resources` passes.
 - [ ] `cd examples/catalog && php ../../bin/kaly-tests catalog` and the
       strict `--require-complete` variant return the documented exit codes.

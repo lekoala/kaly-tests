@@ -62,7 +62,7 @@ A factory declares its own dependencies through its typed parameters; those
 dependencies are resolved recursively and must be registered too, except for
 the runtime-provided `RunContext` and `WorkerContext`. It is never invoked with
 the application container as an implicit argument. This is intentionally
-different from kaly-di's `Definitions::set()`: a factory registered there is
+different from kaly-di's `Definitions::factory()`: a factory registered there is
 invoked with the application container, while a Kaly Tests resource factory
 receives the resources declared by its typed parameters.
 

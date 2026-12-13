@@ -42,6 +42,8 @@
 
 ### Changed
 
+- Raised the supported Kaly DI dependency range to `^0.7`; the engine continues
+  to use only `Kaly\Di\Injector` and adds no compatibility layer for 0.6.
 - Final human-readable test results use compact `✓`/`✗` status prefixes and red
   planning/runtime diagnostics, with ANSI colors only when stdout is a terminal
   and `NO_COLOR` is absent; redirected output remains uncolored.
