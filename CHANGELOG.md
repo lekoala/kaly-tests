@@ -1,17 +1,53 @@
 # Changelog
 
-## Unreleased
+## 0.14.0 - 2026-12-13
 
 ### Added
 
-- `skipIf()` applies a static skip to several test definitions while preserving
-  their individual identities and datasets.
 - `--slowest-ms=N` sets the minimum duration shown in slow-case and
   resource-cost sections. The default threshold is 100 ms and `0` restores
   reporting of every measured row.
 - `FORCE_COLOR=1` forces ANSI colors when automatic terminal detection is
   unavailable, including PHP child processes launched through Composer on
   Windows. `NO_COLOR` keeps precedence.
+
+### Documentation
+
+- Documented direct `php vendor/bin/kaly-tests` invocation as the preferred
+  consumer execution path. Repository development and CI commands now use
+  direct PHP and Mago invocations rather than Composer scripts or a replacement
+  task runner; consuming projects may keep Composer scripts, but they are no
+  longer the recommended orchestration layer. Contributor documentation records
+  semantic validation recipes, measured Composer-versus-direct validation cost
+  and an optional Bun contributor experiment excluded from distribution
+  archives.
+- Corrected the semantic web composition example to use a real booted Kaly
+  application handler and documented how resource factory parameters differ
+  from kaly-di container factories.
+
+### Changed
+
+- Raised the supported Kaly DI dependency range to `^0.7`; the engine continues
+  to use only `Kaly\Di\Injector` and adds no compatibility layer for 0.6.
+- Final human-readable test results use compact `✓`/`✗` status prefixes and red
+  planning/runtime diagnostics, with ANSI colors only when stdout is a terminal
+  and `NO_COLOR` is absent; redirected output remains uncolored.
+
+## 0.13.1 - 2026-12-09
+
+### Fixed
+
+- Corrected final fresh-validation selection and planning edges: validation of a
+  deleted module root is allowed, unrelated nested maps stay out of module
+  impact, and filtered exact targets report planning errors instead of being
+  treated as successful empty scopes.
+
+## 0.13.0 - 2026-12-09
+
+### Added
+
+- `skipIf()` applies a static skip to several test definitions while preserving
+  their individual identities and datasets.
 
 ### Removed
 
@@ -25,28 +61,12 @@
 
 ### Documentation
 
-- Documented direct `php vendor/bin/kaly-tests` invocation as the preferred
-  consumer execution path. Repository development and CI commands now use
-  direct PHP and Mago invocations rather than Composer scripts or a replacement
-  task runner; consuming projects may keep Composer scripts, but they are no
-  longer the recommended orchestration layer. Contributor documentation records
-  semantic validation recipes, measured Composer-versus-direct validation cost
-  and an optional Bun contributor experiment excluded from distribution
-  archives.
 - Documented how to include Kaly Tests in Mago analysis.
-- Corrected the semantic web composition example to use a real booted Kaly
-  application handler and documented how resource factory parameters differ
-  from kaly-di container factories.
 - Added a concise upgrade guide for the command-oriented CLI and removal of
   validation memory.
 
 ### Changed
 
-- Raised the supported Kaly DI dependency range to `^0.7`; the engine continues
-  to use only `Kaly\Di\Injector` and adds no compatibility layer for 0.6.
-- Final human-readable test results use compact `✓`/`✗` status prefixes and red
-  planning/runtime diagnostics, with ANSI colors only when stdout is a terminal
-  and `NO_COLOR` is absent; redirected output remains uncolored.
 - Unified changed-file selection around additive impact edges: explicit maps no
   longer replace conventional module impact, documentation remains inert unless
   explicitly mapped (including inside the test inventory), and module/path matching uses one

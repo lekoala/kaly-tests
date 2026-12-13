@@ -3,7 +3,17 @@
 Kaly Tests is experimental (`0.x`). This file records breaking changes that
 require action in consuming projects.
 
-## Unreleased — fresh scoped validation model
+## 0.14 — Kaly DI 0.7
+
+Kaly Tests now requires `lekoala/kaly-di` `^0.7`. Projects that constrain
+`lekoala/kaly-di` directly, or install it together with Kaly, must move that
+constraint to `^0.7` at the same time. No invocation migration is required for
+the runner itself: it continues to use only `Kaly\Di\Injector` positionally
+and does not expose `Definitions` registration in its own API.
+
+There is no compatibility layer for kaly-di 0.6.
+
+## 0.13 — fresh scoped validation model
 
 The validation model was simplified around explicit scope, explicit resource
 composition and fresh execution. There is no validation memory: a reported
