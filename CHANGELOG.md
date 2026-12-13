@@ -5,8 +5,8 @@
 ### Added
 
 - `--slowest-ms=N` sets the minimum duration shown in slow-case and
-  resource-cost sections. The default threshold is 100 ms and `0` restores
-  reporting of every measured row.
+  resource-cost sections. The default threshold is 100 ms and `0` removes
+  that duration threshold without removing the `--slowest` row limit.
 - `FORCE_COLOR=1` forces ANSI colors when automatic terminal detection is
   unavailable, including PHP child processes launched through Composer on
   Windows. `NO_COLOR` keeps precedence.
@@ -30,8 +30,9 @@
 - Raised the supported Kaly DI dependency range to `^0.7`; the engine continues
   to use only `Kaly\Di\Injector` and adds no compatibility layer for 0.6.
 - Final human-readable test results use compact `✓`/`✗` status prefixes and red
-  planning/runtime diagnostics, with ANSI colors only when stdout is a terminal
-  and `NO_COLOR` is absent; redirected output remains uncolored.
+  planning/runtime diagnostics. ANSI colors are used when stdout is a terminal
+  and `NO_COLOR` is absent, or when `FORCE_COLOR=1` overrides detection;
+  without forced colors, redirected output remains uncolored.
 
 ## 0.13.1 - 2026-12-09
 
