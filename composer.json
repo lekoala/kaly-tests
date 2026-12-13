@@ -18,7 +18,7 @@
     ],
     "require": {
         "php": "^8.3",
-        "lekoala/kaly-di": "^0.6"
+        "lekoala/kaly-di": "^0.7"
     },
     "suggest": {
         "psr/http-factory": "Required only when using the semantic web client",

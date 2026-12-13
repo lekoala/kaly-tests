@@ -312,7 +312,7 @@ includes when introducing the first tests. See [Analyze tests with Mago](docs/ge
 
 ## Requirements
 
-PHP 8.3 or later, Composer, Kaly DI 0.6.x (installed automatically), and Git
+PHP 8.3 or later, Composer, Kaly DI 0.7.x (installed automatically), and Git
 when using changed-file selection. External services are required only by the
 resources your project declares.
 

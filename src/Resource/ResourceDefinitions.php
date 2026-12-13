@@ -20,7 +20,7 @@ use function trim;
  * the whole run).
  *
  * Resource factories do not receive a container implicitly. Unlike a factory
- * registered with kaly-di's Definitions::set(), whose first argument is the
+ * registered with kaly-di's Definitions::factory(), whose first argument is the
  * application container, a resource factory declares its dependencies as typed
  * parameters. Each such parameter is resolved recursively as another resource
  * or as a built-in run/worker context.
@@ -45,7 +45,7 @@ final class ResourceDefinitions
      * typed parameters are resolved recursively as resources declared in this
      * catalogue, or as the built-in RunContext and WorkerContext types. It is
      * never invoked with the application container as an implicit argument;
-     * that is the contract of kaly-di's Definitions::set(), not of this
+     * that is the contract of kaly-di's Definitions::factory(), not of this
      * catalogue.
      *
      * The factory must return an instance of `$id`. The optional release
