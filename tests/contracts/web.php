@@ -5,6 +5,8 @@ declare(strict_types=1);
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 require __DIR__ . '/Harness.php';
 
+use Kaly\Tests\Assertion\AssertionFailure;
+use Kaly\Tests\Web\MeasuredRequestHandler;
 use Kaly\Tests\Web\WebClient;
 use Kaly\Tests\Web\WebException;
 use Nyholm\Psr7\Factory\Psr17Factory;
@@ -458,6 +460,83 @@ checkSame($countAfterFailure, count($redirectFailureHandler->records), 'Followin
 $streamWeb->visit('/stream');
 checkSame('streamed', $streamWeb->document()->text('main'), 'A non-seekable response body remains available to document parsing.');
 checkSame('streamed', strip_tags((string) $streamWeb->response()->getBody()), 'A non-seekable response is replaced by a readable buffered response.');
+
+// Request measurements open and close outside the application handler, once per in-process HTTP request.
+[$measurementHandler] = createWebFixture();
+$measurements = [];
+$measuredHandler = new MeasuredRequestHandler(
+    $measurementHandler,
+    open: static function (ServerRequestInterface $request) use (&$measurements): string {
+        $measurements[] = ['open', $request->getUri()->getPath()];
+
+        return $request->getUri()->getPath();
+    },
+    close: static function (mixed $scope, ServerRequestInterface $request, ?ResponseInterface $response, ?Throwable $failure) use (&$measurements, $measurementHandler): void {
+        $measurements[] = [
+            'close',
+            $scope,
+            count($measurementHandler->records),
+            $response?->getStatusCode(),
+            $failure?->getMessage(),
+        ];
+    },
+);
+$factory = new Psr17Factory();
+$measuredWeb = new WebClient($measuredHandler, $factory, $factory);
+$measuredWeb->visit('/');
+checkSame([
+    ['open', '/'],
+    ['close', '/', 1, 200, null],
+], $measurements, 'A measured request closes only after the application handler produced its response.');
+$measuredWeb->request('POST', '/post-redirect', ['x' => '1']);
+$measuredWeb->followRedirect();
+$measuredPaths = [];
+foreach ($measurements as $measurement) {
+    if ($measurement[0] === 'open') {
+        $measuredPaths[] = $measurement[1];
+    }
+}
+checkSame(['/', '/post-redirect', '/echo'], $measuredPaths, 'Each explicit redirect follow-up receives its own measurement scope.');
+checkSame(6, count($measurements), 'Every measured request is opened and closed exactly once.');
+
+[$assertionMeasurementHandler] = createWebFixture();
+$assertionMeasuredWeb = new WebClient(
+    new MeasuredRequestHandler(
+        $assertionMeasurementHandler,
+        open: static fn (): null => null,
+        close: static function (): void {
+            throw new AssertionFailure('measurement budget exceeded');
+        },
+    ),
+    $factory,
+    $factory,
+);
+try {
+    $assertionMeasuredWeb->visit('/');
+    check(false, 'A measurement assertion must fail the navigation.');
+} catch (AssertionFailure $assertionFailure) {
+    checkSame('measurement budget exceeded', $assertionFailure->getMessage(), 'Measurement assertions propagate as test assertions instead of transport errors.');
+}
+
+[$brokenMeasurementHandler] = createWebFixture();
+$brokenCloseArguments = null;
+$brokenMeasuredWeb = new WebClient(
+    new MeasuredRequestHandler(
+        $brokenMeasurementHandler,
+        open: static fn (): null => null,
+        close: static function (mixed $scope, ServerRequestInterface $request, ?ResponseInterface $response, ?Throwable $failure) use (&$brokenCloseArguments): void {
+            $brokenCloseArguments = [$response, $failure?->getMessage()];
+
+            throw new RuntimeException('measurement close failed');
+        },
+    ),
+    $factory,
+    $factory,
+);
+$failure = webFailure(static fn () => $brokenMeasuredWeb->visit('/broken'));
+check(str_contains($failure->getMessage(), 'handler failure'), 'An application failure remains primary when measurement closing also fails.');
+check(!str_contains($failure->getMessage(), 'measurement close failed'), 'A secondary measurement close failure does not mask the application failure.');
+checkSame([null, 'handler failure'], $brokenCloseArguments, 'Measurement closing receives the original application failure outside the handler.');
 
 // Runner integration: the web client is an ordinary typed resource, including parallel workers.
 $root = makeTempDir('kaly-web-runner-');

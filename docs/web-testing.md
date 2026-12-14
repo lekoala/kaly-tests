@@ -72,6 +72,38 @@ For another PSR-15 application, keep the same composition shape and pass the app
 
 The default Test scope gives every case independent cookies, navigation state and documents. Several independent clients may be declared when a scenario needs several users or sessions.
 
+## Request measurement scopes
+
+`MeasuredRequestHandler` is an optional PSR-15 decorator for diagnostics whose scope must match one HTTP request. It has no database, clock or profiler dependency: the test composition owns what is measured.
+
+```php
+use Kaly\Tests\Web\MeasuredRequestHandler;
+
+$measuredHandler = new MeasuredRequestHandler(
+    $app,
+    open: static fn () => $measurement->open(),
+    close: static function (mixed $scope, $request, ?ResponseInterface $response, ?Throwable $failure): void {
+        $measurement->close($scope, $request, $response, $failure);
+    },
+);
+
+new WebClient($measuredHandler, $factory, $factory);
+```
+
+Here `$measurement` stands for a test-owned diagnostic object, not a type supplied by Kaly Tests. The two closures have these contracts:
+
+```php
+/** @return mixed Opaque measurement scope */
+open(ServerRequestInterface $request): mixed
+
+/** Closes that scope after the application handler, even when it fails. */
+close(mixed $scope, ServerRequestInterface $request, ?ResponseInterface $response, ?Throwable $failure): void
+```
+
+The close callback runs outside the application handler. It may validate the collected facts with `check()` or another assertion integration; an assertion failure is propagated by `WebClient` as a test assertion rather than being rewritten as a transport error. If the application handler itself fails, a secondary close failure is suppressed so it cannot mask the application error. If the handler completes, a close failure becomes the request result because measurement is part of the test contract.
+
+This decorator scopes each real in-process request, including each redirect explicitly followed by the test. It does not instrument a separate HTTP server process; external servers need their own instrumentation and report collection.
+
 ## Example
 
 ```php

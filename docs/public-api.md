@@ -40,6 +40,7 @@ function skipIf(bool $condition, string $reason, array $tests): array;
 | `Runtime` | `Kaly\Tests` | `__construct(ResourceDefinitions $resources)`, `invoke(Closure $callback): mixed` |
 | `SelectionConfig` | `Kaly\Tests\Selection` | `create(): self`, `tests(string ...$directories): self`, `map(string $source, string $target): self`, `invalidateOn(string ...$paths): self`, `moduleRoot(string $root): self`, `module(string $module, string ...$dependsOn): self` |
 | `WebClient` | `Kaly\Tests\Web` | `__construct(RequestHandlerInterface $handler, ServerRequestFactoryInterface $serverRequestFactory, StreamFactoryInterface $streamFactory, array $server = [], array $allowedOrigins = [])`, `visit(string $uri): self`, `request(string $method, string $uri, array $parameters = [], ?string $content = null, array $server = []): self`, `followRedirect(): self`, `followLink(string $selector): self`, `response(): ResponseInterface`, `currentUrl(): string`, `document(): WebDocument`, `form(string $identifier): WebForm`, `formSelector(string $selector): WebForm` |
+| `MeasuredRequestHandler` | `Kaly\Tests\Web` | `MeasuredRequestHandler<T>`, `__construct(RequestHandlerInterface $handler, Closure(ServerRequestInterface): T $open, Closure(T, ServerRequestInterface, ?ResponseInterface, ?Throwable): void $close)`, `handle(ServerRequestInterface $request): ResponseInterface` |
 | `WebDocument` | `Kaly\Tests\Web` | `count(string $selector): int`, `has(string $selector): bool`, `attribute(string $selector, string $attribute): ?string`, `text(string $selector): string`, `form(string $identifier): WebForm`, `formSelector(string $selector): WebForm` |
 | `WebForm` | `Kaly\Tests\Web` | `values(): array`, `value(string $name): mixed`, `hasField(string $name): bool`, `isDisabled(string $name): bool`, `attribute(string $name, string $attribute): ?string`, `submit(array $values = [], ?string $submitter = null): WebClient` |
 
@@ -53,10 +54,10 @@ implicit argument.
 The `Kaly\Tests\Web` types are optional support. They require the
 PSR-7/PSR-15/PSR-17 interfaces plus Symfony BrowserKit, DomCrawler and
 CssSelector as Composer suggestions rather than mandatory dependencies. Their
-exact navigation, document, form and unsupported-operation semantics are in
-[Semantic web testing](web-testing.md). `WebDocument` and `WebForm` instances
-are obtained through `WebClient`; their constructors and the PSR-15 transport
-are implementation details.
+exact navigation, document, form, request-measurement and unsupported-operation
+semantics are in [Semantic web testing](web-testing.md). `WebDocument` and
+`WebForm` instances are obtained through `WebClient`; their constructors and
+the internal PSR-15 browser transport are implementation details.
 
 `skip()` is only meaningful in the body of a scenario: it runs the normal
 cleanup and produces a `skipped` case. A resource factory that calls it is an
