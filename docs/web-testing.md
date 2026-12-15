@@ -78,11 +78,14 @@ The default Test scope gives every case independent cookies, navigation state an
 
 ```php
 use Kaly\Tests\Web\MeasuredRequestHandler;
+use Kaly\Tests\Web\WebClient;
+use Psr\Http\Message\ResponseInterface;
+use Throwable;
 
 $measuredHandler = new MeasuredRequestHandler(
     $app,
     open: static fn () => $measurement->open(),
-    close: static function (mixed $scope, $request, ?ResponseInterface $response, ?Throwable $failure): void {
+    close: static function (mixed $scope, $request, ?ResponseInterface $response, ?Throwable $failure) use ($measurement): void {
         $measurement->close($scope, $request, $response, $failure);
     },
 );
