@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Optional PSR-15 `MeasuredRequestHandler` decorates an in-process application
+  handler with caller-owned per-request measurement scopes. The close callback
+  runs outside the application, receives the response or primary failure and
+  can reject measured facts through ordinary test assertions. `WebClient`
+  propagates those assertion failures instead of rewriting them as transport
+  errors. The documented close contract requires measurement resources to be
+  released before assertions run.
+
 ## 0.14.0 - 2026-12-13
 
 ### Added

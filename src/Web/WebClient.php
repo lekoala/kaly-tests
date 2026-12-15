@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Web;
 
+use Kaly\Tests\Assertion\AssertionFailure;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
@@ -191,7 +192,7 @@ final class WebClient
 
         try {
             $navigation();
-        } catch (WebException $exception) {
+        } catch (AssertionFailure | WebException $exception) {
             throw $exception;
         } catch (Throwable $exception) {
             throw new WebException($error . ': ' . $exception->getMessage(), 0, $exception);
