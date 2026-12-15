@@ -265,6 +265,42 @@ itself is under test. Use small typed fakes for external HTTP or LLM calls; do
 not replace the domain logic you intend to verify. Keep test data explicit and
 local to the scenario. Do not rely on demo or global seeders.
 
+A reader should find the rule under test in the test name, then the relevant
+initial state, the operation, the expected result and any significant side
+effect in the body. Repeated explicit setup is acceptable when it keeps each
+scenario readable; do not add a helper only to shorten tests.
+
+Cover exact boundaries with named dataset cases rather than a separate helper
+or assertion vocabulary. For a deadline, test immediately before, exactly at
+and immediately after it, using the smallest step the value can represent. For
+an interval, test both endpoints and the neighboring intervals; a half-open
+`[start, end)` range includes `start` and excludes `end`. For civil-day
+arithmetic, add spring and autumn timezone transitions when the domain uses
+local time:
+
+```php
+test('an invoice becomes overdue after its due instant', function (string $now, bool $overdue): void {
+    $zone = new DateTimeZone('Europe/Brussels');
+    $invoice = new Invoice(dueAt: new DateTimeImmutable('2026-03-31 00:00:00', $zone));
+
+    expect($invoice->isOverdueAt(new DateTimeImmutable($now, $zone)))->toBe($overdue);
+})->withDataset([
+    'one second before' => ['now' => '2026-03-30 23:59:59', 'overdue' => false],
+    'exactly at' => ['now' => '2026-03-31 00:00:00', 'overdue' => false],
+    'one second after' => ['now' => '2026-03-31 00:00:01', 'overdue' => true],
+]);
+
+test('one civil day is not always 24 elapsed hours', function (string $start, int $hours): void {
+    $from = new DateTimeImmutable($start, new DateTimeZone('Europe/Brussels'));
+    $to = $from->modify('+1 day');
+
+    expect(intdiv($to->getTimestamp() - $from->getTimestamp(), 3600))->toBe($hours);
+})->withDataset([
+    'spring transition' => ['start' => '2026-03-28 12:00', 'hours' => 23],
+    'autumn transition' => ['start' => '2026-10-24 12:00', 'hours' => 25],
+]);
+```
+
 ## Error reporting
 
 | Situation | Result |
