@@ -301,6 +301,14 @@ test('one civil day is not always 24 elapsed hours', function (string $start, in
 ]);
 ```
 
+When a behavior covers an entire civil day, derive the start and the exclusive
+end independently from their civil dates. Do not derive the end from the
+normalized start: local midnight may not exist. In `America/Sao_Paulo`,
+2018-11-04 starts at `01:00:00-02:00` because midnight is skipped; using
+`$start->modify('+1 day')` ends at `2018-11-05 01:00:00-02:00` and includes the
+first hour of the next date. A regression case for that zone should expect the
+half-open range `[2018-11-04 01:00:00-02:00, 2018-11-05 00:00:00-02:00)`.
+
 ## Error reporting
 
 | Situation | Result |
