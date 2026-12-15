@@ -9,7 +9,8 @@
   runs outside the application, receives the response or primary failure and
   can reject measured facts through ordinary test assertions. `WebClient`
   propagates those assertion failures instead of rewriting them as transport
-  errors.
+  errors. The documented close contract requires measurement resources to be
+  released before assertions run.
 
 ## 0.14.0 - 2026-12-13
 

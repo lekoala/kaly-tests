@@ -103,7 +103,7 @@ open(ServerRequestInterface $request): mixed
 close(mixed $scope, ServerRequestInterface $request, ?ResponseInterface $response, ?Throwable $failure): void
 ```
 
-The close callback runs outside the application handler. It may validate the collected facts with `check()` or another assertion integration; an assertion failure is propagated by `WebClient` as a test assertion rather than being rewritten as a transport error. If the application handler itself fails, a secondary close failure is suppressed so it cannot mask the application error. If the handler completes, a close failure becomes the request result because measurement is part of the test contract.
+The close callback runs outside the application handler. It may validate the collected facts with `check()` or another assertion integration; an assertion failure is propagated by `WebClient` as a test assertion rather than being rewritten as a transport error. The callback must release measurement resources before making assertions: if the application handler itself fails, a secondary close failure is suppressed so it cannot mask the application error, and a close that asserts before releasing its scope could leak inconsistent state into the next request. If the handler completes, a close failure becomes the request result because measurement is part of the test contract.
 
 This decorator scopes each real in-process request, including each redirect explicitly followed by the test. It does not instrument a separate HTTP server process; external servers need their own instrumentation and report collection.
 

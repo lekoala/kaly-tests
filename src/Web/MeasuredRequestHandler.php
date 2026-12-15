@@ -18,7 +18,8 @@ use Throwable;
  * other diagnostic scope without adding that dependency to the test runner.
  * The close callback runs outside the application handler. It receives the
  * opaque scope, the request, either the response or the application failure,
- * and may throw an assertion failure to reject the measured facts.
+ * and may throw an assertion failure to reject the measured facts. The callback
+ * should release measurement resources before making assertions.
  *
  * When the application itself fails, a close failure is suppressed so it never
  * replaces the primary application error. When the application completes, a
