@@ -28,6 +28,23 @@ threshold = 20
 level = "warning"
 threshold = 2.0
 
+# These clarity rules reward shorter code over familiar PHP in this codebase:
+# named arguments for native literals such as `rtrim($path, '/')` and every
+# assertion message, `array_key_exists()` instead of `isset()` on lookup maps
+# that never store null, removing variables that carry a `@var` narrowing, and
+# guard-clause rewrites of if/elseif classifications that assign one value.
+[linter.rules.literal-named-argument]
+enabled = false
+
+[linter.rules.no-isset]
+enabled = false
+
+[linter.rules.inline-variable-return]
+enabled = false
+
+[linter.rules.no-else-clause]
+enabled = false
+
 [analyzer]
 # The contract harness spawns processes and decodes dynamic JSON; its helpers
 # are validated by execution. The analyzer focuses on the shipped code.

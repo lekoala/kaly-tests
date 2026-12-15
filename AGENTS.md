@@ -11,7 +11,7 @@ This repository is a clean product repository. The historical spike is the sourc
 - PHP 8.3 is the minimum unless the maintainer explicitly changes it. Use `declare(strict_types=1);` in PHP source and tests; use typed parameters, properties and returns. Prefer small concrete types, immutable definitions where appropriate and straightforward control flow.
 - Keep Composer dependencies minimal. Kaly DI is the existing invocation dependency; use only its documented public API. The declared `^0.7` range is the supported compatibility policy; do not change it or silently introduce a new compatibility promise.
 - No generic container/service-locator injection into tests. No new dependency, interface, abstraction or framework integration without a demonstrated use case.
-- Use Mago for lint/analysis with the configuration in `mago.toml`. Do not add a second formatter or analyzer simply to satisfy a checklist. Do not suppress real diagnostics or split classes only to satisfy complexity thresholds.
+- Use Mago for lint/analysis with the configuration in `mago.toml`. Do not add a second formatter or analyzer simply to satisfy a checklist. Do not suppress real diagnostics or split classes only to satisfy complexity thresholds. Maintainability warnings are review triggers, not decomposition targets: prefer familiar PHP, explicit control flow and meaningful intermediate variables over a shorter expression or a new private method.
 - English for code, CLI messages, public docs, comments, commit messages and test names. Preserve source license notices.
 
 ## 3. Architectural rules

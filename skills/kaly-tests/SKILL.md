@@ -20,6 +20,14 @@ the relevant dependencies and failure mode. Look for an existing case or
 dataset to extend before adding a regression. Account for setup, cleanup and
 maintenance when choosing between a focused test and a larger composition.
 
+Name the rule under test and keep its initial state, operation, expected result
+and significant side effects visible in the test body; do not add helpers only
+to shorten setup. For deadlines and intervals, use named dataset cases for the
+values immediately before, exactly at and immediately after each boundary, plus
+neighboring intervals and timezone transitions when they are relevant. For a
+civil-day range, derive the start and exclusive end independently because local
+midnight may not exist. Read the installed `writing-tests.md` for examples.
+
 ## Compose and isolate
 
 - Reuse the project's resource definitions and keep scenario data explicit.

@@ -502,17 +502,26 @@ final class WorkerRunner
         $resources = $decoded['resources'] ?? null;
         $supervisorLock = $decoded['supervisorLock'] ?? null;
 
-        if ($version !== self::PROTOCOL_VERSION
-            || !is_string($runId)
-            || !is_string($composition)
-            || !is_int($workerId)
-            || !is_int($workerCount)
-            || !is_string($root)
-            || ($bootstrap !== null && !is_string($bootstrap))
+        $malformed = 'Malformed worker job manifest: ' . $path;
+
+        if ($version !== self::PROTOCOL_VERSION) {
+            throw new InvalidArgumentException($malformed . ' (unsupported protocol version)');
+        }
+
+        if (!is_string($runId) || !is_string($composition) || !is_string($root)) {
+            throw new InvalidArgumentException($malformed . ' (runId, composition and root must be strings)');
+        }
+
+        if (!is_int($workerId) || !is_int($workerCount)) {
+            throw new InvalidArgumentException($malformed . ' (workerId and workerCount must be integers)');
+        }
+
+        $hasInvalidOptionalPath = ($bootstrap !== null && !is_string($bootstrap))
             || ($resources !== null && !is_string($resources))
-            || ($supervisorLock !== null && !is_string($supervisorLock))
-        ) {
-            throw new InvalidArgumentException('Malformed worker job manifest: ' . $path);
+            || ($supervisorLock !== null && !is_string($supervisorLock));
+
+        if ($hasInvalidOptionalPath) {
+            throw new InvalidArgumentException($malformed . ' (bootstrap, resources and supervisorLock must be strings or null)');
         }
 
         return [

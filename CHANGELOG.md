@@ -12,6 +12,12 @@
   errors. The documented close contract requires measurement resources to be
   released before assertions run.
 
+### Documentation
+
+- `writing-tests.md` and the skill describe how a test exposes the rule,
+  initial state, operation, result and side effects, and how named dataset
+  cases cover deadline, interval and timezone-transition boundaries.
+
 ## 0.14.0 - 2026-12-13
 
 ### Added
