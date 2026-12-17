@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Definition;
 
-use ReflectionFunction;
-
 use function array_pop;
 use function count;
 use function explode;
@@ -43,7 +41,7 @@ final class TestSource
 
     public static function fromDefinition(TestDefinition $definition, ?string $root): self
     {
-        $reflection = new ReflectionFunction($definition->callback());
+        $reflection = $definition->reflection();
         $callbackFile = $reflection->getFileName();
         $callbackStartLine = $reflection->getStartLine();
         $callbackEndLine = $reflection->getEndLine();

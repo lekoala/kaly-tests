@@ -196,7 +196,7 @@ final class WorkerSession
             $inTestBody = true;
 
             try {
-                $invocation->invoke($plan->definition->callback(), $arguments);
+                $invocation->invoke($plan->definition->createCallback(), $arguments);
             } catch (SkipSignal $signal) {
                 // A dynamic skip is only meaningful from the scenario body;
                 // an unavailable resource stays an error, see the outer catch.

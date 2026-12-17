@@ -107,10 +107,14 @@ final class Planner
     public function plan(DiscoveredTest $test): TestPlan
     {
         $definition = $test->definition;
-        $reflection = new ReflectionFunction($definition->callback());
+        $reflection = $definition->reflection();
         /** @var list<ReflectionParameter> $parameters */
         $parameters = $reflection->getParameters();
-        $scope = $reflection->getClosureScopeClass();
+        $scope = $definition->reflectionScope();
+
+        if ($definition->isMethod()) {
+            $this->assertInstantiableTestClass($definition->testClass(), $test->id);
+        }
 
         foreach ($parameters as $parameter) {
             if ($parameter->isVariadic()) {
@@ -237,6 +241,40 @@ final class Planner
             $casePlans,
             $definition->skipReason(),
         );
+    }
+
+    /** @param class-string|null $className */
+    private function assertInstantiableTestClass(?string $className, string $testId): void
+    {
+        if ($className === null) {
+            throw new PlanningError(sprintf('Class-based test "%s" is missing its class metadata.', $testId));
+        }
+
+        $class = new ReflectionClass($className);
+
+        if (!$class->isInstantiable()) {
+            throw new PlanningError(sprintf(
+                'Class-based test "%s" must be instantiable; "%s" is abstract or not a concrete class.',
+                $testId,
+                $className,
+            ));
+        }
+
+        $constructor = $class->getConstructor();
+
+        if ($constructor === null) {
+            return;
+        }
+
+        foreach ($constructor->getParameters() as $parameter) {
+            if (!$parameter->isOptional()) {
+                throw new PlanningError(sprintf(
+                    'Class-based test "%s" requires constructor parameter $%s. Constructor injection is not supported; declare resources on the test method.',
+                    $testId,
+                    $parameter->getName(),
+                ));
+            }
+        }
     }
 
     /**
