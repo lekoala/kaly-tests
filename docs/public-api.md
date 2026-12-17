@@ -504,9 +504,8 @@ existing untracked report from a previous run.
 ## Compatibility
 
 - Minimum PHP: 8.3.
-- Kaly DI: `^0.7` is the supported dependency range. The supported minimum and
-  latest 0.7.x releases are verified by the contract suite, not merely by
-  callable signatures. The engine uses only `Kaly\Di\Injector`.
+- Kaly DI: `^0.7 || ^0.8` is the supported dependency range. The supported minimum and
+  latest releases of both lines are verified by the contract suite. The engine uses only `Kaly\Di\Injector`.
 - Default execution is sequential (`--workers=1`). Explicit parallelism via
   `--workers=N` uses a supervisor and persistent child workers communicating
   over per-run NDJSON files. Under `--workers > 1`, each test case is treated

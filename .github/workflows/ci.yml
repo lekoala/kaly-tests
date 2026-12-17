@@ -16,7 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         php: ['8.3', '8.4', '8.5', '8.6']
-    name: PHP ${{ matrix.php }} / Kaly DI 0.7
+        di: ['^0.7', '^0.8']
+    name: PHP ${{ matrix.php }} / Kaly DI ${{ matrix.di }}
     steps:
       - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
@@ -25,7 +26,7 @@ jobs:
           tools: composer:v2
           coverage: none
       - run: composer validate --strict
-      - run: composer update --no-interaction --prefer-dist
+      - run: composer update --with "lekoala/kaly-di:${{ matrix.di }}" --no-interaction --prefer-dist
       - run: php tests/run.php
       - run: php bin/kaly-tests --tests=tests/unit
       - run: php -d zend.assertions=-1 tests/run.php
