@@ -272,6 +272,36 @@ checkSame(
     'Parallel execution preserves supervisor-resolved catalog metadata.',
 );
 
+$objectCatalogRoot = makeTempDir('kaly-catalog-object');
+putFile($objectCatalogRoot, 'tests/catalog.md', catalogDocument());
+putFile($objectCatalogRoot, 'tests/ObjectCatalogTest.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    use Kaly\Tests\Test;
+    use Kaly\Tests\TestCase;
+
+    use function Kaly\Tests\expect;
+
+    final class ObjectCatalogTest extends TestCase
+    {
+        #[Test('Q04')]
+        public function htmlAndJsonEquivalence(): void
+        {
+            expect(1)->toBe(1);
+        }
+    }
+    PHP);
+
+$result = runCatalogCli($objectCatalogRoot, ['catalog', '--json=object-catalog.json']);
+checkSame(0, $result['exit'], 'Catalog inspection accepts a class-based implementation.');
+$objectCatalog = readJson($objectCatalogRoot . '/object-catalog.json');
+checkSame(1, $objectCatalog['totals']['implemented'] ?? null, 'A class-based implementation counts as one catalog implementation.');
+$result = runCatalogCli($objectCatalogRoot, ['--id=Q04']);
+checkSame(0, $result['exit'], 'A catalog scenario target resolves a class-based implementation.');
+check(str_contains($result['stdout'], 'tests/ObjectCatalogTest.php::Q04'), 'The object catalog implementation keeps its execution identity.');
+
 $result = runCatalogCli($root, ['catalog', '--changed']);
 checkSame(2, $result['exit'], 'Catalog inspection rejects changed-file selection.');
 $result = runCatalogCli($root, ['--catalog=tests/catalog.md', '--no-catalog']);

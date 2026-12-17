@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kaly\Tests\Proof;
 
 use InvalidArgumentException;
+use Kaly\Tests\Definition\TestFile;
 use Kaly\Tests\Reporting\OutputPathGuard;
 use Throwable;
 
@@ -23,7 +24,6 @@ use function str_replace;
 use function str_starts_with;
 use function strrpos;
 use function strtoupper;
-use function str_ends_with;
 use function strlen;
 use function substr;
 use function strtok;
@@ -100,7 +100,7 @@ final class MutationCommand
                 foreach ($report->baseline->caseStatuses as $id => $_status) {
                     $testFile = explode('::', $id, 2)[0];
 
-                    if (str_ends_with($testFile, '.test.php')) {
+                    if (TestFile::isTest($testFile)) {
                         $executedInputs['the executed test file ' . $testFile] = $this->absolute($testFile);
                     }
                 }
@@ -404,7 +404,7 @@ final class MutationCommand
             throw new InvalidArgumentException('The kaly-tests runner cannot mutate itself.');
         }
 
-        if (str_ends_with($target, '.test.php')) {
+        if (TestFile::isTest($target)) {
             throw new InvalidArgumentException('A test definition cannot be its own mutation target.');
         }
 

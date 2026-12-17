@@ -449,6 +449,27 @@ return [
 ];
 PHP);
 
+    putFile($equivDir, 'tests/ObjectParallelTest.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Tests\Dataset;
+use Kaly\Tests\TestCase;
+
+use function Kaly\Tests\expect;
+
+final class ObjectParallelTest extends TestCase
+{
+    #[Dataset(['one' => [], 'two' => []])]
+    public function testWorkerComposition(WorkerCounter $counter): void
+    {
+        expect($counter->instanceNumber)->toBe(1);
+        expect($counter->workerId)->toBeGreaterThan(0);
+    }
+}
+PHP);
+
     $seqJson = $equivDir . '/seq.json';
     $parJson = $equivDir . '/par.json';
     $seqJunit = $equivDir . '/seq.xml';
@@ -472,7 +493,7 @@ PHP);
     checkSame('worker', $parDoc['resourceStats']['WorkerCounter']['scope'], 'WorkerCounter scope is worker.');
     check(
         $parDoc['resourceStats']['WorkerCounter']['acquisitions'] <= 2,
-        'WorkerCounter is acquired at most once per worker across 4 test files.',
+        'WorkerCounter is acquired at most once per worker across 5 test files.',
     );
 
     $seqCases = array_map(static fn (array $c): array => ['id' => $c['id'], 'status' => $c['status']], $seqDoc['tests']);

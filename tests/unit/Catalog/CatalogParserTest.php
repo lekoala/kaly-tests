@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 use Kaly\Tests\Catalog\CatalogException;
 use Kaly\Tests\Catalog\CatalogParser;
+use Kaly\Tests\Dataset;
+use Kaly\Tests\TestCase;
 
 use function Kaly\Tests\expect;
-use function Kaly\Tests\test;
 
 function selfTestCatalogDocument(): string
 {
@@ -43,8 +44,10 @@ function selfTestCatalogWithScenario(string $identifier): string
     return selfTestCatalogDocument() . "\n\n### " . $identifier . " — Invalid example\n";
 }
 
-return [
-    test('parses scenario metadata and ignores fenced examples', function (): void {
+final class CatalogParserTest extends TestCase
+{
+    public function testParsesScenarioMetadataAndIgnoresFencedExamples(): void
+    {
         $catalog = (new CatalogParser())->parse(
             str_replace("\n", "\r\n", selfTestCatalogDocument()),
             'catalog.md',
@@ -59,9 +62,16 @@ return [
             'Q' => 'Queries',
             'U' => 'User interface',
         ]);
-    }),
+    }
 
-    test('rejects malformed scenario identifiers', function (string $identifier): void {
+    #[Dataset([
+        'lowercase' => ['q04'],
+        'missing digit' => ['Q4'],
+        'combined identifiers' => ['R03/R04'],
+        'invalid suffix' => ['U01.2grid'],
+    ])]
+    public function testRejectsMalformedScenarioIdentifiers(string $identifier): void
+    {
         $parser = new CatalogParser();
         $exception = null;
 
@@ -74,11 +84,5 @@ return [
         expect($exception)->toBeInstanceOf(CatalogException::class);
         expect($exception?->getMessage())->toContain($identifier);
         expect($exception?->getMessage())->toContain('uppercase prefix');
-    })
-        ->withDataset([
-            'lowercase' => ['q04'],
-            'missing digit' => ['Q4'],
-            'combined identifiers' => ['R03/R04'],
-            'invalid suffix' => ['U01.2grid'],
-        ]),
-];
+    }
+}
