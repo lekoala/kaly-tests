@@ -34,9 +34,14 @@ midnight may not exist. Read the installed `writing-tests.md` for examples.
   Exercise the real components that implement the behavior. Use a null object for
   an irrelevant effect or a typed fake when you need to observe an external
   effect without performing it.
-- Return definitions from test files and request resources through typed
-  parameters. Keep application boot, fixture setup and acquisition in the
-  resource lifecycle so the runner can discover and plan tests without them.
+- Return definitions from functional test files, or use a concrete `TestCase`
+  subclass in a `*Test.php` file when class naming or inheritance helps. In the
+  object form, expose public instance methods named `test*` or marked with
+  `#[Test]`, use `#[Dataset]` for static rows and request resources through
+  typed method parameters. Do not use constructor injection, container access,
+  setup hooks or assertions on `TestCase`. Keep application boot, fixture setup
+  and acquisition in the resource lifecycle so the runner can discover and plan
+  tests without them.
 - Use `Scope::Test` for mutable case state and `Scope::Worker` for preparation
   that is safe to share within a worker. Worker resources can depend only on
   other Worker resources and built-in contexts. Returning a shared object from

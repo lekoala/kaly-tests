@@ -21,6 +21,8 @@ PHP applications and can be adopted progressively next to an existing runner.
 Kaly Tests is experimental (`0.x`). The compatibility boundary is documented in
 [Public API and compatibility](docs/public-api.md).
 
+**Flexible test declaration. Explicit resource composition. Consistent assertions. One execution model.**
+
 ## Principles
 
 - **Compose** real components and replace only external boundaries that are
@@ -67,6 +69,37 @@ php vendor/bin/kaly-tests
 Tests: 1, passed: 1, failed: 0, errors: 0, skipped: 0, risky: 0, assertions: 1, time: 1.7 ms
 Phases: selection 0.0 ms, discovery 0.5 ms, planning 0.5 ms, execution 1.9 ms (acquisition 0.0 ms, test 0.8 ms, cleanup 0.0 ms)
 ```
+
+## Use a class declaration when it fits
+
+The functional API remains the default. A `*Test.php` file can instead declare
+methods on a lightweight `TestCase` subclass when class naming, inheritance or
+IDE navigation helps. The planner still sees the original method signature, so
+typed resources are injected per method:
+
+```php
+use Kaly\Tests\Dataset;
+use Kaly\Tests\Test;
+use Kaly\Tests\TestCase;
+
+use function Kaly\Tests\expect;
+
+final class AppointmentTest extends TestCase
+{
+    #[Test('an appointment cannot end before it starts')]
+    #[Dataset(['before start' => [10, 9]])]
+    public function invalidDuration(int $start, int $end): void
+    {
+        expect(fn () => new Appointment(start: $start, end: $end))
+            ->toThrow(InvalidArgumentException::class);
+    }
+}
+```
+
+A fresh instance is created for every case. There is no PHPUnit compatibility
+layer, constructor injection, setup hook or assertion API on `TestCase`; both
+declaration styles use the same execution engine. See
+[Class-based definitions](docs/writing-tests.md#class-based-definitions).
 
 ## Compose typed resources
 

@@ -165,16 +165,17 @@ validation.
 
 ## Built-in rules
 
-- A changed or added `.test.php` file inside the configured test directories
-  selects that file. A `.test.php` outside them is reported and ignored, like
-  the full run ignores it, unless an explicit `map()` declares that path as a
-  fixture or support input; the mapped impact then applies normally.
+- A changed or added `.test.php` or `*Test.php` file inside the configured test
+  directories selects that file. A test file outside them is reported and
+  ignored, like the full run ignores it, unless an explicit `map()` declares
+  that path as a fixture or support input; the mapped impact then applies
+  normally.
 - A deleted test file selects the remaining tests in the same conventional
   module (`tests/<module>/`) and any surviving tests under an explicit map for
   the corresponding source module.
 - A renamed test file selects its new path.
-- A changed file under the test directory that is neither a test file nor
-  inert documentation forces a full run when neither an explicit map nor
+- A changed file under the test directory that is neither a functional nor
+  class-based test file nor inert documentation forces a full run when neither an explicit map nor
   module conventions give it a narrower impact (support fixtures are not analyzed). Keep probes outside the
   inventory; see [Exploration](exploration.md#where-probes-live). A support
   file renamed out of the test directory is treated as a deletion and also
@@ -184,7 +185,7 @@ validation.
   old path, and a rename contributes the union of both paths. A deletion or
   rename therefore stays narrow when module conventions or explicit maps know
   that impact, including a mapped Markdown asset moved to an ignored path or a
-  source file renamed to `*.test.php`.
+  source file renamed to `*.test.php` or `*Test.php`.
 - A change to a source module with no selected tests and no consumers forces a
   full run and is listed as unclassified. Likewise, a documentation-like source
   explicitly mapped to a target that contains no test in the current inventory

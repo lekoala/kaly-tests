@@ -16,7 +16,7 @@ This repository is a clean product repository. The historical spike is the sourc
 
 ## 3. Architectural rules
 
-- Definitions are returned by PHP files. Discovery may load definitions but must not boot the application, acquire resources, perform fixture setup or execute tests. Definition files must be deterministic and free of output and setup side effects by contract; PHP `require` is not a sandbox.
+- Definitions are returned by functional PHP files or declared by class-based `TestCase` methods. Discovery may load definitions but must not boot the application, acquire resources, perform fixture setup, instantiate test cases or execute tests. Definition files must be deterministic and free of output and setup side effects by contract; PHP `require` is not a sandbox.
 - The planner owns signature, dataset and resource validation and resolves the dependency graph before acquisition. No implicit resolution at invocation; no hidden autowiring of undeclared test resources. Do not rely on PHP `assert()` for correctness.
 - `Scope::Test` is the default. A Worker resource is lazily acquired, reused within that worker and released at the end. A Worker resource must not depend on a Test resource. Keep resources agnostic to framework, DB, HTTP or other implementation details.
 - Cleanup is required on success, assertion failure, exceptions and partial acquisition. Preserve the primary error and report secondary cleanup errors. An explicit Test cleanup failure invalidates Worker resources; subsequent worker-dependent cases must be refused. Independent pure cases may continue. Never claim to detect silent corruption.

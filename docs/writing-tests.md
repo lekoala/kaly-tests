@@ -6,7 +6,8 @@ implementation details or arbitrary call sequences.
 
 ## Terminology
 
-A **definition** is the declarative `TestDefinition` returned by a test file. A
+A **definition** is the declarative `TestDefinition` produced by a test file,
+whether the file returns it directly or declares it through a class method. A
 **case** is one executable invocation of that definition, including one dataset
 row when datasets are used. A **resource** is an explicitly declared dependency
 with a Test or Worker lifetime. A **worker** is the sequential runner process,
@@ -15,7 +16,7 @@ terms are used consistently in reports and documentation.
 
 ## Definitions, not registration side effects
 
-A test file returns one `TestDefinition` or a list of them:
+A functional test file returns one `TestDefinition` or a list of them:
 
 ```php
 <?php
@@ -50,10 +51,12 @@ fatal error. A namespace, or a single required file, avoids it.
 Test identity is the relative file path plus the declared name:
 `tests/Order/Total.test.php::an order totals its lines`. Dataset cases append
 `::<case name>` or `::#<index>`. Renaming a file, a test or a named case changes
-the identity used by targeting, reporting and selection.
+the identity used by targeting, reporting and selection. Class-based tests use
+the same file-prefixed identity model; their method-derived names and aliases
+are described below.
 
 The declaration file and line are retained as navigation metadata, together with
-the callback closure's file and line range when reflection can determine them.
+the callback or method file and line range when reflection can determine them.
 They are exposed in plan JSON as `declarationLocation` and in run JSON as
 `definitionLocation`, together with `callbackLocation`. This metadata supports
 file and line selection (`kaly-tests tests/Booking/Service.test.php:42`) but is never part of the test identity:
@@ -67,8 +70,111 @@ test named `price::vat` produce the same id; the planner refuses the later
 definition before execution so one case cannot overwrite the other's failure
 history.
 
-Files must end in `.test.php`. Discovery walks the test directory recursively
-and sorts the files.
+Files end in `.test.php` for functional definitions or in `*Test.php` for
+class-based definitions. Discovery walks the test directory recursively and
+sorts the files.
+
+## Class-based definitions
+
+Use the object form when a suite benefits from named PHP symbols, shared domain
+helpers or an abstract contract class. A file ending in `*Test.php` declares a
+concrete class extending `TestCase`; public instance methods starting with
+`test`, or carrying `#[Test]`, become definitions:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Tests\TestCase;
+
+use function Kaly\Tests\expect;
+
+final class AppointmentTest extends TestCase
+{
+    public function testInvalidDuration(): void
+    {
+        expect(fn () => new Appointment(start: 10, end: 9))
+            ->toThrow(InvalidArgumentException::class);
+    }
+}
+```
+
+`#[Test]` marks a method whose name does not start with `test` and may give the
+scenario an explicit name. `#[Dataset]` declares rows in the same shape as
+`withDataset()`: a string key names the case, an integer key leaves it
+anonymous. Attribute arguments are compile-time data, not fixture acquisition.
+
+```php
+use Kaly\Tests\Dataset;
+use Kaly\Tests\Test;
+
+final class AppointmentTest extends TestCase
+{
+    #[Test('an appointment cannot end before it starts')]
+    #[Dataset([
+        'before start' => [10, 9],
+        'same instant' => [10, 10],
+    ])]
+    public function invalidDuration(int $start, int $end): void
+    {
+        expect(fn () => new Appointment(start: $start, end: $end))
+            ->toThrow(InvalidArgumentException::class);
+    }
+}
+```
+
+The default method-derived name is `Class::method`, so the canonical identity
+is `tests/AppointmentTest.php::AppointmentTest::testInvalidDuration`. A custom
+`#[Test]` name replaces that display identity, while the class-and-method form
+remains accepted as an exact `--id` alias. Dataset cases append their usual
+suffix to either form. This keeps every report file-prefixed and preserves the
+same selection model as functional tests.
+
+Resources are still declared as typed method parameters. There is no container
+injection, constructor injection or hidden application boot:
+
+```php
+final class AppointmentTest extends TestCase
+{
+    public function testCancellation(AppointmentService $appointments): void
+    {
+        // Arrange, act and expect.
+    }
+}
+```
+
+A fresh test-class instance is created for every executed case, including every
+dataset row. Discovery and planning inspect the class and method signatures
+without instantiating the class. A constructor with a required parameter is a
+planning error; keep constructors trivial and put composition in the method
+signature. Static properties remain ordinary PHP static state and are not an
+isolation mechanism.
+
+Test methods may be inherited. Abstract `TestCase` classes are skipped during
+discovery, so abstract contract classes can be extended by concrete
+implementations:
+
+```php
+abstract class CacheContractTest extends TestCase
+{
+    abstract protected function createCache(): CacheInterface;
+
+    public function testStoredValueCanBeRetrieved(): void
+    {
+        $cache = $this->createCache();
+        $cache->set('foo', 'bar');
+
+        expect($cache->get('foo'))->toBe('bar');
+    }
+}
+```
+
+A candidate method must be public and non-static. A concrete class without any
+test method is a discovery error. `#[Skip('reason')]` statically skips one
+method or every method declared by the concrete class carrying it. Assertions
+are intentionally identical in both forms: use `expect()` and the specialized
+expectation functions; `TestCase` intentionally has no assertion or setup API.
 
 ## Cataloged and ordinary definitions
 
@@ -97,7 +203,7 @@ execution reports remain responsible for whether it ran. See
 
 ## Arguments and datasets
 
-Test closure parameters are either scenario data or resources. A resource
+Test closure or method parameters are either scenario data or resources. A resource
 parameter must have a required, non-nullable class type registered in
 `ResourceDefinitions`; it cannot be builtin, a union/intersection type, a
 nullable type, a parameter with a default value, or the DI container itself.

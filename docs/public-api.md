@@ -31,6 +31,10 @@ function skipIf(bool $condition, string $reason, array $tests): array;
 | Contract | Namespace | Signature |
 | --- | --- | --- |
 | `TestDefinition` | `Kaly\Tests\Definition` | `with(array ...$rows): self`, `withNamed(string $name, array $arguments = []): self`, `withDataset(iterable $cases): self`, `skip(string $reason): self` |
+| `TestCase` | `Kaly\Tests` | abstract base class for class-based tests; no assertion, setup or teardown API |
+| `Test` | `Kaly\Tests` | method attribute, `__construct(?string $name = null)` |
+| `Dataset` | `Kaly\Tests` | method attribute, `__construct(array $cases)` |
+| `Skip` | `Kaly\Tests` | class or method attribute, `__construct(string $reason)` |
 | `ResponseExpectation` | `Kaly\Tests\Assertion` | `toHaveStatus(int $expected)`, `toHaveHeader(string $name, string $expected)`, `notToHaveHeader(string $name)`, `toHaveLocation(string $expected)`, `toHaveBody(string $expected)`, `toHaveBodyContaining(string $expected)`, `toHaveJson(mixed $expected)`, `toHaveJsonSubset(mixed $expected)` |
 | `Expectation` | `Kaly\Tests\Assertion` | `toBe`, `notToBe`, `toEqual`, `notToEqual`, `toBeTrue`, `toBeFalse`, `toBeNull`, `notToBeNull`, `toBeInstanceOf(string $class)`, `toBeEmpty()`, `notToBeEmpty()`, `toHaveCount(int $expected)`, `toContain(mixed $needle)`, `notToContain(mixed $needle)`, `toHaveKey(int\|string $key)`, `notToHaveKey(int\|string $key)`, `toMatch(string $pattern)`, `toStartWith(string $prefix)`, `toEndWith(string $suffix)`, `toBeGreaterThan`, `toBeGreaterThanOrEqual`, `toBeLessThan`, `toBeLessThanOrEqual` (`int\|float`), `toBeString`, `toBeInt`, `toBeFloat`, `toBeArray`, `toBeBool`, `toBeFile`, `toBeDirectory`, `toThrow(string $expectedClass, ?string $messageContains = null)` |
 | `ResourceDefinitions` | `Kaly\Tests\Resource` | `create(): self`, `factory(string $id, Closure $factory, ?Closure $release = null, Scope $scope = Scope::Test): self`, `tag(string $id, string ...$tags): self` |
@@ -44,7 +48,17 @@ function skipIf(bool $condition, string $reason, array $tests): array;
 | `WebDocument` | `Kaly\Tests\Web` | `count(string $selector): int`, `has(string $selector): bool`, `attribute(string $selector, string $attribute): ?string`, `text(string $selector): string`, `form(string $identifier): WebForm`, `formSelector(string $selector): WebForm` |
 | `WebForm` | `Kaly\Tests\Web` | `values(): array`, `value(string $name): mixed`, `hasField(string $name): bool`, `isDisabled(string $name): bool`, `attribute(string $name, string $attribute): ?string`, `submit(array $values = [], ?string $submitter = null): WebClient` |
 
-`TestDefinition` is returned by a test file. `ResponseExpectation` is optional PSR-7 support: `psr/http-message` is a Composer suggestion rather than a mandatory dependency, and its exact semantics are documented in [PSR-7 response expectations](http-assertions.md). `Expectation` accepts the exact
+`TestDefinition` is returned by a functional test file or produced by discovery
+for a class-based test method. `TestCase` is deliberately empty: class-based
+tests use the same `expect()` functions, typed resource parameters, planning,
+lifecycle, selection and reporting as functional tests. Public instance methods
+starting with `test` or carrying `#[Test]` are tests. `#[Test('name')]` replaces
+the default `Class::method` display identity; the method form remains an exact
+identity alias. `#[Dataset]` uses the same row shape as `withDataset()` and is
+limited to attribute constant expressions. `#[Skip]` marks one method or a
+concrete test class as statically skipped. A fresh `TestCase` instance is
+created for every executed case. Constructor injection is not supported.
+`ResponseExpectation` is optional PSR-7 support: `psr/http-message` is a Composer suggestion rather than a mandatory dependency, and its exact semantics are documented in [PSR-7 response expectations](http-assertions.md). `Expectation` accepts the exact
 method list above; there is no `__call()` and no generated assertion. `map()`
 takes directories or exact files on both sides, matched on a path boundary.
 A `ResourceDefinitions` factory declares dependencies through typed parameters
@@ -91,8 +105,8 @@ its message.
 | `SelectionError` | `Kaly\Tests\Selection` | Invalid selection configuration or Git context |
 | `WebException` | `Kaly\Tests\Web` | Navigation, document or form operation cannot be performed faithfully |
 
-`DiscoveryError`, `PlanningError` and `PlanningResult` are internal. Definition files
-must not produce output; discovery reports unexpected output separately from
+`DiscoveryError`, `PlanningError` and `PlanningResult` are internal. Functional and
+class-based test files must not produce output; discovery reports unexpected output separately from
 PHP warnings, notices and deprecations, preserving file and line details and
 restoring the error handler. Discovery failures reach the CLI with exit `2`, except an inventory without any test file,
 which is reported as `no_tests_found` with exit `1`. Planning failures are
@@ -142,8 +156,8 @@ Exit codes: `0` success, help, or an empty selection explained by a reason;
 `1` test failures, an incomplete run, `no_tests_found`, risky tests, or planning
 errors; `2` invalid invocation, configuration, discovery or Git context.
 
-One positional `FILE` or `FILE:LINE` argument selects a single `.test.php` file
-inside the configured inventory. `FILE` runs every definition in that file;
+One positional `FILE` or `FILE:LINE` argument selects a single `.test.php` or
+`*Test.php` file inside the configured inventory. `FILE` runs every definition in that file;
 `FILE:LINE` runs the definition whose declaration line matches exactly, or whose
 callback source range contains the line. It is an error when the line resolves to
 zero or several definitions. `--id=ID` instead selects one exact final identity: a

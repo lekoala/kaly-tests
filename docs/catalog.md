@@ -87,6 +87,23 @@ return [
 ];
 ```
 
+A class-based implementation uses the same exact scenario name through
+`#[Test]`:
+
+```php
+use Kaly\Tests\Test;
+use Kaly\Tests\TestCase;
+
+final class CustomerListTest extends TestCase
+{
+    #[Test('Q04')]
+    public function htmlAndJsonEquivalence(DemoApp $demo): void
+    {
+        // Verify the documented behavior.
+    }
+}
+```
+
 The catalog owns the canonical title. Do not duplicate it in the definition
 name. Execution identities remain unchanged:
 
