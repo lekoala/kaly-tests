@@ -4,6 +4,8 @@
 
 ### Added
 
+- Support Kaly DI 0.8 alongside 0.7 with contract and unit coverage on both lines.
+
 - Optional PSR-15 `MeasuredRequestHandler` decorates an in-process application
   handler with caller-owned per-request measurement scopes. The close callback
   runs outside the application, receives the response or primary failure and

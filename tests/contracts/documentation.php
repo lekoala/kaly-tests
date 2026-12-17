@@ -157,7 +157,7 @@ foreach ([$readme, $agentGuide, $gettingStarted, $publicApi, $selection] as $doc
     }
 }
 
-documentationCheck(str_contains($composerJson, '"lekoala/kaly-di": "^0.7"'), 'Composer requires the supported Kaly DI 0.7 line.');
+documentationCheck(str_contains($composerJson, '"lekoala/kaly-di": "^0.7 || ^0.8"'), 'Composer requires both supported Kaly DI lines.');
 documentationCheck(!str_contains($composerJson, '"scripts"'), 'Composer no longer owns repository task orchestration.');
 documentationCheck(str_contains($composerJson, '"/package.json"'), 'Composer archives exclude the optional Bun package manifest.');
 documentationCheck(str_contains($composerJson, '"/bunfig.toml"'), 'Composer archives exclude the optional Bun configuration.');
@@ -192,7 +192,7 @@ documentationCheck(str_contains(documentationFile($root . '/tests/README.md'), '
 foreach (['^0.4', '^0.6'] as $unsupportedKalyDiRange) {
     documentationCheck(!str_contains($composerJson, $unsupportedKalyDiRange), 'Composer no longer declares Kaly DI compatibility: ' . $unsupportedKalyDiRange);
 }
-documentationCheck(!str_contains($ciWorkflow, 'matrix.di'), 'CI no longer has a Kaly DI matrix axis.');
+documentationCheck(str_contains($ciWorkflow, "di: ['^0.7', '^0.8']") && str_contains($ciWorkflow, 'lekoala/kaly-di:${{ matrix.di }}'), 'CI exercises both supported Kaly DI lines.');
 foreach (['8.3', '8.4', '8.5', '8.6', 'windows-latest', 'php tests/run.php', 'php bin/kaly-tests --tests=tests/unit', 'php -d zend.assertions=-1 tests/run.php', 'php tests/postgres.php', 'php vendor/bin/mago analyze src'] as $required) {
     documentationCheck(str_contains($ciWorkflow, $required), 'CI preserves coverage: ' . $required);
 }
