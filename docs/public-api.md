@@ -162,7 +162,9 @@ One positional `FILE` or `FILE:LINE` argument selects a single `.test.php` or
 callback source range contains the line. It is an error when the line resolves to
 zero or several definitions. `--id=ID` instead selects one exact final identity: a
 test identity selects all its dataset cases, while an exact case identity selects
-only that case. With an active catalog, a bare scenario identifier such as `Q04`
+only that case. For a class-based test, the file-prefixed `Class::method` form
+is accepted as an alias even when `#[Test]` gives the scenario a custom name.
+With an active catalog, a bare scenario identifier such as `Q04`
 resolves to the identity of its one implementing definition; see
 [catalog.md](catalog.md#targeting-a-scenario). Neither form is a substring or regular-expression match. Targeted
 selection cannot be combined with `--changed`, `--filter` or each other. It may
