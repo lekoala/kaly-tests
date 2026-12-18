@@ -37,6 +37,10 @@ function test(string $name, Closure $callback): TestDefinition
  *
  * The optional context is prefixed to every failure message of the chain, so a
  * value can be named once instead of repeated in each assertion.
+ *
+ * @template TActual
+ * @param TActual $actual
+ * @return Expectation<TActual>
  */
 function expect(mixed $actual, string $context = ''): Expectation
 {
