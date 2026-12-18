@@ -35,7 +35,7 @@ use function strlen;
  * control signals (an expected-value failure, a dynamic skip) always traverse
  * `toThrow()` and keep their meaning.
  *
- * @template TActual
+ * @template-covariant TActual
  */
 final class Expectation
 {
@@ -104,19 +104,28 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /**
+     * @return $this
+     * @phpstan-this-out static<true>
+     */
     public function toBeTrue(): self
     {
         return $this->toBe(true);
     }
 
-    /** @return self<TActual> */
+    /**
+     * @return $this
+     * @phpstan-this-out static<false>
+     */
     public function toBeFalse(): self
     {
         return $this->toBe(false);
     }
 
-    /** @return self<TActual> */
+    /**
+     * @return $this
+     * @phpstan-this-out static<null>
+     */
     public function toBeNull(): self
     {
         return $this->toBe(null);
@@ -134,7 +143,12 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /**
+     * @template TInstance of object
+     * @param class-string<TInstance> $class
+     * @return $this
+     * @phpstan-this-out static<TActual&TInstance>
+     */
     public function toBeInstanceOf(string $class): self
     {
         Assertions::increment();
@@ -323,31 +337,46 @@ final class Expectation
         return $this->compare(static fn (int|float $actual, int|float $limit): bool => $actual <= $limit, 'less than or equal to', $expected);
     }
 
-    /** @return self<TActual> */
+    /**
+     * @return $this
+     * @phpstan-this-out static<string>
+     */
     public function toBeString(): self
     {
         return $this->toBeTypeOf('string', is_string($this->actual));
     }
 
-    /** @return self<TActual> */
+    /**
+     * @return $this
+     * @phpstan-this-out static<int>
+     */
     public function toBeInt(): self
     {
         return $this->toBeTypeOf('int', is_int($this->actual));
     }
 
-    /** @return self<TActual> */
+    /**
+     * @return $this
+     * @phpstan-this-out static<float>
+     */
     public function toBeFloat(): self
     {
         return $this->toBeTypeOf('float', is_float($this->actual));
     }
 
-    /** @return self<TActual> */
+    /**
+     * @return $this
+     * @phpstan-this-out static<array>
+     */
     public function toBeArray(): self
     {
         return $this->toBeTypeOf('array', is_array($this->actual));
     }
 
-    /** @return self<TActual> */
+    /**
+     * @return $this
+     * @phpstan-this-out static<bool>
+     */
     public function toBeBool(): self
     {
         return $this->toBeTypeOf('bool', is_bool($this->actual));
