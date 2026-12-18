@@ -41,6 +41,11 @@
   object, not the original variable passed to `expect()`; runtime behavior is
   unchanged.
 
+- `Expectation::value()` returns the encapsulated value as `TActual` without
+  performing an assertion. Assigning it after successful type assertions lets
+  supporting analyzers type the validated value directly, while the source
+  expression is evaluated only once.
+
 ### Fixed
 
 - Changed-file selection no longer treats every `*Test.php` path outside the

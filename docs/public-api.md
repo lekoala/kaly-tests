@@ -41,7 +41,7 @@ function skipIf(bool $condition, string $reason, array $tests): array;
 | `Dataset` | `Kaly\Tests` | method attribute, `__construct(array $cases)` |
 | `Skip` | `Kaly\Tests` | class or method attribute, `__construct(string $reason)` |
 | `ResponseExpectation` | `Kaly\Tests\Assertion` | `toHaveStatus(int $expected)`, `toHaveHeader(string $name, string $expected)`, `notToHaveHeader(string $name)`, `toHaveLocation(string $expected)`, `toHaveBody(string $expected)`, `toHaveBodyContaining(string $expected)`, `toHaveJson(mixed $expected)`, `toHaveJsonSubset(mixed $expected)` |
-| `Expectation<TActual>` | `Kaly\Tests\Assertion` | `toBe`, `notToBe`, `toEqual`, `notToEqual`, `toBeTrue`, `toBeFalse`, `toBeNull`, `notToBeNull`, `toBeInstanceOf(string $class)`, `toBeEmpty()`, `notToBeEmpty()`, `toHaveCount(int $expected)`, `toContain(mixed $needle)`, `notToContain(mixed $needle)`, `toHaveKey(int\|string $key)`, `notToHaveKey(int\|string $key)`, `toMatch(string $pattern)`, `toStartWith(string $prefix)`, `toEndWith(string $suffix)`, `toBeGreaterThan`, `toBeGreaterThanOrEqual`, `toBeLessThan`, `toBeLessThanOrEqual` (`int\|float`), `toBeString`, `toBeInt`, `toBeFloat`, `toBeArray`, `toBeBool`, `toBeFile`, `toBeDirectory`, `toThrow(string $expectedClass, ?string $messageContains = null)` |
+| `Expectation<TActual>` | `Kaly\Tests\Assertion` | `toBe`, `notToBe`, `toEqual`, `notToEqual`, `toBeTrue`, `toBeFalse`, `toBeNull`, `notToBeNull`, `toBeInstanceOf(string $class)`, `toBeEmpty()`, `notToBeEmpty()`, `toHaveCount(int $expected)`, `toContain(mixed $needle)`, `notToContain(mixed $needle)`, `toHaveKey(int\|string $key)`, `notToHaveKey(int\|string $key)`, `toMatch(string $pattern)`, `toStartWith(string $prefix)`, `toEndWith(string $suffix)`, `toBeGreaterThan`, `toBeGreaterThanOrEqual`, `toBeLessThan`, `toBeLessThanOrEqual` (`int\|float`), `toBeString`, `toBeInt`, `toBeFloat`, `toBeArray`, `toBeBool`, `toBeFile`, `toBeDirectory`, `toThrow(string $expectedClass, ?string $messageContains = null)`, `value()` |
 | `ResourceDefinitions` | `Kaly\Tests\Resource` | `create(): self`, `factory(string $id, Closure $factory, ?Closure $release = null, Scope $scope = Scope::Test): self`, `tag(string $id, string ...$tags): self` |
 | `Scope` | `Kaly\Tests\Resource` | Enum cases `Test` (`test`) and `Worker` (`worker`) |
 | `RunContext` | `Kaly\Tests\Resource` | `final readonly class`: `string $id`, `string $composition`, `int $workerCount` |
@@ -81,7 +81,10 @@ without widening an existing input refinement; this does not mutate the value
 or narrow the original variable passed to `expect()`. Strict identity and
 loose equality, behavioral preconditions and negative forms do not currently
 publish a positive type, and `notToBeNull()` cannot currently subtract `null`
-from an arbitrary static union.
+from an arbitrary static union. `value()` performs no assertion and returns
+the encapsulated value as `TActual`; assigning it is the supported way to
+receive a value typed by the successful chain.
+
 `map()` takes directories or exact files on both sides, matched on a path boundary.
 A `ResourceDefinitions` factory declares dependencies through typed parameters
 resolved as other resources; it does not receive the application container as an

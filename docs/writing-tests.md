@@ -280,7 +280,7 @@ the run report.
 ## Assertions
 
 `expect($actual)` returns a typed `Expectation<TActual>`. The covariant
-template is static-analysis metadata for the expected value. Every expectation
+template is static-analysis metadata for the expected value. Every assertion
 method returns the same instance, so a supporting analyzer preserves that type
 when the expectation is assigned to a variable or chained. Positive type
 assertions publish intersection postconditions:
@@ -292,8 +292,25 @@ does not mutate the value and does not narrow the original `$actual` variable
 after the statement. Strict identity and loose equality, behavioral
 preconditions and negative forms do not currently publish a positive type;
 `notToBeNull()` cannot currently subtract `null` from an arbitrary static
-union. Runtime behavior is unchanged. For PSR-7 HTTP responses, see the
-optional [`expectResponse()` surface](http-assertions.md), including the strict
+union. Runtime behavior is unchanged.
+
+`value()` is the terminal accessor for the encapsulated value. It performs no
+assertion and returns `TActual`, so a supporting analyzer propagates the type
+established by the chain:
+
+```php
+$appointment = expect($repository->find($id))
+    ->toBeInstanceOf(Appointment::class)
+    ->value();
+
+$appointment->cancel();
+```
+
+The source expression is evaluated once, while assigning the result of
+`value()` gives the narrowed type to the new variable. Without `value()`, the
+metadata still does not narrow the original variable passed to `expect()`. For
+PSR-7 HTTP responses, see the optional
+[`expectResponse()` surface](http-assertions.md), including the strict
 `toHaveJson()` and the partial `toHaveJsonSubset()`. The available methods are:
 
 | Method | Meaning |
@@ -312,6 +329,7 @@ optional [`expectResponse()` surface](http-assertions.md), including the strict
 | `toBeString()`, `toBeInt()`, `toBeFloat()`, `toBeArray()`, `toBeBool()` | Type checks |
 | `toBeFile()`, `toBeDirectory()` | Existing filesystem entry |
 | `toThrow($class, messageContains: $text)` | Invoke a callable and expect an exception |
+| `value()` | Return the encapsulated value without performing an assertion |
 
 Available negations are `notToBe`, `notToEqual`, `notToBeNull`,
 `notToContain`, `notToHaveKey` and `notToBeEmpty`. A negation shares the
