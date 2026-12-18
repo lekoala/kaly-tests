@@ -28,7 +28,9 @@ Explicit test targeting is required. Use a positional test file, `--id`,
 available as needed. Every mutation executes the same selected tests
 sequentially in a new CLI process. Each isolated execution is bounded to 30
 seconds by default; use `--mutation-timeout=SEC` for a different positive
-bound. A timeout is invalid proof evidence, never detection.
+bound. A timeout terminates the timed-out process tree, including child
+processes spawned by the mutated code, and is invalid proof evidence, never
+detection.
 
 For a regression test that is expected to kill every generated mutation, opt in
 to strict detection:
