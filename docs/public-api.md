@@ -74,15 +74,13 @@ project bootstrap or autoloader.
 `ResponseExpectation` is optional PSR-7 support: `psr/http-message` is a Composer suggestion rather than a mandatory dependency, and its exact semantics are documented in [PSR-7 response expectations](http-assertions.md). `Expectation` accepts the exact
 method list above; there is no `__call()` and no generated assertion. Its
 covariant `TActual` template is static-analysis metadata for the expected value.
-Every assertion method returns the same instance. Methods whose successful
-return establishes a type publish a `@phpstan-this-out` intersection
-postcondition when current analyzers can consistently represent it without
-widening an existing input refinement. A supporting analyzer therefore narrows
-the expectation object and its continuing chain; this does not mutate the value or
-narrow the original variable passed to `expect()`. Strict negative and
-loose-equality assertions do not publish a positive type, count and emptiness
-assertions do not publish their `Countable` unions yet, and `notToBeNull()`
-cannot currently subtract `null` from an arbitrary static union.
+Every assertion method returns the same instance. Positive type assertions publish `@phpstan-this-out` intersection postconditions, so a
+supporting analyzer narrows the expectation object and its continuing chain
+without widening an existing input refinement; this does not mutate the value
+or narrow the original variable passed to `expect()`. Strict identity and
+loose equality, behavioral preconditions and negative forms do not currently
+publish a positive type, and `notToBeNull()` cannot currently subtract `null`
+from an arbitrary static union.
 `map()` takes directories or exact files on both sides, matched on a path boundary.
 A `ResourceDefinitions` factory declares dependencies through typed parameters
 resolved as other resources; it does not receive the application container as an

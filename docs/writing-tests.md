@@ -282,24 +282,17 @@ the run report.
 `expect($actual)` returns a typed `Expectation<TActual>`. The covariant
 template is static-analysis metadata for the expected value. Every expectation
 method returns the same instance, so a supporting analyzer preserves that type
-when the expectation is assigned to a variable or chained. A method whose
-successful return establishes a type also publishes that postcondition:
-`toBeString()` narrows the continuing chain to `Expectation<string>`,
-`toBe('x')` narrows it through the strict expected-value type, and
+when the expectation is assigned to a variable or chained. Positive
+type assertions publish intersection postconditions:
+`toBeString()` narrows the continuing chain to `Expectation<string>`, while
 `toBeInstanceOf()` narrows it through the target object type. These
-postconditions are intersections, so they preserve a more precise input type
-when one is already known. Methods with a typed runtime precondition narrow to
-the input types they accept when that refinement can be expressed; for example
-a successful key assertion implies an array, while a filesystem path assertion
-implies a non-empty string. Negative containment and key forms share those
-positive type preconditions. Count and emptiness assertions do not publish
-their `Countable` unions yet because current analyzer support for
-refinement-preserving object unions is inconsistent. This metadata narrows
-only the expectation object and its continuing chain: it does not
-mutate the value and does not narrow the original `$actual` variable after the
-statement. Loose equality and the strict negative forms do not publish a
-positive type; `notToBeNull()` cannot currently subtract `null` from an
-arbitrary static union. Runtime behavior is unchanged. For PSR-7 HTTP responses, see the optional
+postconditions preserve a more precise input type when one is already known.
+This metadata narrows only the expectation object and its continuing chain: it
+does not mutate the value and does not narrow the original `$actual` variable
+after the statement. Strict identity and loose equality, behavioral
+preconditions and negative forms do not currently publish a positive type;
+`notToBeNull()` cannot currently subtract `null` from an arbitrary static
+union. Runtime behavior is unchanged. For PSR-7 HTTP responses, see the optional
 [`expectResponse()` surface](http-assertions.md), including the strict
 `toHaveJson()` and the partial `toHaveJsonSubset()`. The available methods are:
 

@@ -18,30 +18,15 @@ return [
         expect((string) $constructor->getDocComment())->toContain('@param TActual $actual');
 
         $narrowedMethods = [
-            'toBe' => 'static<TActual&TExpected>',
             'toBeTrue' => 'static<TActual&true>',
             'toBeFalse' => 'static<TActual&false>',
             'toBeNull' => 'static<TActual&null>',
             'toBeInstanceOf' => 'static<TActual&TInstance>',
-            'toContain' => 'static<TActual&(string|array<mixed, mixed>)',
-            'notToContain' => 'static<TActual&(string|array<mixed, mixed>)',
-            'toHaveKey' => 'static<TActual&array<mixed, mixed>>',
-            'notToHaveKey' => 'static<TActual&array<mixed, mixed>>',
-            'toMatch' => 'static<TActual&string>',
-            'toStartWith' => 'static<TActual&string>',
-            'toEndWith' => 'static<TActual&string>',
-            'toBeGreaterThan' => 'static<TActual&(int|float)>',
-            'toBeGreaterThanOrEqual' => 'static<TActual&(int|float)>',
-            'toBeLessThan' => 'static<TActual&(int|float)>',
-            'toBeLessThanOrEqual' => 'static<TActual&(int|float)>',
             'toBeString' => 'static<TActual&string>',
             'toBeInt' => 'static<TActual&int>',
             'toBeFloat' => 'static<TActual&float>',
             'toBeArray' => 'static<TActual&array<mixed, mixed>>',
             'toBeBool' => 'static<TActual&bool>',
-            'toBeFile' => 'static<TActual&non-empty-string>',
-            'toBeDirectory' => 'static<TActual&non-empty-string>',
-            'toThrow' => 'static<TActual&callable>',
         ];
 
         foreach ($class->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
