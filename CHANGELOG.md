@@ -34,8 +34,8 @@
 
 - `expect()` and `Expectation` publish covariant `TActual` template metadata.
   Every assertion method documents that it returns the same instance, and
-  positive type assertions publish
-  `@phpstan-this-out` intersection postconditions. Supporting analyzers can therefore narrow
+  positive type assertions publish `@phpstan-this-out` intersection
+  postconditions. Supporting analyzers can therefore narrow
   `Expectation<TActual>` through assignment and continuing chains without
   widening an existing input refinement. This metadata narrows the expectation
   object, not the original variable passed to `expect()`; runtime behavior is
