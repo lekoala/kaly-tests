@@ -3,6 +3,28 @@
 Kaly Tests is experimental (`0.x`). This file records breaking changes that
 require action in consuming projects.
 
+## 0.15 — class-based declaration discovery
+
+Files ending in `*Test.php` inside the test inventory are now discovery units:
+they are loaded with `require_once` and inspected for concrete `TestCase`
+subclasses. Projects that already had files matching that suffix for other
+purposes must act before upgrading:
+
+- Rename or move files named `*Test.php` that are not class-based test
+  declarations (helpers, fixtures, ordinary classes). A file that declares no
+  concrete `TestCase` subclass with at least one test method is a discovery
+  error, not an ignored file.
+- Move shared abstract test contracts out of the `*Test.php` convention (for
+  example into `tests/Support/`), because an abstract-only `*Test.php` file is
+  rejected and a shared parent must not be declared in another `*Test.php`
+  file. Autoload the support class or require it explicitly from the
+  implementation file.
+- Remove top-level side effects from `*Test.php` files: they are now loaded
+  during discovery, before any test runs. Declaration files must remain
+  deterministic and free of output and setup side effects.
+
+Functional files ending in `.test.php` are unchanged.
+
 ## 0.14 — Kaly DI 0.7
 
 Kaly Tests now requires `lekoala/kaly-di` `^0.7`. Projects that constrain
