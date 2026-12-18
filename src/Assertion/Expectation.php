@@ -47,6 +47,12 @@ final class Expectation
         private readonly string $context = '',
     ) {}
 
+    /** @return TActual */
+    public function value(): mixed
+    {
+        return $this->actual;
+    }
+
     /** @return $this */
     public function toBe(mixed $expected): self
     {
