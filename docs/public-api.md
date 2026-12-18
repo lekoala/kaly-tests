@@ -75,12 +75,14 @@ project bootstrap or autoloader.
 method list above; there is no `__call()` and no generated assertion. Its
 covariant `TActual` template is static-analysis metadata for the expected value.
 Every assertion method returns the same instance. Methods whose successful
-return establishes a type publish a `@phpstan-this-out` postcondition, so a
-supporting analyzer narrows the expectation object and its continuing chain;
-this does not mutate the value or narrow the original variable passed to
-`expect()`. Strict negative and loose-equality assertions do not publish a
-positive type, and `notToBeNull()` cannot currently subtract `null` from an
-arbitrary static union.
+return establishes a type publish a `@phpstan-this-out` intersection
+postcondition when current analyzers can represent it without widening an
+existing input refinement. A supporting analyzer therefore narrows the
+expectation object and its continuing chain; this does not mutate the value or
+narrow the original variable passed to `expect()`. Strict negative and
+loose-equality assertions do not publish a positive type, count and emptiness
+assertions do not publish their `Countable` unions yet, and `notToBeNull()`
+cannot currently subtract `null` from an arbitrary static union.
 `map()` takes directories or exact files on both sides, matched on a path boundary.
 A `ResourceDefinitions` factory declares dependencies through typed parameters
 resolved as other resources; it does not receive the application container as an
