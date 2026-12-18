@@ -570,6 +570,19 @@ final class Application
 
         $catalogDefinitionMetadata = null;
         $catalogCaseMetadata = null;
+        /** @var array<string, array{declarationKind: 'closure'|'method', class: class-string|null, method: ?string, name: string}> $declarationDefinitionMetadata */
+        $declarationDefinitionMetadata = [];
+        /** @var array<string, array{declarationKind: 'closure'|'method', class: class-string|null, method: ?string, name: string}> $declarationCaseMetadata */
+        $declarationCaseMetadata = [];
+
+        foreach ($plans as $plan) {
+            $declaration = $plan->definition->declarationMetadata();
+            $declarationDefinitionMetadata[$plan->id] = $declaration;
+
+            foreach ($plan->cases as $case) {
+                $declarationCaseMetadata[$case->id] = $declaration;
+            }
+        }
 
         if ($catalogIndex !== null) {
             $catalogDefinitionMetadata = [];
@@ -636,6 +649,7 @@ final class Application
                         null,
                         $this->root,
                         $catalogDefinitionMetadata,
+                        $declarationDefinitionMetadata,
                     ),
                     'JSON plan',
                 );
@@ -782,7 +796,7 @@ final class Application
         if ($options['json'] !== null) {
             $this->writeJson(
                 $options['json'],
-                (new JsonReporter())->document($result, $phases, $selection, $scope, null, $this->root, $catalogCaseMetadata),
+                (new JsonReporter())->document($result, $phases, $selection, $scope, null, $this->root, $catalogCaseMetadata, $declarationCaseMetadata),
             );
         }
 

@@ -242,6 +242,22 @@ final class TestDefinition
         return $this->methodIdentity;
     }
 
+    /**
+     * Machine-readable declaration metadata for JSON reports and catalogs.
+     *
+     * @internal
+     * @return array{declarationKind: 'closure'|'method', class: class-string|null, method: ?string, name: string}
+     */
+    public function declarationMetadata(): array
+    {
+        return [
+            'declarationKind' => $this->isMethod() ? 'method' : 'closure',
+            'class' => $this->testClass,
+            'method' => $this->testMethod,
+            'name' => $this->name,
+        ];
+    }
+
     /** @internal */
     public function declarationFile(): ?string
     {

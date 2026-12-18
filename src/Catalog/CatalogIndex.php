@@ -16,9 +16,9 @@ use function sprintf;
 final class CatalogIndex
 {
     /**
-     * @param array<string, list<array{id: string, file: string, line: ?int}>> $implementations
+     * @param array<string, list<array{id: string, file: string, line: ?int, declarationKind: string, class: ?string, method: ?string, name: string}>> $implementations
      * @param array<string, array{id: string, title: string}> $metadataByDefinition
-     * @param list<array{id: string, file: string, line: ?int}> $uncataloged
+     * @param list<array{id: string, file: string, line: ?int, declarationKind: string, class: ?string, method: ?string, name: string}> $uncataloged
      * @param list<CatalogDiagnostic> $diagnostics
      */
     public function __construct(
@@ -33,7 +33,7 @@ final class CatalogIndex
      */
     public static function fromDiscovered(TestCatalog $catalog, array $tests, ?string $root): self
     {
-        /** @var array<string, list<array{id: string, file: string, line: ?int}>> $implementations */
+        /** @var array<string, list<array{id: string, file: string, line: ?int, declarationKind: string, class: ?string, method: ?string, name: string}>> $implementations */
         $implementations = [];
         /** @var array<string, array{id: string, title: string}> $metadata */
         $metadata = [];
@@ -47,6 +47,7 @@ final class CatalogIndex
                 'id' => $test->id,
                 'file' => $source->declarationFile ?? $test->file,
                 'line' => $source->declarationLine,
+                ...$test->definition->declarationMetadata(),
             ];
 
             if (preg_match(CatalogParser::IDENTIFIER_PATTERN, $name) === 1) {

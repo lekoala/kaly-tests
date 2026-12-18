@@ -58,6 +58,14 @@ identity alias. `#[Dataset]` uses the same row shape as `withDataset()` and is
 limited to attribute constant expressions. `#[Skip]` marks one method or a
 concrete test class as statically skipped. A fresh `TestCase` instance is
 created for every executed case. Constructor injection is not supported.
+Inherited test methods are supported. A shared parent contract must either be
+kept in the same `*Test.php` file or live in a support file outside that
+convention and be loaded by the project autoloader or an explicit
+`require_once`; discovery rejects parents shared through another `*Test.php`
+file and abstract-only `*Test.php` files. Class-based files are loaded with
+`require_once`, so discovery also supports a class file already loaded by the
+project bootstrap or autoloader.
+
 `ResponseExpectation` is optional PSR-7 support: `psr/http-message` is a Composer suggestion rather than a mandatory dependency, and its exact semantics are documented in [PSR-7 response expectations](http-assertions.md). `Expectation` accepts the exact
 method list above; there is no `__call()` and no generated assertion. `map()`
 takes directories or exact files on both sides, matched on a path boundary.
@@ -305,11 +313,16 @@ overlap and are not additive exclusive costs or total wall-clock time. Each test
 exposes `id`, `status`, `message`, `location`, `failureKind` (`test-assertion`,
 `resource-assertion` or `null`), `assertions`, `durationMs`,
 `acquisitionMs`, `testMs`, `cleanupMs`, `resources`, `workerId`,
-`definitionLocation` and `callbackLocation`. When a test
-catalog is active, each result also exposes `catalog` as `{id, title}` or `null`;
-the field is omitted when no catalog is active. Dataset cases inherit their
-parent definition metadata. Catalog metadata is presentation metadata only and
-never changes execution identity.
+`definitionLocation` and `callbackLocation`. Every result also exposes
+`declarationKind` (`closure` or `method`), `class`, `method` and `name`. For a
+functional definition, `class` and `method` are `null`; for a class-based
+method they are the concrete test class and invoked method, including an
+inherited method. `name` is the definition name after a custom `#[Test]`
+rename. These fields are instrumentation metadata and never change execution
+identity. When a test catalog is active, each result also exposes `catalog` as
+`{id, title}` or `null`; the field is omitted when no catalog is active.
+Dataset cases inherit their parent definition metadata. Catalog metadata is
+presentation metadata only and never changes execution identity.
 
 `--junit=FILE` writes JUnit XML generated from the consolidated supervisor
 result. `<testsuites>` is named after the composition and `<testsuite>` elements
@@ -448,7 +461,11 @@ representation. A plan never acquires resources or produces a JUnit report.
                 "startLine": 30,
                 "endLine": 32
             },
-            "skip": null
+            "skip": null,
+            "declarationKind": "closure",
+            "class": null,
+            "method": null,
+            "name": "each scenario starts with an empty invitation store"
         }
     ],
     "planningErrors": [],
@@ -469,7 +486,10 @@ plan runs nothing.
 `totals` counts planned definitions, planned cases and planning errors.
 `tests` lists each planned definition with its file, declaration line,
 `declarationLocation`, `callbackLocation`, the union of its case
-resources, its tags, its case count and ids, and an optional skip reason.
+resources, its tags, its case count and ids, and an optional skip reason. The
+same `declarationKind`, `class`, `method` and `name` instrumentation fields as
+the run report identify whether the definition came from a closure or a
+class-based method.
 `planningErrors` keeps the per-test `id` and `message`; a plan with errors exits
 with `1` and still writes the document.
 
@@ -495,7 +515,9 @@ With the `catalog` command, `--json=FILE` writes a distinct document with
 `invalidReferences`, `duplicateImplementations` and `uncataloged` definitions.
 Scenario entries use implementation-inventory statuses (`implemented`,
 `missing` or `unknown` for an invalid inventory), never execution statuses,
-and list implementation ids plus source file and line. Diagnostics are objects
+and list implementation ids plus source file and line. Implementations and
+uncataloged entries carry the same `declarationKind`, `class`, `method` and
+`name` instrumentation fields as plan and run JSON. Diagnostics are objects
 with `type`, `message`, `file` and `line`.
 
 When discovery or planning fails, `inventoryComplete` is `false`,
