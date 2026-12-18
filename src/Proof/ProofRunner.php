@@ -578,6 +578,7 @@ Mutation proof process exceeded the {$timeoutSeconds} second timeout.");
      */
     private function descendants(int $root): array
     {
+        $pipes = [];
         $listing = proc_open(
             ['ps', '-A', '-o', 'pid=', '-o', 'ppid='],
             [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
@@ -585,6 +586,12 @@ Mutation proof process exceeded the {$timeoutSeconds} second timeout.");
         );
 
         if (!is_resource($listing)) {
+            return [];
+        }
+
+        if (!isset($pipes[1]) || !is_resource($pipes[1])) {
+            proc_close($listing);
+
             return [];
         }
 
@@ -643,6 +650,7 @@ Mutation proof process exceeded the {$timeoutSeconds} second timeout.");
             return;
         }
 
+        $pipes = [];
         $kill = proc_open(
             array_merge(['kill', '-' . $signal], $targets),
             [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
