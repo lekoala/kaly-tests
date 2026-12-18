@@ -36,13 +36,11 @@ return [
             $documentation = (string) $method->getDocComment();
             $narrowedType = $narrowedMethods[$method->getName()] ?? null;
 
-            if ($narrowedType === null) {
-                expect($documentation, $method->getName())->toContain('@return self<TActual>');
-                continue;
-            }
-
             expect($documentation, $method->getName())->toContain('@return $this');
-            expect($documentation, $method->getName())->toContain('@phpstan-this-out ' . $narrowedType);
+
+            if ($narrowedType !== null) {
+                expect($documentation, $method->getName())->toContain('@phpstan-this-out ' . $narrowedType);
+            }
         }
 
         $instanceDocumentation = (string) $class->getMethod('toBeInstanceOf')->getDocComment();
