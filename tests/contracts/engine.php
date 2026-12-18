@@ -2002,11 +2002,12 @@ checkSame(0, $missingBootstrapHelp['exit'], 'CLI --help ignores a missing bootst
 check(str_contains($missingBootstrapHelp['stdout'], 'Usage:'), 'CLI --help still prints usage with a missing bootstrap.');
 
 $failingBootstrap = sys_get_temp_dir() . '/kaly-bootstrap-throws-' . bin2hex(random_bytes(6)) . '.php';
-file_put_contents($failingBootstrap, '<?php throw new RuntimeException("bootstrap boom");');
+file_put_contents($failingBootstrap, '<?php throw new RuntimeException("bootstrap boom\u{001B}[31m");');
 $failedBootstrap = cli(['--bootstrap=' . $failingBootstrap, '--tests=examples/resources']);
 checkSame(2, $failedBootstrap['exit'], 'CLI maps a bootstrap failure to exit 2.');
 check(str_contains($failedBootstrap['stderr'], 'bootstrap failed'), 'The bootstrap failure is reported.');
-check(str_contains($failedBootstrap['stderr'], 'bootstrap boom'), 'The bootstrap failure message is preserved.');
+check(str_contains($failedBootstrap['stderr'], 'bootstrap boom\u{001B}[31m'), 'The bootstrap failure message renders control characters visibly.');
+check(!str_contains($failedBootstrap['stderr'], "\u{001B}"), 'CLI exception output contains no raw escape character.');
 
 $failedBootstrapHelp = cli(['--bootstrap=' . $failingBootstrap, '--help']);
 checkSame(0, $failedBootstrapHelp['exit'], 'CLI --help does not execute a failing bootstrap.');

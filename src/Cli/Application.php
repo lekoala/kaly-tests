@@ -32,6 +32,7 @@ use Kaly\Tests\Reporting\OutputPathGuard;
 use Kaly\Tests\Reporting\ProgressReporter;
 use Kaly\Tests\Reporting\PlanReporter;
 use Kaly\Tests\Reporting\TextReporter;
+use Kaly\Tests\Reporting\VisibleText;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Resource\RunContext;
 use Kaly\Tests\Resource\WorkerContext;
@@ -161,7 +162,7 @@ final class Application
         try {
             return $this->execute($argv);
         } catch (Throwable $exception) {
-            fwrite(STDERR, 'kaly-tests: ' . $exception::class . ': ' . $exception->getMessage() . "\n");
+            fwrite(STDERR, 'kaly-tests: ' . $exception::class . ': ' . VisibleText::of($exception->getMessage()) . "\n");
 
             return 2;
         }
@@ -2230,8 +2231,7 @@ final class Application
             return $exitCode;
         }
 
-        fwrite(STDERR, 'kaly-tests: event stream reporting failed and was disabled: ' . $failure . "
-");
+        fwrite(STDERR, 'kaly-tests: event stream reporting failed and was disabled: ' . VisibleText::of($failure) . "\n");
 
         return 2;
     }
