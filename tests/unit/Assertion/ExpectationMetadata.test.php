@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use Kaly\Tests\Assertion\Expectation;
 
-
 use function Kaly\Tests\expect;
 use function Kaly\Tests\test;
 
@@ -39,7 +38,8 @@ return [
 
             expect($documentation, $method->getName())->toContain('@return $this');
 
-            expect(str_contains($documentation, '@phpstan-this-out '), $method->getName())->toBe($narrowedType !== null);
+            $hasNarrowingPostcondition = str_contains($documentation, '@phpstan-this-out ');
+            expect($hasNarrowingPostcondition, $method->getName())->toBe($narrowedType !== null);
 
             if ($narrowedType !== null) {
                 expect($documentation, $method->getName())->toContain('@phpstan-this-out ' . $narrowedType);
