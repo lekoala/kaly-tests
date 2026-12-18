@@ -90,6 +90,24 @@ function mutationProcessExists(int $pid): bool
     }
 
     $process = proc_open(
+        ['ps', '-p', (string) $pid, '-o', 'stat='],
+        [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+    );
+
+    if (is_resource($process) && isset($pipes[1]) && is_resource($pipes[1])) {
+        $state = trim((string) stream_get_contents($pipes[1]));
+        fclose($pipes[1]);
+        proc_close($process);
+
+        if ($state !== '') {
+            return !str_starts_with($state, 'Z');
+        }
+    } elseif (is_resource($process)) {
+        proc_close($process);
+    }
+
+    $process = proc_open(
         ['kill', '-0', (string) $pid],
         [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
@@ -584,12 +602,15 @@ putFile($timeoutRoot, 'src/Price.php', <<<'PHP'
     function burn(): bool
     {
         $i = 0;
-        $spawned = false;
+        $spawned = false; $startedAt = microtime(true);
         while ($i < 10) {
             $i++;
             if (!$spawned && $i < -2) {
                 $spawned = true;
                 proc_open([PHP_BINARY, dirname(__DIR__) . '/tests/child.php'], [], $pipes);
+            }
+            if (microtime(true) - $startedAt > 5.0) {
+                break;
             }
         }
 
@@ -639,6 +660,41 @@ if ($childAlive) {
 
 checkSame(false, $childAlive, 'A mutation timeout terminates processes started by the timed-out runner.');
 
+if (PHP_OS_FAMILY !== 'Windows') {
+    $psPath = null;
+
+    foreach (['/usr/bin/ps', '/bin/ps'] as $candidate) {
+        if (!is_file($candidate)) {
+            continue;
+        }
+
+        $psPath = $candidate;
+        break;
+    }
+
+    check($psPath !== null, 'The POSIX process listing utility is available.');
+    check(mkdir($timeoutRoot . '/tools'), 'The isolated utility directory can be created.');
+    check(symlink($psPath, $timeoutRoot . '/tools/ps'), 'The process listing utility can be isolated.');
+
+    $previousPath = getenv('PATH');
+    putenv('PATH=' . $timeoutRoot . '/tools');
+    $fallbackStartedAt = microtime(true);
+
+    try {
+        $withoutKill = mutationCli($timeoutRoot, [
+            'mutate', 'src/Price.php:10',
+            'tests/price.test.php',
+            '--mutation-timeout=1',
+        ]);
+    } finally {
+        putenv($previousPath === false ? 'PATH' : 'PATH=' . $previousPath);
+    }
+
+    $fallbackElapsed = microtime(true) - $fallbackStartedAt;
+    checkSame(1, $withoutKill['exit'], 'A missing kill utility does not change the invalid timeout verdict.');
+    checkContains('The test run exceeded the mutation process timeout', $withoutKill['stdout'], 'The direct runner fallback preserves the timeout evidence.');
+    check($fallbackElapsed < 4.0, 'The direct runner fallback keeps proc_close bounded when the kill utility is unavailable.');
+}
 
 [$targetSafetyRoot] = mutationProject('kaly-mutation-target-safety-', false);
 $selfTarget = mutationCli($targetSafetyRoot, [

@@ -218,8 +218,8 @@ targeting is required through a positional file, `--id`, `--filter` or `--tests`
 Mutation mode uses PHP's native tokenizer, requires no additional dependency,
 applies one independent token replacement at a time, checks PHP syntax before
 execution, executes every mutation sequentially in a fresh CLI process bounded
-by `--mutation-timeout` (default `30` seconds), terminates the timed-out
-process tree, restores the original
+by `--mutation-timeout` (default `30` seconds), terminates the direct runner
+and the visible timed-out process tree on a best-effort basis, restores the original
 source byte for byte and finishes with another baseline on the successful path. A run containing no
 passing behavioral case or a risky assertion-free case is invalid proof
 evidence. It acquires a proof lock in
@@ -259,8 +259,12 @@ task interface.
 
 Dynamic text in human-readable reports renders C0 control characters and DEL as
 visible `\u{XXXX}` sequences, so test data cannot erase or recolor the rest of
-the output through a terminal control sequence. JSON and event documents keep
-the original values and rely on their machine-readable encoding.
+the output through a terminal control sequence. Line feeds inside failure
+messages remain report line breaks, while control characters within each line
+stay visible. Rendered labels are display text rather than a reversible
+selector encoding; reuse the exact raw identity from a JSON or event document
+when targeting a control-containing case with `--id`. JSON and event documents
+keep the original values and rely on their machine-readable encoding.
 
 The final text report includes compact current-run performance visibility. By
 default, `Slowest cases` lists up to five executed cases ranked by total

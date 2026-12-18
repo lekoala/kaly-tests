@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Kaly\Tests\Reporting;
 
 use function ord;
-use function preg_replace_callback;
 use function sprintf;
+use function strlen;
 
 /** @internal */
 final class VisibleText
@@ -20,12 +20,16 @@ final class VisibleText
      */
     public static function of(string $value): string
     {
-        $visible = preg_replace_callback(
-            '/[\x00-\x1F\x7F]/',
-            static fn(array $matches): string => sprintf('\\u{%04X}', ord($matches[0][0])),
-            $value,
-        );
+        $visible = '';
+        $length = strlen($value);
 
-        return $visible ?? $value;
+        for ($index = 0; $index < $length; $index++) {
+            $code = ord($value[$index]);
+            $visible .= $code < 32 || $code === 127
+                ? sprintf('\\u{%04X}', $code)
+                : $value[$index];
+        }
+
+        return $visible;
     }
 }

@@ -42,14 +42,15 @@
   loading the bootstrap, resource or selection composition, not only on those
   three entry files.
 
-- A mutation-proof execution timeout terminates the whole process tree started
-  by the timed-out runner, including child processes spawned by the mutated
-  code.
+- A mutation-proof execution timeout terminates the direct runner even when the
+  external signaling utility is unavailable, and makes a best-effort attempt to
+  terminate the visible process tree started by that runner, including child
+  processes spawned by the mutated code.
 
 - Human-readable terminal, plan, selection, catalog and mutation output renders
   C0 control characters and DEL as visible `\u{XXXX}` sequences instead of
-  forwarding them to the terminal. Machine-readable JSON keeps the original
-  values.
+  forwarding them to the terminal. Failure-message line feeds remain report
+  layout. Machine-readable JSON keeps the original values.
 
 ## 0.14.1 - 2026-12-17
 

@@ -58,6 +58,7 @@ final class TextReporter
             $lines[] = sprintf('%s %s%s', $this->statusPrefix($case->status), VisibleText::of($case->id), $catalog === null ? '' : ' — ' . VisibleText::of($catalog['title']));
 
             if ($case->message !== '') {
+                // Failure line feeds are report layout; controls inside each line stay visible.
                 foreach (explode("\n", $case->message) as $messageLine) {
                     $lines[] = '        ' . VisibleText::of($messageLine);
                 }

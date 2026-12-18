@@ -509,13 +509,15 @@ Mutation proof process exceeded the {$timeoutSeconds} second timeout.");
     }
 
     /**
-     * Terminates the timed-out runner and every process it started.
+     * Terminates the timed-out runner and its visible process tree.
      *
      * PHP does not place a proc_open() child in a process group of its own,
      * so POSIX termination enumerates one process listing instead of relying
      * on the optional posix extension. The listing can race with a process
-     * spawning another child; that narrow race is preferable to killing the
-     * supervisor's own process group.
+     * spawning another child, and numeric process IDs do not prove identity
+     * across a PID reuse race. That best-effort tree cleanup is preferable to
+     * killing the supervisor's own process group; direct resource termination
+     * still bounds the runner when external signaling is unavailable.
      *
      * @param resource $process
      */
@@ -556,6 +558,10 @@ Mutation proof process exceeded the {$timeoutSeconds} second timeout.");
 
         $tree = [$pid, ...$this->descendants($pid)];
         $this->signalProcesses($tree, 'TERM');
+        // Tree signaling depends on the external kill utility. Keep direct
+        // resource termination as an independent fallback so proc_close()
+        // remains bounded when that utility cannot be started.
+        proc_terminate($process, 15);
         $deadline = microtime(true) + 0.2;
 
         while (microtime(true) < $deadline) {
@@ -566,6 +572,12 @@ Mutation proof process exceeded the {$timeoutSeconds} second timeout.");
             }
 
             usleep(10_000);
+        }
+
+        $status = proc_get_status($process);
+
+        if ($status['running']) {
+            proc_terminate($process, 9);
         }
 
         $this->signalProcesses($tree, 'KILL');

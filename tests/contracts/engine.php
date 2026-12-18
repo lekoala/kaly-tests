@@ -1250,9 +1250,20 @@ $controlResult = new RunResult(
     runtimeErrors: [["id" => "runtime\u{001B}", 'message' => "worker\u{0007}failed"]],
     expectedIds: ["missing\u{001B}"],
 );
-$controlText = (new TextReporter())->report($controlResult, [
-    $controlCaseId => ['id' => "CAT\u{001B}", 'title' => "title\u{001B}[31m"],
-]);
+$previousBacktrackLimit = (string) ini_get('pcre.backtrack_limit');
+// The low limit is intentional regression input for control escaping.
+// @mago-expect lint:no-ini-set
+ini_set('pcre.backtrack_limit', '1');
+
+try {
+    $controlText = (new TextReporter())->report($controlResult, [
+        $controlCaseId => ['id' => "CAT\u{001B}", 'title' => "title\u{001B}[31m"],
+    ]);
+} finally {
+    // Restoration intentionally uses the same process-local mechanism.
+    // @mago-expect lint:no-ini-set
+    ini_set('pcre.backtrack_limit', $previousBacktrackLimit);
+}
 checkContains("control.test.php::red\\u{001B}[31m\\u{000A}next", $controlText, 'Test identities render control characters visibly.');
 checkContains("erase\\u{001B}[2J null\\u{0000} delete\\u{007F}", $controlText, 'Failure messages render C0 controls and DEL visibly.');
 checkContains("title\\u{001B}[31m", $controlText, 'Catalog titles render control characters visibly.');
@@ -1260,6 +1271,18 @@ checkContains("PLAN    plan\\u{001B}: bad\\u{0007}plan", $controlText, 'Planning
 checkContains("RUNTIME runtime\\u{001B}: worker\\u{0007}failed", $controlText, 'Runtime diagnostics render control characters visibly.');
 checkContains("MISSING missing\\u{001B}: planned case produced no result", $controlText, 'Missing identities render control characters visibly.');
 check(!str_contains($controlText, "\u{001B}"), 'Uncolored terminal output contains no raw escape character.');
+
+$multilineControlResult = new RunResult(
+    [new TestResult(
+        'multiline.test.php::case',
+        TestStatus::Failed,
+        "first\nsecond\u{001B}",
+    )],
+    planningErrors: [],
+    durationMs: 0.0,
+);
+$multilineControlText = (new TextReporter())->report($multilineControlResult);
+checkContains("        first\n        second\\u{001B}", $multilineControlText, 'Failure-message line feeds remain report layout while other controls stay visible.');
 
 $controlDefinition = new \Kaly\Tests\Definition\TestDefinition('plan control', null);
 $controlPlan = new \Kaly\Tests\Planning\TestPlan(
