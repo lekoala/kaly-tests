@@ -38,6 +38,14 @@
 
 ### Fixed
 
+- Changed-file selection no longer treats every `*Test.php` path outside the
+  test inventory as an ignorable test file. A lexical concrete-`TestCase`
+  declaration with a local test marker keeps the external-test ignore rule,
+  while an ordinary source or support class with the same suffix retains its
+  normal module, map or conservative impact.
+- Object discovery keeps function-scoped helper classes excluded when string
+  interpolation occurs earlier in the function body.
+
 - Changed-file selection now invalidates on project files first included while
   loading the bootstrap, resource or selection composition, not only on those
   three entry files.
