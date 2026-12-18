@@ -21,7 +21,7 @@ return [
             'toBeTrue' => 'static<TActual&true>',
             'toBeFalse' => 'static<TActual&false>',
             'toBeNull' => 'static<TActual&null>',
-            'toBeInstanceOf' => 'static<TActual&TInstance>',
+            'toBeInstanceOf' => 'static<TInstance&TActual>',
             'toBeString' => 'static<TActual&string>',
             'toBeInt' => 'static<TActual&int>',
             'toBeFloat' => 'static<TActual&float>',
