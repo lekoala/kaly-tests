@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Kaly\Tests\Assertion\Assertions;
 use Kaly\Tests\Assertion\Expectation;
 
 use function Kaly\Tests\expect;
@@ -35,10 +36,15 @@ return [
 
             $documentation = (string) $method->getDocComment();
             $narrowedType = $narrowedMethods[$method->getName()] ?? null;
+            $hasNarrowingPostcondition = str_contains($documentation, '@phpstan-this-out ');
+
+            if ($method->getName() === 'value') {
+                expect($documentation)->toContain('@return TActual');
+                expect($hasNarrowingPostcondition)->toBeFalse();
+                continue;
+            }
 
             expect($documentation, $method->getName())->toContain('@return $this');
-
-            $hasNarrowingPostcondition = str_contains($documentation, '@phpstan-this-out ');
             expect($hasNarrowingPostcondition, $method->getName())->toBe($narrowedType !== null);
 
             if ($narrowedType !== null) {
@@ -58,5 +64,15 @@ return [
         expect($documentation)->toContain('@template TActual');
         expect($documentation)->toContain('@param TActual $actual');
         expect($documentation)->toContain('@return Expectation<TActual>');
+    }),
+
+    test('value returns the encapsulated actual value without an assertion', function (): void {
+        $object = new stdClass();
+        $before = Assertions::count();
+        $value = expect('x')->toBeString()->value();
+
+        expect(Assertions::count())->toBe($before + 1);
+        expect($value)->toBe('x');
+        expect(expect($object)->value())->toBe($object);
     }),
 ];
