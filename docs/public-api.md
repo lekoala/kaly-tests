@@ -31,6 +31,10 @@ function skipIf(bool $condition, string $reason, array $tests): array;
 | Contract | Namespace | Signature |
 | --- | --- | --- |
 | `TestDefinition` | `Kaly\Tests\Definition` | `with(array ...$rows): self`, `withNamed(string $name, array $arguments = []): self`, `withDataset(iterable $cases): self`, `skip(string $reason): self` |
+| `TestCase` | `Kaly\Tests` | abstract base class for class-based tests; no assertion, setup or teardown API |
+| `Test` | `Kaly\Tests` | method attribute, `__construct(?string $name = null)` |
+| `Dataset` | `Kaly\Tests` | method attribute, `__construct(array $cases)` |
+| `Skip` | `Kaly\Tests` | class or method attribute, `__construct(string $reason)` |
 | `ResponseExpectation` | `Kaly\Tests\Assertion` | `toHaveStatus(int $expected)`, `toHaveHeader(string $name, string $expected)`, `notToHaveHeader(string $name)`, `toHaveLocation(string $expected)`, `toHaveBody(string $expected)`, `toHaveBodyContaining(string $expected)`, `toHaveJson(mixed $expected)`, `toHaveJsonSubset(mixed $expected)` |
 | `Expectation` | `Kaly\Tests\Assertion` | `toBe`, `notToBe`, `toEqual`, `notToEqual`, `toBeTrue`, `toBeFalse`, `toBeNull`, `notToBeNull`, `toBeInstanceOf(string $class)`, `toBeEmpty()`, `notToBeEmpty()`, `toHaveCount(int $expected)`, `toContain(mixed $needle)`, `notToContain(mixed $needle)`, `toHaveKey(int\|string $key)`, `notToHaveKey(int\|string $key)`, `toMatch(string $pattern)`, `toStartWith(string $prefix)`, `toEndWith(string $suffix)`, `toBeGreaterThan`, `toBeGreaterThanOrEqual`, `toBeLessThan`, `toBeLessThanOrEqual` (`int\|float`), `toBeString`, `toBeInt`, `toBeFloat`, `toBeArray`, `toBeBool`, `toBeFile`, `toBeDirectory`, `toThrow(string $expectedClass, ?string $messageContains = null)` |
 | `ResourceDefinitions` | `Kaly\Tests\Resource` | `create(): self`, `factory(string $id, Closure $factory, ?Closure $release = null, Scope $scope = Scope::Test): self`, `tag(string $id, string ...$tags): self` |
@@ -44,7 +48,25 @@ function skipIf(bool $condition, string $reason, array $tests): array;
 | `WebDocument` | `Kaly\Tests\Web` | `count(string $selector): int`, `has(string $selector): bool`, `attribute(string $selector, string $attribute): ?string`, `text(string $selector): string`, `form(string $identifier): WebForm`, `formSelector(string $selector): WebForm` |
 | `WebForm` | `Kaly\Tests\Web` | `values(): array`, `value(string $name): mixed`, `hasField(string $name): bool`, `isDisabled(string $name): bool`, `attribute(string $name, string $attribute): ?string`, `submit(array $values = [], ?string $submitter = null): WebClient` |
 
-`TestDefinition` is returned by a test file. `ResponseExpectation` is optional PSR-7 support: `psr/http-message` is a Composer suggestion rather than a mandatory dependency, and its exact semantics are documented in [PSR-7 response expectations](http-assertions.md). `Expectation` accepts the exact
+`TestDefinition` is returned by a functional test file or produced by discovery
+for a class-based test method. `TestCase` is deliberately empty: class-based
+tests use the same `expect()` functions, typed resource parameters, planning,
+lifecycle, selection and reporting as functional tests. Public instance methods
+starting with `test` or carrying `#[Test]` are tests. `#[Test('name')]` replaces
+the default `Class::method` display identity; the method form remains an exact
+identity alias. `#[Dataset]` uses the same row shape as `withDataset()` and is
+limited to attribute constant expressions. `#[Skip]` marks one method or a
+concrete test class as statically skipped. A fresh `TestCase` instance is
+created for every executed case. Constructor injection is not supported.
+Inherited test methods are supported. A shared parent contract must either be
+kept in the same `*Test.php` file or live in a support file outside that
+convention and be loaded by the project autoloader or an explicit
+`require_once`; discovery rejects parents shared through another `*Test.php`
+file and abstract-only `*Test.php` files. Class-based files are loaded with
+`require_once`, so discovery also supports a class file already loaded by the
+project bootstrap or autoloader.
+
+`ResponseExpectation` is optional PSR-7 support: `psr/http-message` is a Composer suggestion rather than a mandatory dependency, and its exact semantics are documented in [PSR-7 response expectations](http-assertions.md). `Expectation` accepts the exact
 method list above; there is no `__call()` and no generated assertion. `map()`
 takes directories or exact files on both sides, matched on a path boundary.
 A `ResourceDefinitions` factory declares dependencies through typed parameters
@@ -91,8 +113,8 @@ its message.
 | `SelectionError` | `Kaly\Tests\Selection` | Invalid selection configuration or Git context |
 | `WebException` | `Kaly\Tests\Web` | Navigation, document or form operation cannot be performed faithfully |
 
-`DiscoveryError`, `PlanningError` and `PlanningResult` are internal. Definition files
-must not produce output; discovery reports unexpected output separately from
+`DiscoveryError`, `PlanningError` and `PlanningResult` are internal. Functional and
+class-based test files must not produce output; discovery reports unexpected output separately from
 PHP warnings, notices and deprecations, preserving file and line details and
 restoring the error handler. Discovery failures reach the CLI with exit `2`, except an inventory without any test file,
 which is reported as `no_tests_found` with exit `1`. Planning failures are
@@ -142,13 +164,17 @@ Exit codes: `0` success, help, or an empty selection explained by a reason;
 `1` test failures, an incomplete run, `no_tests_found`, risky tests, or planning
 errors; `2` invalid invocation, configuration, discovery or Git context.
 
-One positional `FILE` or `FILE:LINE` argument selects a single `.test.php` file
-inside the configured inventory. `FILE` runs every definition in that file;
+One positional `FILE` or `FILE:LINE` argument selects a single `.test.php` or
+`*Test.php` file inside the configured inventory. `FILE` runs every definition in that file;
 `FILE:LINE` runs the definition whose declaration line matches exactly, or whose
 callback source range contains the line. It is an error when the line resolves to
 zero or several definitions. `--id=ID` instead selects one exact final identity: a
 test identity selects all its dataset cases, while an exact case identity selects
-only that case. With an active catalog, a bare scenario identifier such as `Q04`
+only that case. For a class-based test, the file-prefixed `Class::method` form
+is accepted as an alias even when `#[Test]` gives the scenario a custom name.
+If the final case identity can be produced by several definitions, exact
+selection is ambiguous and exits with `2` rather than choosing one producer.
+With an active catalog, a bare scenario identifier such as `Q04`
 resolves to the identity of its one implementing definition; see
 [catalog.md](catalog.md#targeting-a-scenario). Neither form is a substring or regular-expression match. Targeted
 selection cannot be combined with `--changed`, `--filter` or each other. It may
@@ -289,11 +315,19 @@ overlap and are not additive exclusive costs or total wall-clock time. Each test
 exposes `id`, `status`, `message`, `location`, `failureKind` (`test-assertion`,
 `resource-assertion` or `null`), `assertions`, `durationMs`,
 `acquisitionMs`, `testMs`, `cleanupMs`, `resources`, `workerId`,
-`definitionLocation` and `callbackLocation`. When a test
-catalog is active, each result also exposes `catalog` as `{id, title}` or `null`;
-the field is omitted when no catalog is active. Dataset cases inherit their
-parent definition metadata. Catalog metadata is presentation metadata only and
-never changes execution identity.
+`definitionLocation` and `callbackLocation`. `test-assertion` belongs to the
+scenario body, `resource-assertion` to resource acquisition, and `null` covers
+non-assertion failures as well as construction-time assertions outside
+resource acquisition and the scenario body. Every result also exposes
+`declarationKind` (`closure` or `method`), `class`, `method` and `name`. For a
+functional definition, `class` and `method` are `null`; for a class-based
+method they are the concrete test class and invoked method, including an
+inherited method. `name` is the definition name after a custom `#[Test]`
+rename. These fields are instrumentation metadata and never change execution
+identity. When a test catalog is active, each result also exposes `catalog` as
+`{id, title}` or `null`; the field is omitted when no catalog is active.
+Dataset cases inherit their parent definition metadata. Catalog metadata is
+presentation metadata only and never changes execution identity.
 
 `--junit=FILE` writes JUnit XML generated from the consolidated supervisor
 result. `<testsuites>` is named after the composition and `<testsuite>` elements
@@ -432,7 +466,11 @@ representation. A plan never acquires resources or produces a JUnit report.
                 "startLine": 30,
                 "endLine": 32
             },
-            "skip": null
+            "skip": null,
+            "declarationKind": "closure",
+            "class": null,
+            "method": null,
+            "name": "each scenario starts with an empty invitation store"
         }
     ],
     "planningErrors": [],
@@ -453,7 +491,10 @@ plan runs nothing.
 `totals` counts planned definitions, planned cases and planning errors.
 `tests` lists each planned definition with its file, declaration line,
 `declarationLocation`, `callbackLocation`, the union of its case
-resources, its tags, its case count and ids, and an optional skip reason.
+resources, its tags, its case count and ids, and an optional skip reason. The
+same `declarationKind`, `class`, `method` and `name` instrumentation fields as
+the run report identify whether the definition came from a closure or a
+class-based method.
 `planningErrors` keeps the per-test `id` and `message`; a plan with errors exits
 with `1` and still writes the document.
 
@@ -479,7 +520,9 @@ With the `catalog` command, `--json=FILE` writes a distinct document with
 `invalidReferences`, `duplicateImplementations` and `uncataloged` definitions.
 Scenario entries use implementation-inventory statuses (`implemented`,
 `missing` or `unknown` for an invalid inventory), never execution statuses,
-and list implementation ids plus source file and line. Diagnostics are objects
+and list implementation ids plus source file and line. Implementations and
+uncataloged entries carry the same `declarationKind`, `class`, `method` and
+`name` instrumentation fields as plan and run JSON. Diagnostics are objects
 with `type`, `message`, `file` and `line`.
 
 When discovery or planning fails, `inventoryComplete` is `false`,

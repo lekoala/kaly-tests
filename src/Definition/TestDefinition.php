@@ -6,12 +6,16 @@ namespace Kaly\Tests\Definition;
 
 use Closure;
 use InvalidArgumentException;
+use ReflectionClass;
+use ReflectionFunction;
+use ReflectionFunctionAbstract;
+use ReflectionMethod;
 
 use function array_keys;
 use function debug_backtrace;
 use function get_debug_type;
-use function is_array;
 use function in_array;
+use function is_array;
 use function is_int;
 use function is_string;
 use function sprintf;
@@ -30,6 +34,13 @@ final class TestDefinition
     /** @var list<array{name: ?string, arguments: array<int|string, mixed>}> */
     private array $cases = [];
 
+    /** @var class-string|null */
+    private ?string $testClass = null;
+
+    private ?string $testMethod = null;
+
+    private ?string $methodIdentity = null;
+
     private ?string $skipReason = null;
 
     private readonly ?string $declarationFile;
@@ -38,7 +49,7 @@ final class TestDefinition
 
     public function __construct(
         private readonly string $name,
-        private readonly Closure $callback,
+        private readonly ?Closure $callback,
         ?string $declarationFile = null,
         ?int $declarationLine = null,
     ) {
@@ -56,6 +67,31 @@ final class TestDefinition
 
         $this->declarationFile = $declarationFile;
         $this->declarationLine = $declarationLine;
+    }
+
+    /**
+     * Create a definition bound to a class-based test method.
+     *
+     * No executable closure is captured. The test instance is created when the
+     * case is invoked, never during discovery or planning.
+     *
+     * @param class-string $className
+     * @internal
+     */
+    public static function forMethod(
+        string $className,
+        string $methodName,
+        string $name,
+        string $methodIdentity,
+        ?string $declarationFile = null,
+        ?int $declarationLine = null,
+    ): self {
+        $definition = new self($name, null, $declarationFile, $declarationLine);
+        $definition->testClass = $className;
+        $definition->testMethod = $methodName;
+        $definition->methodIdentity = $methodIdentity;
+
+        return $definition;
     }
 
     /**
@@ -124,7 +160,102 @@ final class TestDefinition
     /** @internal */
     public function callback(): Closure
     {
+        if ($this->callback === null) {
+            throw new \LogicException('Class-based test definitions create their callback at execution time.');
+        }
+
         return $this->callback;
+    }
+
+    /**
+     * Creates the executable callback for one case.
+     *
+     * Class-based tests instantiate their TestCase here, never during discovery
+     * or planning. The first-class method closure preserves the exact method
+     * signature for invocation instead of hiding it behind a variadic adapter.
+     *
+     * @internal
+     */
+    public function createCallback(): Closure
+    {
+        if ($this->testClass !== null && $this->testMethod !== null) {
+            $instance = (new ReflectionClass($this->testClass))->newInstance();
+            return (new ReflectionMethod($this->testClass, $this->testMethod))->getClosure($instance);
+        }
+
+        return $this->callback();
+    }
+
+    /** @internal */
+    public function reflection(): ReflectionFunctionAbstract
+    {
+        if ($this->testClass !== null && $this->testMethod !== null) {
+            return new ReflectionMethod($this->testClass, $this->testMethod);
+        }
+
+        return new ReflectionFunction($this->callback());
+    }
+
+    /**
+     * @internal
+     * @return ReflectionClass<object>|null
+     */
+    public function reflectionScope(): ?ReflectionClass
+    {
+        $reflection = $this->reflection();
+
+        if ($reflection instanceof ReflectionMethod) {
+            return $reflection->getDeclaringClass();
+        }
+
+        if ($reflection instanceof ReflectionFunction) {
+            return $reflection->getClosureScopeClass();
+        }
+
+        return null;
+    }
+
+    /** @internal */
+    public function isMethod(): bool
+    {
+        return $this->testClass !== null && $this->testMethod !== null;
+    }
+
+    /**
+     * @internal
+     * @return class-string|null
+     */
+    public function testClass(): ?string
+    {
+        return $this->testClass;
+    }
+
+    /** @internal */
+    public function testMethod(): ?string
+    {
+        return $this->testMethod;
+    }
+
+    /** @internal */
+    public function methodIdentity(): ?string
+    {
+        return $this->methodIdentity;
+    }
+
+    /**
+     * Machine-readable declaration metadata for JSON reports and catalogs.
+     *
+     * @internal
+     * @return array{declarationKind: 'closure'|'method', class: class-string|null, method: ?string, name: string}
+     */
+    public function declarationMetadata(): array
+    {
+        return [
+            'declarationKind' => $this->isMethod() ? 'method' : 'closure',
+            'class' => $this->testClass,
+            'method' => $this->testMethod,
+            'name' => $this->name,
+        ];
     }
 
     /** @internal */
@@ -159,5 +290,4 @@ final class TestDefinition
     {
         return $this->skipReason;
     }
-
 }

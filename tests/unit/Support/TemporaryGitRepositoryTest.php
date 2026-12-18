@@ -3,14 +3,16 @@
 declare(strict_types=1);
 
 use Kaly\Tests\SelfTest\TemporaryGitRepository;
+use Kaly\Tests\TestCase;
 
 use function Kaly\Tests\expect;
-use function Kaly\Tests\test;
 use function Kaly\Tests\TestSupport\create_temp_directory;
 use function Kaly\Tests\TestSupport\remove_tree;
 
-return [
-    test('failed initialization removes the partial repository', function (): void {
+final class TemporaryGitRepositoryTest extends TestCase
+{
+    public function testFailedInitializationRemovesThePartialRepository(): void
+    {
         $parent = create_temp_directory('kaly-partial-parent');
         $root = $parent . '/repository';
         $exception = null;
@@ -28,5 +30,5 @@ return [
         } finally {
             remove_tree($parent);
         }
-    }),
-];
+    }
+}

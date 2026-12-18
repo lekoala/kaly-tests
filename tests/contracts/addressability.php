@@ -421,6 +421,10 @@ foreach ($plan['tests'] as $test) {
 }
 
 $inline = $byId[$target . '::inline multiline'];
+checkSame('closure', $inline['declarationKind'] ?? null, 'The plan exposes the closure declaration kind.');
+check(array_key_exists('class', $inline) && $inline['class'] === null, 'A closure declaration exposes no class.');
+check(array_key_exists('method', $inline) && $inline['method'] === null, 'A closure declaration exposes no method.');
+checkSame('inline multiline', $inline['name'] ?? null, 'The plan exposes the declaration name.');
 checkSame($inlineDeclaration, $inline['line'], 'The declaration line is recorded.');
 checkSame($inlineDeclaration, $inline['callbackLocation']['startLine'], 'The multiline callback start line is recorded.');
 check($inline['callbackLocation']['endLine'] > $inline['callbackLocation']['startLine'], 'The multiline callback end line is recorded.');

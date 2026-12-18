@@ -272,6 +272,55 @@ checkSame(
     'Parallel execution preserves supervisor-resolved catalog metadata.',
 );
 
+$objectCatalogRoot = makeTempDir('kaly-catalog-object');
+putFile($objectCatalogRoot, 'tests/catalog.md', catalogDocument());
+putFile($objectCatalogRoot, 'tests/ObjectCatalogTest.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    use Kaly\Tests\Test;
+    use Kaly\Tests\TestCase;
+
+    use function Kaly\Tests\expect;
+
+    final class ObjectCatalogTest extends TestCase
+    {
+        #[Test('Q04')]
+        public function htmlAndJsonEquivalence(): void
+        {
+            expect(1)->toBe(1);
+        }
+    }
+    PHP);
+
+$result = runCatalogCli($objectCatalogRoot, ['catalog', '--json=object-catalog.json']);
+checkSame(0, $result['exit'], 'Catalog inspection accepts a class-based implementation.');
+$objectCatalog = readJson($objectCatalogRoot . '/object-catalog.json');
+checkSame(1, $objectCatalog['totals']['implemented'] ?? null, 'A class-based implementation counts as one catalog implementation.');
+$objectScenario = null;
+
+foreach ($objectCatalog['scenarios'] ?? [] as $scenario) {
+    if (($scenario['id'] ?? null) === 'Q04') {
+        $objectScenario = $scenario;
+    }
+}
+
+$objectImplementation = $objectScenario['implementations'][0] ?? null;
+check(is_array($objectImplementation), 'Catalog JSON contains the class-based implementation.');
+checkSame('method', $objectImplementation['declarationKind'] ?? null, 'Catalog JSON exposes the object declaration kind.');
+checkSame('ObjectCatalogTest', $objectImplementation['class'] ?? null, 'Catalog JSON exposes the object test class.');
+checkSame('htmlAndJsonEquivalence', $objectImplementation['method'] ?? null, 'Catalog JSON exposes the object test method.');
+checkSame('Q04', $objectImplementation['name'] ?? null, 'Catalog JSON exposes the cataloged declaration name.');
+$result = runCatalogCli($objectCatalogRoot, ['--id=Q04', '--json=object-run.json']);
+checkSame(0, $result['exit'], 'A catalog scenario target resolves a class-based implementation.');
+check(str_contains($result['stdout'], 'tests/ObjectCatalogTest.php::Q04'), 'The object catalog implementation keeps its execution identity.');
+$objectRun = readJson($objectCatalogRoot . '/object-run.json');
+checkSame('method', $objectRun['tests'][0]['declarationKind'] ?? null, 'Run JSON exposes the object declaration kind.');
+checkSame('ObjectCatalogTest', $objectRun['tests'][0]['class'] ?? null, 'Run JSON exposes the concrete object class.');
+checkSame('htmlAndJsonEquivalence', $objectRun['tests'][0]['method'] ?? null, 'Run JSON exposes the original object method.');
+checkSame('Q04', $objectRun['tests'][0]['name'] ?? null, 'Run JSON exposes the custom object scenario name.');
+
 $result = runCatalogCli($root, ['catalog', '--changed']);
 checkSame(2, $result['exit'], 'Catalog inspection rejects changed-file selection.');
 $result = runCatalogCli($root, ['--catalog=tests/catalog.md', '--no-catalog']);

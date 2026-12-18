@@ -56,8 +56,8 @@ $runtime = new Runtime($resources);
 ```
 
 Temporary probes belong outside the test directory. A changed file under a
-configured test directory that is not a `.test.php` file forces a full
-`--changed` run, because support files are not analyzed. A versioned probe
+configured test directory that is neither a `.test.php` nor a `*Test.php` file
+forces a full `--changed` run, because support files are not analyzed. A versioned probe
 under `tools/explore/` is outside the inventory, but a change there is still an
 unclassified change that widens selection to a full run, unless the selection
 configuration maps it. That is the conservative selection working as intended:

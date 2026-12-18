@@ -28,10 +28,14 @@ nature of a database, mailer, HTTP client or other resource.
 
 ## Design decisions
 
-- PHP definitions instead of global registration or class inheritance:
-  discovery can be separate from execution.
+- PHP definitions without global registration, in functional or class-based
+  form: discovery stays separate from execution. The declaration syntax is
+  flexible, while composition, isolation, selection and reporting share one
+  execution model.
 - Explicit resource signatures instead of implicit application boot:
-  dependencies are visible before acquisition.
+  dependencies are visible before acquisition. Class-based tests keep those
+  signatures on test methods rather than moving acquisition into constructors,
+  setup hooks or a service locator.
 - Two scopes instead of a database-specific hook system: expensive preparation
   can be shared while scenario isolation is expressed by resource composition.
 - File/module selection instead of mandatory coverage or AST analysis: project

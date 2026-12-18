@@ -150,9 +150,10 @@ such a miss to the whole file or suite.
 
 `--id` is exact identity matching, not `--filter`: no regular expression, no
 substring expansion and no wildcard. A test identity selects all its dataset
-cases; an exact case identity selects only that case. Unknown identities exit
-with `2`. With an active catalog, `--id=Q04` targets the definition that
-implements scenario `Q04`, wherever it lives
+cases; an exact case identity selects only that case. Unknown or ambiguous
+identities exit with `2` rather than executing another producer of the same
+final case identity. With an active catalog, `--id=Q04` targets the
+definition that implements scenario `Q04`, wherever it lives
 ([catalog.md](catalog.md#targeting-a-scenario)).
 
 Explicit targets are mutually exclusive with `--changed`, `--filter` and each
@@ -165,17 +166,24 @@ validation.
 
 ## Built-in rules
 
-- A changed or added `.test.php` file inside the configured test directories
-  selects that file. A `.test.php` outside them is reported and ignored, like
-  the full run ignores it, unless an explicit `map()` declares that path as a
-  fixture or support input; the mapped impact then applies normally.
+- A changed or added `.test.php` or `*Test.php` file inside the configured test
+  directories selects that file. A test file outside them is reported and
+  ignored, like the full run ignores it, unless an explicit `map()` declares
+  that path as a fixture or support input; the mapped impact then applies
+  normally. A class-based implementation may inherit from a contract in the
+  same file or from support outside the `*Test.php` convention; discovery
+  rejects a shared parent declared in another `*Test.php` file because its
+  selection boundary would be misleading.
 - A deleted test file selects the remaining tests in the same conventional
   module (`tests/<module>/`) and any surviving tests under an explicit map for
   the corresponding source module.
 - A renamed test file selects its new path.
-- A changed file under the test directory that is neither a test file nor
-  inert documentation forces a full run when neither an explicit map nor
-  module conventions give it a narrower impact (support fixtures are not analyzed). Keep probes outside the
+- A changed file under the test directory that is neither a functional nor
+  class-based test file nor inert documentation forces a full run when neither an explicit map nor
+  module conventions give it a narrower impact (support fixtures are not analyzed). This deliberately
+  includes shared abstract `TestCase` contracts stored as support files, such as
+  `tests/Support/CacheContractTestCase.php`: implementations are revalidated through the
+  conservative full-run fallback rather than a guessed inheritance graph. Keep probes outside the
   inventory; see [Exploration](exploration.md#where-probes-live). A support
   file renamed out of the test directory is treated as a deletion and also
   forces a full run.
@@ -184,7 +192,7 @@ validation.
   old path, and a rename contributes the union of both paths. A deletion or
   rename therefore stays narrow when module conventions or explicit maps know
   that impact, including a mapped Markdown asset moved to an ignored path or a
-  source file renamed to `*.test.php`.
+  source file renamed to `*.test.php` or `*Test.php`.
 - A change to a source module with no selected tests and no consumers forces a
   full run and is listed as unclassified. Likewise, a documentation-like source
   explicitly mapped to a target that contains no test in the current inventory

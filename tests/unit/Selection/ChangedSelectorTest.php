@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
+use Kaly\Tests\Dataset;
 use Kaly\Tests\Selection\ChangedSelector;
 use Kaly\Tests\Selection\GitChanges;
 use Kaly\Tests\Selection\Selection;
 use Kaly\Tests\SelfTest\TemporaryGitRepository;
+use Kaly\Tests\TestCase;
 
 use function Kaly\Tests\expect;
-use function Kaly\Tests\test;
-
 
 function selectSelfTestRepository(TemporaryGitRepository $repository): Selection
 {
@@ -19,8 +19,10 @@ function selectSelfTestRepository(TemporaryGitRepository $repository): Selection
     );
 }
 
-return [
-    test('a shared module change selects its consumers', function (TemporaryGitRepository $repository): void {
+final class ChangedSelectorTest extends TestCase
+{
+    public function testSharedModuleChangeSelectsItsConsumers(TemporaryGitRepository $repository): void
+    {
         $repository->put('src/Shared/Util.php', "<?php // changed\n");
 
         $selection = selectSelfTestRepository($repository);
@@ -33,35 +35,48 @@ return [
             'tests/Booking/Service.test.php',
             'tests/Shared/Util.test.php',
         ]);
-    }),
+    }
 
-    test('documentation-only changes are inert', function (TemporaryGitRepository $repository, string $path): void {
+    public function testClassBasedTestFileChangeSelectsThatFile(TemporaryGitRepository $repository): void
+    {
+        $repository->put('tests/Object/ThingTest.php', "<?php // changed\n");
+
+        $selection = selectSelfTestRepository($repository);
+
+        expect($selection->fullRun)->toBeFalse();
+        expect($selection->files())->toBe(['tests/Object/ThingTest.php']);
+    }
+
+    #[Dataset([
+        'existing readme' => ['path' => 'README.md'],
+        'new documentation' => ['path' => 'docs/guide.md'],
+    ])]
+    public function testDocumentationOnlyChangesAreInert(TemporaryGitRepository $repository, string $path): void
+    {
         $repository->put($path, "# Changed\n");
 
         $selection = selectSelfTestRepository($repository);
 
         expect($selection->files())->toBe([]);
         expect($selection->fullRun)->toBeFalse();
-    })
-        ->withDataset([
-            'existing readme' => ['path' => 'README.md'],
-            'new documentation' => ['path' => 'docs/guide.md'],
-        ]),
+    }
 
-    test('test support file changes force a full run', function (TemporaryGitRepository $repository, string $path): void {
+    #[Dataset([
+        'modified tracked file' => ['path' => 'tests/support.php'],
+        'added support file' => ['path' => 'tests/more-support.php'],
+    ])]
+    public function testSupportFileChangesForceAFullRun(TemporaryGitRepository $repository, string $path): void
+    {
         $repository->put($path, "<?php // changed\n");
 
         $selection = selectSelfTestRepository($repository);
 
         expect($selection->fullRun)->toBeTrue();
         expect(implode(' ', $selection->fullReasons))->toContain('test support file changed');
-    })
-        ->withDataset([
-            'modified tracked file' => ['path' => 'tests/support.php'],
-            'added support file' => ['path' => 'tests/more-support.php'],
-        ]),
+    }
 
-    test('selection ignores inherited repository-location Git variables', function (TemporaryGitRepository $repository): void {
+    public function testSelectionIgnoresInheritedRepositoryLocationGitVariables(TemporaryGitRepository $repository): void
+    {
         $repository->put('src/Shared/Util.php', "<?php // changed\n");
         $previous = [];
 
@@ -84,5 +99,5 @@ return [
 
         expect($selection->fullRun)->toBeFalse();
         expect($selection->files())->toContain('tests/Booking/Service.test.php');
-    }),
-];
+    }
+}

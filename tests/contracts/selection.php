@@ -823,6 +823,19 @@ check($selection->fullRun, 'An unmapped source module with no tests or consumers
 checkContains('source module has no tests or consumers', implode(' ', $selection->fullReasons), 'The unmapped module is reported.');
 
 [$root, $config] = repository();
+put($root, 'tests/Support/CacheContractTestCase.php', "<?php\n");
+put($root, 'tests/MemoryCacheTest.php', "<?php\n");
+put($root, 'tests/RedisCacheTest.php', "<?php\n");
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'add object contract fixtures']);
+put($root, 'tests/Support/CacheContractTestCase.php', "<?php // changed contract\n");
+$selection = select($root, $config);
+check($selection->fullRun, 'A changed object test support contract forces a full run.');
+checkContains('test support file changed: tests/Support/CacheContractTestCase.php', implode(' ', $selection->fullReasons), 'The changed object contract is reported as support.');
+check(in_array('tests/MemoryCacheTest.php', $selection->files, true), 'The conservative object contract selection includes the first implementation.');
+check(in_array('tests/RedisCacheTest.php', $selection->files, true), 'The conservative object contract selection includes the second implementation.');
+
+[$root, $config] = repository();
 mkdir($root . '/docs');
 git($root, ['mv', 'tests/support.php', 'docs/support.php']);
 $selection = select($root, $config);

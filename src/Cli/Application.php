@@ -13,6 +13,7 @@ use Kaly\Tests\Catalog\TestCatalog;
 use Kaly\Tests\Definition\DiscoveredTest;
 use Kaly\Tests\Definition\Discovery;
 use Kaly\Tests\Definition\DiscoveryError;
+use Kaly\Tests\Definition\TestFile;
 use Kaly\Tests\Definition\TestSource;
 use Kaly\Tests\Execution\Parallel\WorkerPool;
 use Kaly\Tests\Execution\Parallel\WorkerRunner;
@@ -468,7 +469,7 @@ final class Application
         }
 
         if ($options['id'] !== null) {
-            $this->assertExactIdentity($tests, $options['id']);
+            $options['id'] = $this->canonicalExactIdentity($tests, $options['id']);
         }
 
         if ($tests === []) {
@@ -569,6 +570,19 @@ final class Application
 
         $catalogDefinitionMetadata = null;
         $catalogCaseMetadata = null;
+        /** @var array<string, array{declarationKind: 'closure'|'method', class: class-string|null, method: ?string, name: string}> $declarationDefinitionMetadata */
+        $declarationDefinitionMetadata = [];
+        /** @var array<string, array{declarationKind: 'closure'|'method', class: class-string|null, method: ?string, name: string}> $declarationCaseMetadata */
+        $declarationCaseMetadata = [];
+
+        foreach ($plans as $plan) {
+            $declaration = $plan->definition->declarationMetadata();
+            $declarationDefinitionMetadata[$plan->id] = $declaration;
+
+            foreach ($plan->cases as $case) {
+                $declarationCaseMetadata[$case->id] = $declaration;
+            }
+        }
 
         if ($catalogIndex !== null) {
             $catalogDefinitionMetadata = [];
@@ -635,6 +649,7 @@ final class Application
                         null,
                         $this->root,
                         $catalogDefinitionMetadata,
+                        $declarationDefinitionMetadata,
                     ),
                     'JSON plan',
                 );
@@ -781,7 +796,7 @@ final class Application
         if ($options['json'] !== null) {
             $this->writeJson(
                 $options['json'],
-                (new JsonReporter())->document($result, $phases, $selection, $scope, null, $this->root, $catalogCaseMetadata),
+                (new JsonReporter())->document($result, $phases, $selection, $scope, null, $this->root, $catalogCaseMetadata, $declarationCaseMetadata),
             );
         }
 
@@ -1394,8 +1409,8 @@ final class Application
     {
         $absolute = TestSource::canonicalPath($this->absolute($path));
 
-        if (!str_ends_with(strtolower($absolute), '.test.php')) {
-            throw new InvalidArgumentException('Targeted test path is not a .test.php file: ' . $path);
+        if (!TestFile::isTest($absolute)) {
+            throw new InvalidArgumentException('Targeted test path is not a .test.php or *Test.php file: ' . $path);
         }
 
         if (!is_file($absolute)) {
@@ -1499,46 +1514,109 @@ final class Application
     }
 
     /**
-     * Validates an exact identity structurally and detects identities that two
-     * definitions can produce before planning removes one side of a final
-     * case-id collision.
+     * Resolves an exact identity structurally, including the class::method
+     * alias of a class-based test, and detects identities that two definitions
+     * can produce before planning removes one side of a final case-id collision.
      *
      * @param list<DiscoveredTest> $tests
      */
-    private function assertExactIdentity(array $tests, string $id): void
+    private function canonicalExactIdentity(array $tests, string $id): string
     {
-        $producers = [];
+        if (PHP_OS_FAMILY === 'Windows') {
+            $separator = strpos($id, '::');
+            $id = $separator === false
+                ? $this->normalizePath($id)
+                : $this->normalizePath(substr($id, 0, $separator)) . substr($id, $separator);
+        }
+
+        /** @var list<array{producer: string, canonical: string}> $matches */
+        $matches = [];
 
         foreach ($tests as $test) {
-            $produces = $test->id === $id;
+            $bases = [$test->id => $test->id];
+            $methodIdentity = $test->definition->methodIdentity();
 
-            if (!$produces && str_starts_with($id, $test->id . '::')) {
+            if ($methodIdentity !== null) {
+                $alias = $test->file . '::' . $methodIdentity;
+
+                if ($alias !== $test->id) {
+                    $bases[$alias] = $test->id;
+                }
+            }
+
+            /** @var array<string, array{producer: string, canonical: string}> $produced */
+            $produced = [];
+
+            foreach ($bases as $base => $canonicalBase) {
+                if ($id === $base) {
+                    $produced[$canonicalBase] = ['producer' => $base, 'canonical' => $canonicalBase];
+                    continue;
+                }
+
+                if (!str_starts_with($id, $base . '::')) {
+                    continue;
+                }
+
                 foreach ($test->definition->cases() as $index => $case) {
-                    $caseId = $test->id . '::' . ($case['name'] ?? '#' . ((int) $index + 1));
+                    $suffix = $case['name'] ?? '#' . ((int) $index + 1);
+                    $caseId = $base . '::' . $suffix;
 
                     if ($caseId === $id) {
-                        $produces = true;
+                        $canonical = $canonicalBase . '::' . $suffix;
+                        $produced[$canonical] = ['producer' => $caseId, 'canonical' => $canonical];
                         break;
                     }
                 }
             }
 
-            if ($produces) {
-                $producers[] = $test->id;
+            foreach ($produced as $match) {
+                $matches[] = $match;
             }
         }
 
-        if ($producers === []) {
+        if ($matches === []) {
             throw new InvalidArgumentException('Unknown exact test or case identity: ' . $id);
         }
 
-        if (count($producers) > 1) {
+        if (count($matches) > 1) {
             throw new InvalidArgumentException(sprintf(
                 'Ambiguous exact identity "%s" matches multiple definitions or cases: %s.',
                 $id,
-                implode(', ', $producers),
+                implode(', ', array_map(static fn (array $match): string => $match['producer'], $matches)),
             ));
         }
+
+        $canonical = $matches[0]['canonical'];
+        $canonicalProducers = [];
+
+        foreach ($tests as $test) {
+            $producesCanonical = $test->id === $canonical;
+
+            if (!$producesCanonical) {
+                foreach ($test->definition->cases() as $index => $case) {
+                    $suffix = $case['name'] ?? '#' . ((int) $index + 1);
+
+                    if ($test->id . '::' . $suffix === $canonical) {
+                        $producesCanonical = true;
+                        break;
+                    }
+                }
+            }
+
+            if ($producesCanonical) {
+                $canonicalProducers[$test->id] = true;
+            }
+        }
+
+        if (count($canonicalProducers) > 1) {
+            throw new InvalidArgumentException(sprintf(
+                'Ambiguous exact identity "%s" matches multiple definitions or cases: %s.',
+                $id,
+                implode(', ', array_keys($canonicalProducers)),
+            ));
+        }
+
+        return $canonical;
     }
 
     /**

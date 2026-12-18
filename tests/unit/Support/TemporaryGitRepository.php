@@ -59,6 +59,7 @@ final class TemporaryGitRepository
             $this->put('tests/Booking/Service.test.php', "<?php\n");
             $this->put('tests/Billing/Invoice.test.php', "<?php\n");
             $this->put('tests/Shared/Util.test.php', "<?php\n");
+            $this->put('tests/Object/ThingTest.php', "<?php\n");
             $this->put('tests/support.php', "<?php\n");
             $this->put('README.md', "# Fixture\n");
 

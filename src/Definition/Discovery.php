@@ -16,29 +16,34 @@ use function get_debug_type;
 use function implode;
 use function is_array;
 use function is_dir;
+use function is_file;
 use function ob_end_clean;
 use function ob_get_clean;
+use function ob_get_level;
 use function ob_start;
-use function restore_error_handler;
-use function set_error_handler;
 use function preg_match;
+use function restore_error_handler;
 use function rtrim;
+use function set_error_handler;
 use function sprintf;
-use function str_ends_with;
 use function str_replace;
 use function str_starts_with;
 use function strlen;
 use function substr;
 use function trim;
-use function var_export;
 use function usort;
+use function var_export;
 
 /**
  * Loads test files and freezes their definitions.
  *
- * Each file is required once from a static closure, so Discovery's locals are
- * not exposed. PHP require is not a sandbox. The file must return a
- * TestDefinition or a list of TestDefinition. Nothing is registered globally.
+ * Functional test files are executable definition producers: they are
+ * required on every discovery from a static closure, so Discovery's locals are
+ * not exposed. PHP require is not a sandbox. Such a file must return a
+ * TestDefinition or a list of TestDefinition. Class-based files declare one or
+ * more concrete TestCase classes; they are loaded with require_once because
+ * their PHP symbols are process-global, while their instances are created only
+ * when a case executes.
  *
  * The id is derived from the relative file path and the declaration names:
  * renaming either changes the id. Test files must be deterministic and must
@@ -64,7 +69,7 @@ final class Discovery
             $absolute = $this->absolute($path, $root);
 
             if (is_file($absolute)) {
-                if (!str_ends_with($absolute, '.test.php')) {
+                if (!TestFile::isTest($absolute)) {
                     throw new DiscoveryError('Not a test file: ' . $absolute);
                 }
 
@@ -87,7 +92,7 @@ final class Discovery
                     continue;
                 }
 
-                if (!$file->isFile() || !str_ends_with($file->getFilename(), '.test.php')) {
+                if (!$file->isFile() || !TestFile::isTest($file->getFilename())) {
                     continue;
                 }
 
@@ -104,8 +109,9 @@ final class Discovery
             }
 
             throw new DiscoveryError(sprintf(
-                'No test files ending in ".test.php" were found in: %s.',
+                'No test files were found in: %s. Expected %s.',
                 implode(', ', $paths),
+                TestFile::conventionDescription(),
             ));
         }
 
@@ -143,6 +149,8 @@ final class Discovery
     /** @return list<TestDefinition> */
     private function load(string $file, string $relative): array
     {
+        $classBased = TestFile::isClassBased($file);
+        $classNames = $classBased ? ClassDiscovery::classNamesIn($file) : [];
         $bufferLevel = ob_get_level();
         $diagnostics = [];
         ob_start();
@@ -164,10 +172,19 @@ final class Discovery
         try {
             // A static closure keeps Discovery's locals ($this, $relative,
             // $bufferLevel) out of the required file's scope. PHP require is
-            // still not a security sandbox.
-            $result = (static function (string $path): mixed {
-                return require $path;
-            })($file);
+            // still not a security sandbox. Functional files are executable
+            // definition producers and must run every time. Class files declare
+            // process-global PHP symbols, so require_once also makes discovery
+            // safe when the same class file was already autoloaded.
+            if ($classBased) {
+                $result = (static function (string $path): mixed {
+                    return require_once $path;
+                })($file);
+            } else {
+                $result = (static function (string $path): mixed {
+                    return require $path;
+                })($file);
+            }
         } catch (Throwable $exception) {
             while (ob_get_level() > $bufferLevel) {
                 ob_end_clean();
@@ -189,21 +206,15 @@ final class Discovery
             $details = [];
 
             foreach ($diagnostics as $diagnostic) {
-                $details[] = $this->diagnosticName($diagnostic['severity']) . ":
-"
-                    . $diagnostic['message'] . "
-"
+                $details[] = $this->diagnosticName($diagnostic['severity']) . ":\n"
+                    . $diagnostic['message'] . "\n"
                     . 'at ' . $diagnostic['file'] . ':' . $diagnostic['line'];
             }
 
             throw new DiscoveryError(sprintf(
-                "Discovery failed in %s
-
-%s",
+                "Discovery failed in %s\n\n%s",
                 $relative,
-                implode("
-
-", $details),
+                implode("\n\n", $details),
             ));
         }
 
@@ -213,6 +224,10 @@ final class Discovery
                 $relative,
                 var_export($output, true),
             ));
+        }
+
+        if ($classBased) {
+            return ClassDiscovery::definitionsFromClasses($classNames, $relative);
         }
 
         if ($result instanceof TestDefinition) {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Selection;
 
+use Kaly\Tests\Definition\TestFile;
 use Kaly\Tests\Definition\TestSource;
 use FilesystemIterator;
 use RecursiveDirectoryIterator;
@@ -201,8 +202,8 @@ final class ChangedSelector
         foreach ($changes as $change) {
             $path = $change->path;
             $oldPath = $change->oldPath;
-            $isTestFile = str_ends_with($path, '.test.php');
-            $oldIsTestFile = $oldPath !== null && str_ends_with($oldPath, '.test.php');
+            $isTestFile = TestFile::isTest($path);
+            $oldIsTestFile = $oldPath !== null && TestFile::isTest($oldPath);
 
             // Runner-local state lives in .kaly-tests/. An untracked artifact
             // must not turn the next --changed run into a full run.
@@ -230,7 +231,7 @@ final class ChangedSelector
                 // the non-test path. This is the same union rule as every
                 // other rename, not a source-specific full-run exception.
                 foreach ($this->changeEndpoints($oldPath, $path) as $impactPath) {
-                    if (!str_ends_with($impactPath, '.test.php')) {
+                    if (!TestFile::isTest($impactPath)) {
                         if ($change->status === Change::RENAMED) {
                             $selectNonTestImpact($impactPath);
                         }
@@ -238,7 +239,7 @@ final class ChangedSelector
                         continue;
                     }
 
-                    // A `*.test.php` path outside the test inventory is not a
+                    // A test file path outside the test inventory is not a
                     // runnable definition. It can still be a fixture or other
                     // support input; an explicit map is what gives that input
                     // a narrower impact than the conservative fallback.
@@ -345,7 +346,7 @@ final class ChangedSelector
         if ($change->status === Change::RENAMED) {
             $invalidRename = null;
 
-            if (!str_ends_with($change->path, '.test.php')) {
+            if (!TestFile::isTest($change->path)) {
                 $invalidRename = 'Test file renamed to a non-test file: ';
             } elseif (!in_array($change->path, $inventory, true)) {
                 $invalidRename = 'Test file renamed outside the configured test directories: ';
@@ -786,7 +787,7 @@ final class ChangedSelector
                     continue;
                 }
 
-                if (!$file->isFile() || !str_ends_with($file->getFilename(), '.test.php')) {
+                if (!$file->isFile() || !TestFile::isTest($file->getFilename())) {
                     continue;
                 }
 

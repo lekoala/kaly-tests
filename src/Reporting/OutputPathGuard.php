@@ -6,6 +6,7 @@ namespace Kaly\Tests\Reporting;
 
 use FilesystemIterator;
 use InvalidArgumentException;
+use Kaly\Tests\Definition\TestFile;
 use Kaly\Tests\Definition\TestSource;
 use Kaly\Tests\Filesystem\AtomicFileWriter;
 use Kaly\Tests\Selection\GitChanges;
@@ -155,7 +156,7 @@ final class OutputPathGuard
             $absolute = $this->absolute($path);
 
             if (is_file($absolute)) {
-                if (str_ends_with($absolute, '.test.php')) {
+                if (TestFile::isTest($absolute)) {
                     $files[] = $absolute;
                 }
 
@@ -180,7 +181,7 @@ final class OutputPathGuard
 
                     $pathname = $this->normalizePath($file->getPathname());
 
-                    if (str_ends_with($pathname, '.test.php')) {
+                    if (TestFile::isTest($pathname)) {
                         $files[] = $pathname;
                     }
                 }

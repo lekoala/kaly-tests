@@ -101,9 +101,9 @@ function removePath(string $path): void
     rmdir($path);
 }
 
-function expectDiscoveryError(string $code, string $needle): void
+function expectDiscoveryError(string $code, string $needle, string $filename = 'test.test.php'): void
 {
-    $directory = fixture($code);
+    $directory = fixture($code, $filename);
 
     try {
         (new Discovery())->discover([$directory], $directory);
@@ -199,9 +199,9 @@ function runCode(string $code, ResourceDefinitions $resources): array
     return [$planning, $result];
 }
 
-function planError(string $code, ResourceDefinitions $resources, string $needle): void
+function planError(string $code, ResourceDefinitions $resources, string $needle, string $filename = 'test.test.php'): void
 {
-    $directory = fixture($code);
+    $directory = fixture($code, $filename);
     $tests = (new Discovery())->discover([$directory], $directory);
     $planning = (new Planner($resources))->planAll($tests);
 
@@ -316,6 +316,644 @@ expectDiscoveryError('return [];', 'returned no definitions');
 // ---------------------------------------------------------------------------
 
 $resourceSet = resources();
+
+// ---------------------------------------------------------------------------
+// Class-based object model
+// ---------------------------------------------------------------------------
+
+$objectDirectory = fixture(<<<'PHP'
+use Kaly\Tests\Dataset;
+use Kaly\Tests\Skip;
+use Kaly\Tests\Test;
+use Kaly\Tests\TestCase;
+use Kaly\Tests\Smoke\Tracked;
+
+use function Kaly\Tests\expect;
+
+abstract class ContractObjectFixtureBase extends TestCase
+{
+    public function testInheritedContract(): void
+    {
+        expect($this->contractValue())->toBe(7);
+    }
+
+    protected function contractValue(): int
+    {
+        return 7;
+    }
+}
+
+final class ContractObjectFixture extends ContractObjectFixtureBase
+{
+    public static int $instances = 0;
+
+    public function __construct()
+    {
+        self::$instances++;
+    }
+
+    public function testConvention(Tracked $tracked): void
+    {
+        expect($tracked)->toBeInstanceOf(Tracked::class);
+    }
+
+    #[Test('named object scenario')]
+    #[Dataset(['low' => [1], 'high' => [2]])]
+    public function datasetMethod(int $value): void
+    {
+        expect($value)->toBeGreaterThan(0);
+    }
+
+    #[Test]
+    #[Skip('object skip')]
+    public function skippedMethod(): void
+    {
+        expect(true)->toBeTrue();
+    }
+}
+PHP, 'ContractObjectTest.php');
+file_put_contents($objectDirectory . '/SkippedObjectTest.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Tests\Skip;
+use Kaly\Tests\TestCase;
+
+use function Kaly\Tests\expect;
+
+#[Skip('object class skip')]
+final class SkippedObjectTest extends TestCase
+{
+    public function testSkippedByClass(): void
+    {
+        expect(true)->toBeTrue();
+    }
+}
+PHP);
+
+$objectTests = (new Discovery())->discover([$objectDirectory], $objectDirectory);
+$objectPlanning = (new Planner($resourceSet))->planAll($objectTests);
+$objectResult = (new Runner($resourceSet))->run($objectPlanning->plans);
+
+checkSame(0, count($objectPlanning->errors), 'Class-based tests plan without error.');
+checkSame(6, count($objectResult->results), 'Class-based discovery includes conventional, named, dataset, inherited and skipped cases.');
+
+$objectById = [];
+foreach ($objectResult->results as $case) {
+    $objectById[$case->id] = $case;
+}
+
+checkSame(TestStatus::Passed, $objectById['ContractObjectTest.php::ContractObjectFixture::testConvention']->status, 'A conventional object method passes with resource injection.');
+checkSame(TestStatus::Passed, $objectById['ContractObjectTest.php::ContractObjectFixture::testInheritedContract']->status, 'An inherited object method passes.');
+checkSame(TestStatus::Passed, $objectById['ContractObjectTest.php::named object scenario::low']->status, 'A named object dataset case passes.');
+checkSame(TestStatus::Passed, $objectById['ContractObjectTest.php::named object scenario::high']->status, 'The second object dataset case passes.');
+checkSame(TestStatus::Skipped, $objectById['ContractObjectTest.php::ContractObjectFixture::skippedMethod']->status, 'A #[Skip] object method is skipped.');
+checkSame('object skip', $objectById['ContractObjectTest.php::ContractObjectFixture::skippedMethod']->message, 'A #[Skip] object method keeps its reason.');
+checkSame(TestStatus::Skipped, $objectById['SkippedObjectTest.php::SkippedObjectTest::testSkippedByClass']->status, 'A #[Skip] object class skips its methods.');
+checkSame('object class skip', $objectById['SkippedObjectTest.php::SkippedObjectTest::testSkippedByClass']->message, 'A #[Skip] object class keeps its reason.');
+checkSame(4, \ContractObjectFixture::$instances, 'A fresh object instance is created for every executed case, including dataset rows, and none for a static skip.');
+
+$coexistDirectory = fixture(<<<'PHP'
+return [
+    \Kaly\Tests\test('functional coexistence', function (): void {
+        \Kaly\Tests\expect(1)->toBe(1);
+    }),
+];
+PHP, 'functional.test.php');
+file_put_contents($coexistDirectory . '/CoexistingObjectTest.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Tests\TestCase;
+
+use function Kaly\Tests\expect;
+
+final class CoexistingObjectTest extends TestCase
+{
+    public function testObjectCoexistence(): void
+    {
+        expect(2)->toBe(2);
+    }
+}
+PHP);
+
+$coexistingTests = (new Discovery())->discover([$coexistDirectory], $coexistDirectory);
+checkSame(2, count($coexistingTests), 'Functional and object test files coexist in one inventory.');
+checkSame('CoexistingObjectTest.php::CoexistingObjectTest::testObjectCoexistence', $coexistingTests[0]->id, 'Object discovery uses the file, class and method identity by default.');
+checkSame('functional.test.php::functional coexistence', $coexistingTests[1]->id, 'Functional discovery keeps its existing identity.');
+
+expectDiscoveryError(<<<'PHP'
+use Kaly\Tests\TestCase;
+
+use function Kaly\Tests\expect;
+
+final class StaticObjectFixture extends TestCase
+{
+    public static function testStatic(): void
+    {
+        expect(true)->toBeTrue();
+    }
+}
+PHP, 'must be an instance method', 'StaticObjectTest.php');
+
+expectDiscoveryError(<<<'PHP'
+use Kaly\Tests\TestCase;
+
+use function Kaly\Tests\expect;
+
+final class PrivateObjectFixture extends TestCase
+{
+    private function testPrivate(): void
+    {
+        expect(true)->toBeTrue();
+    }
+}
+PHP, 'must be public', 'PrivateObjectTest.php');
+
+expectDiscoveryError(<<<'PHP'
+use Kaly\Tests\TestCase;
+
+final class EmptyObjectFixture extends TestCase
+{
+}
+PHP, 'does not declare any test method', 'EmptyObjectTest.php');
+
+expectDiscoveryError(<<<'PHP'
+final class NotATestCaseFixture
+{
+}
+PHP, 'does not declare a concrete Kaly\\Tests\\TestCase subclass', 'NotATestCaseTest.php');
+
+planError(<<<'PHP'
+use Kaly\Tests\TestCase;
+use Kaly\Tests\Smoke\Tracked;
+
+use function Kaly\Tests\expect;
+
+final class ConstructorObjectFixture extends TestCase
+{
+    public function __construct(Tracked $tracked)
+    {
+    }
+
+    public function testConstructorInjection(): void
+    {
+        expect(true)->toBeTrue();
+    }
+}
+PHP, $resourceSet, 'Constructor injection is not supported', 'ConstructorObjectTest.php');
+
+$constructorLifecycleDirectory = fixture(<<<'PHP'
+use Kaly\Tests\TestCase;
+use Kaly\Tests\Smoke\Tracked;
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\skip;
+
+final class ConstructorAssertionFixture extends TestCase
+{
+    public function __construct()
+    {
+        expect(true)->toBeTrue();
+    }
+
+    public function testWithoutAssertion(): void
+    {
+    }
+}
+
+final class ConstructorFailureFixture extends TestCase
+{
+    public function __construct()
+    {
+        expect(1)->toBe(2);
+    }
+
+    public function testNeverRuns(Tracked $tracked): void
+    {
+        expect(true)->toBeTrue();
+    }
+}
+
+final class ConstructorSkipFixture extends TestCase
+{
+    public function __construct()
+    {
+        skip('constructor');
+    }
+
+    public function testNeverRuns(): void
+    {
+        expect(true)->toBeTrue();
+    }
+}
+PHP, 'ConstructorLifecycleTest.php');
+$trackedReleasedBeforeConstruction = \Kaly\Tests\Smoke\Tracked::$released;
+$constructorLifecycleTests = (new Discovery())->discover([$constructorLifecycleDirectory], $constructorLifecycleDirectory);
+$constructorLifecyclePlanning = (new Planner($resourceSet))->planAll($constructorLifecycleTests);
+$constructorLifecycleResult = (new Runner($resourceSet))->run($constructorLifecyclePlanning->plans);
+$constructorLifecycleById = [];
+
+foreach ($constructorLifecycleResult->results as $case) {
+    $constructorLifecycleById[$case->id] = $case;
+}
+
+$constructorAssertionCase = $constructorLifecycleById['ConstructorLifecycleTest.php::ConstructorAssertionFixture::testWithoutAssertion'];
+checkSame(TestStatus::Risky, $constructorAssertionCase->status, 'A constructor assertion does not satisfy the test-body assertion requirement.');
+checkSame('No assertion was executed.', $constructorAssertionCase->message, 'The assertion-free object method remains risky after construction.');
+$constructorFailureCase = $constructorLifecycleById['ConstructorLifecycleTest.php::ConstructorFailureFixture::testNeverRuns'];
+checkSame(TestStatus::Failed, $constructorFailureCase->status, 'A constructor assertion failure fails before the method body.');
+checkSame(null, $constructorFailureCase->failureKind, 'A constructor assertion is neither a method-body nor resource assertion.');
+checkSame($trackedReleasedBeforeConstruction + 1, \Kaly\Tests\Smoke\Tracked::$released, 'Resources acquired before a constructor failure are still cleaned up.');
+$constructorSkipCase = $constructorLifecycleById['ConstructorLifecycleTest.php::ConstructorSkipFixture::testNeverRuns'];
+checkSame(TestStatus::Error, $constructorSkipCase->status, 'A constructor cannot dynamically skip a test case.');
+check(str_contains($constructorSkipCase->message, 'skip() is not allowed outside the test body'), 'The constructor skip diagnostic is explicit.');
+
+$functionScopedDirectory = fixture(<<<'PHP'
+use Kaly\Tests\TestCase;
+
+use function Kaly\Tests\expect;
+
+function makeFunctionScopedFixture(): object
+{
+    class FunctionScopedLocalFixture extends TestCase
+    {
+        public function testLocalDeclarationIsNotATest(): void
+        {
+            expect(true)->toBeTrue();
+        }
+    }
+
+    return new FunctionScopedLocalFixture();
+}
+
+makeFunctionScopedFixture();
+
+final class FunctionScopedObjectFixture extends TestCase
+{
+    public function testFunctionScopedHelperIsIgnored(): void
+    {
+        expect(true)->toBeTrue();
+    }
+}
+PHP, 'FunctionScopedObjectTest.php');
+$functionScopedTests = (new Discovery())->discover([$functionScopedDirectory], $functionScopedDirectory);
+checkSame(1, count($functionScopedTests), 'A function-scoped helper class is excluded from object discovery.');
+checkSame('FunctionScopedObjectTest.php::FunctionScopedObjectFixture::testFunctionScopedHelperIsIgnored', $functionScopedTests[0]->id, 'The concrete object test is still discovered beside a function-scoped helper.');
+
+$conditionalClassDirectory = fixture(<<<'PHP'
+use Kaly\Tests\TestCase;
+
+use function Kaly\Tests\expect;
+
+if (PHP_VERSION_ID >= 80300) {
+    final class ConditionalObjectFixture extends TestCase
+    {
+        public function testConditionalClassIsDiscoveredOnce(): void
+        {
+            expect(true)->toBeTrue();
+        }
+    }
+} else {
+    final class ConditionalObjectFixture extends TestCase
+    {
+        public function testConditionalClassIsDiscoveredOnce(): void
+        {
+            expect(true)->toBeTrue();
+        }
+    }
+}
+PHP, 'ConditionalObjectTest.php');
+$conditionalClassTests = (new Discovery())->discover([$conditionalClassDirectory], $conditionalClassDirectory);
+checkSame(1, count($conditionalClassTests), 'Alternative conditional declarations of one class are deduplicated.');
+checkSame('ConditionalObjectTest.php::ConditionalObjectFixture::testConditionalClassIsDiscoveredOnce', $conditionalClassTests[0]->id, 'The runtime conditional object test is discovered.');
+
+$objectCliDirectory = fixture(<<<'PHP'
+use Kaly\Tests\Dataset;
+use Kaly\Tests\Test;
+use Kaly\Tests\TestCase;
+
+use function Kaly\Tests\expect;
+
+final class AliasObjectFixture extends TestCase
+{
+    #[Test('custom object scenario')]
+    #[Dataset(['low' => [1], 'high' => [2]])]
+    public function named(int $value): void
+    {
+        expect($value)->toBeGreaterThan(0);
+    }
+
+    public function testLineTarget(): void
+    {
+        expect(3)->toBe(3);
+    }
+}
+PHP, 'AliasObjectTest.php');
+
+$objectAliasRun = cli([
+    '--tests=' . $objectCliDirectory,
+    '--id=' . $objectCliDirectory . '/AliasObjectTest.php::AliasObjectFixture::named::low',
+]);
+checkSame(0, $objectAliasRun['exit'], 'An object method alias selects one exact dataset case.');
+check(str_contains($objectAliasRun['stdout'], 'custom object scenario::low'), 'The object alias resolves to the canonical scenario case.');
+check(!str_contains($objectAliasRun['stdout'], 'custom object scenario::high'), 'The object alias does not widen to other dataset cases.');
+
+$objectAliasBaseRun = cli([
+    '--tests=' . $objectCliDirectory,
+    '--id=' . $objectCliDirectory . '/AliasObjectTest.php::AliasObjectFixture::named',
+]);
+checkSame(0, $objectAliasBaseRun['exit'], 'An object method alias without a case suffix selects its dataset.');
+check(str_contains($objectAliasBaseRun['stdout'], 'custom object scenario::low'), 'The object base alias keeps the first dataset case.');
+check(str_contains($objectAliasBaseRun['stdout'], 'custom object scenario::high'), 'The object base alias keeps every dataset case.');
+
+$lineTarget = null;
+foreach (file($objectCliDirectory . '/AliasObjectTest.php') ?: [] as $lineNumber => $lineContents) {
+    if (str_contains($lineContents, 'function testLineTarget')) {
+        $lineTarget = $lineNumber + 1;
+        break;
+    }
+}
+check(is_int($lineTarget), 'The object method line can be located for targeted selection.');
+$objectLineRun = cli([
+    '--tests=' . $objectCliDirectory,
+    $objectCliDirectory . '/AliasObjectTest.php:' . $lineTarget,
+]);
+checkSame(0, $objectLineRun['exit'], 'A FILE:LINE target selects an object method.');
+check(str_contains($objectLineRun['stdout'], 'AliasObjectFixture::testLineTarget'), 'The object FILE:LINE target executes the containing method.');
+check(!str_contains($objectLineRun['stdout'], 'custom object scenario'), 'The object FILE:LINE target does not widen to other methods.');
+
+$objectFileRun = cli([
+    '--tests=' . $objectCliDirectory,
+    $objectCliDirectory . '/AliasObjectTest.php',
+]);
+checkSame(0, $objectFileRun['exit'], 'A positional FILE target selects an object test file.');
+check(str_contains($objectFileRun['stdout'], 'custom object scenario::low'), 'The object FILE target includes dataset cases.');
+check(str_contains($objectFileRun['stdout'], 'AliasObjectFixture::testLineTarget'), 'The object FILE target includes conventional methods.');
+
+$objectCollisionDirectory = fixture(<<<'PHP'
+use Kaly\Tests\Dataset;
+use Kaly\Tests\Test;
+use Kaly\Tests\TestCase;
+
+use function Kaly\Tests\expect;
+
+final class AliasCollisionFixture extends TestCase
+{
+    #[Test('foo::bar')]
+    public function first(): void
+    {
+        expect(true)->toBeTrue();
+    }
+
+    #[Test('foo')]
+    #[Dataset(['bar' => []])]
+    public function second(): void
+    {
+        expect(true)->toBeTrue();
+    }
+}
+PHP, 'AliasCollisionTest.php');
+$objectCollisionRun = cli([
+    '--tests=' . $objectCollisionDirectory,
+    '--id=' . $objectCollisionDirectory . '/AliasCollisionTest.php::AliasCollisionFixture::second::bar',
+]);
+checkSame(2, $objectCollisionRun['exit'], 'An object alias resolving to a colliding canonical identity is rejected.');
+check(str_contains($objectCollisionRun['stderr'], 'Ambiguous exact identity'), 'The colliding object alias diagnostic is explicit.');
+check(!str_contains($objectCollisionRun['stdout'], 'PASSED'), 'The colliding object alias does not execute another method.');
+
+$crossFileDirectory = fixture(<<<'PHP'
+    use Kaly\Tests\TestCase;
+
+    require_once __DIR__ . '/Support/CrossFileContractTestCase.php';
+
+    final class CrossFileMemoryCacheTest extends CrossFileContractTestCase
+    {
+        protected function expectedValue(): int
+        {
+            return 11;
+        }
+    }
+    PHP, 'MemoryCacheTest.php');
+mkdir($crossFileDirectory . '/Support');
+file_put_contents($crossFileDirectory . '/Support/CrossFileContractTestCase.php', <<<'PHP'
+    <?php
+    declare(strict_types=1);
+
+    use Kaly\Tests\TestCase;
+
+    use function Kaly\Tests\expect;
+
+    abstract class CrossFileContractTestCase extends TestCase
+    {
+        abstract protected function expectedValue(): int;
+
+        public function testInheritedContract(): void
+        {
+            expect($this->expectedValue())->toBe(11);
+        }
+    }
+    PHP);
+file_put_contents($crossFileDirectory . '/RedisCacheTest.php', <<<'PHP'
+    <?php
+    declare(strict_types=1);
+
+    use Kaly\Tests\TestCase;
+
+    require_once __DIR__ . '/Support/CrossFileContractTestCase.php';
+
+    final class CrossFileRedisCacheTest extends CrossFileContractTestCase
+    {
+        protected function expectedValue(): int
+        {
+            return 11;
+        }
+    }
+    PHP);
+
+$crossFileTests = (new Discovery())->discover([$crossFileDirectory], $crossFileDirectory);
+checkSame(2, count($crossFileTests), 'Discovery loads concrete tests using one cross-file support contract.');
+checkSame(
+    [
+        'MemoryCacheTest.php::CrossFileMemoryCacheTest::testInheritedContract',
+        'RedisCacheTest.php::CrossFileRedisCacheTest::testInheritedContract',
+    ],
+    array_map(static fn($test): string => $test->id, $crossFileTests),
+    'Cross-file inherited methods keep the identity of their implementation files.',
+);
+
+$isolatedObjectRun = cli([
+    '--tests=' . $crossFileDirectory,
+    $crossFileDirectory . '/MemoryCacheTest.php',
+]);
+checkSame(0, $isolatedObjectRun['exit'], 'An isolated object test explicitly loads its cross-file parent.');
+check(
+    str_contains($isolatedObjectRun['stdout'], 'CrossFileMemoryCacheTest::testInheritedContract'),
+    'The isolated child executes the inherited contract.',
+);
+check(
+    !str_contains($isolatedObjectRun['stdout'], 'CrossFileRedisCacheTest::testInheritedContract'),
+    'The isolated child does not load the sibling implementation.',
+);
+
+$crossFileJsonPath = $crossFileDirectory . '/parallel.json';
+$parallelObjectRun = cli([
+    '--tests=' . $crossFileDirectory,
+    '--workers=2',
+    '--json=' . $crossFileJsonPath,
+]);
+checkSame(0, $parallelObjectRun['exit'], 'Workers reconstruct object tests with a cross-file parent.');
+$crossFileJson = json_decode((string) file_get_contents($crossFileJsonPath), true);
+checkSame(2, $crossFileJson['workerCount'] ?? null, 'The cross-file object run uses two workers.');
+checkSame(2, $crossFileJson['totals']['passed'] ?? null, 'Both cross-file object implementations pass in parallel.');
+
+$memoryCase = null;
+
+foreach ($crossFileJson['tests'] ?? [] as $case) {
+    if (str_ends_with($case['id'] ?? '', 'MemoryCacheTest.php::CrossFileMemoryCacheTest::testInheritedContract')) {
+        $memoryCase = $case;
+    }
+}
+
+check(is_array($memoryCase), 'The parallel object JSON contains the memory implementation case.');
+checkSame('method', $memoryCase['declarationKind'] ?? null, 'Object JSON exposes a method declaration kind.');
+checkSame('CrossFileMemoryCacheTest', $memoryCase['class'] ?? null, 'Object JSON exposes the concrete test class.');
+checkSame('testInheritedContract', $memoryCase['method'] ?? null, 'Object JSON exposes the test method.');
+checkSame(
+    'CrossFileMemoryCacheTest::testInheritedContract',
+    $memoryCase['name'] ?? null,
+    'Object JSON exposes the declaration name.',
+);
+
+$preloadDirectory = fixture(<<<'PHP'
+    use Kaly\Tests\TestCase;
+
+    use function Kaly\Tests\expect;
+
+    final class AlreadyAutoloadedObjectTest extends TestCase
+    {
+        public function testAlreadyLoaded(): void
+        {
+            expect(true)->toBeTrue();
+        }
+    }
+    PHP, 'PreloadedObjectTest.php');
+file_put_contents(
+    $preloadDirectory . '/bootstrap.php',
+    "<?php\ndeclare(strict_types=1);\n\nrequire_once __DIR__ . '/PreloadedObjectTest.php';\n",
+);
+$preloadedObjectRun = cli([
+    '--tests=' . $preloadDirectory,
+    '--bootstrap=' . $preloadDirectory . '/bootstrap.php',
+]);
+checkSame(
+    0,
+    $preloadedObjectRun['exit'],
+    'Discovery accepts an object test file already loaded by the project autoloader or bootstrap.',
+);
+
+$autoloadedContractDirectory = fixture(<<<'PHP'
+    final class AutoloadedMemoryCacheTest extends AutoloadedContractTestCase
+    {
+        protected function expectedValue(): int
+        {
+            return 12;
+        }
+    }
+    PHP, 'AutoloadMemoryCacheTest.php');
+mkdir($autoloadedContractDirectory . '/Support');
+file_put_contents($autoloadedContractDirectory . '/Support/AutoloadedContractTestCase.php', <<<'PHP'
+    <?php
+    declare(strict_types=1);
+
+    use Kaly\Tests\TestCase;
+
+    use function Kaly\Tests\expect;
+
+    abstract class AutoloadedContractTestCase extends TestCase
+    {
+        abstract protected function expectedValue(): int;
+
+        public function testAutoloadedContract(): void
+        {
+            expect($this->expectedValue())->toBe(12);
+        }
+    }
+    PHP);
+file_put_contents($autoloadedContractDirectory . '/autoload.php', <<<'PHP'
+    <?php
+    declare(strict_types=1);
+
+    spl_autoload_register(static function (string $class): void {
+        if ($class === 'AutoloadedContractTestCase') {
+            require_once __DIR__ . '/Support/AutoloadedContractTestCase.php';
+        }
+    });
+
+    // Simulate a parent already loaded through the project autoloader before
+    // discovery starts.
+    class_exists('AutoloadedContractTestCase');
+    PHP);
+$autoloadedContractRun = cli([
+    '--tests=' . $autoloadedContractDirectory,
+    '--bootstrap=' . $autoloadedContractDirectory . '/autoload.php',
+    $autoloadedContractDirectory . '/AutoloadMemoryCacheTest.php',
+]);
+checkSame(
+    0,
+    $autoloadedContractRun['exit'],
+    'An isolated object test resolves a parent already loaded through the project autoloader.',
+);
+check(
+    str_contains($autoloadedContractRun['stdout'], 'AutoloadedMemoryCacheTest::testAutoloadedContract'),
+    'The autoloaded parent contract executes through its concrete child.',
+);
+
+expectDiscoveryError(<<<'PHP'
+    use Kaly\Tests\TestCase;
+
+    abstract class AbstractOnlyObjectTest extends TestCase
+    {
+        public function testContract(): void
+        {
+        }
+    }
+    PHP, 'declares only abstract TestCase classes', 'AbstractOnlyTest.php');
+
+$sharedParentDirectory = fixture(<<<'PHP'
+    use Kaly\Tests\TestCase;
+
+    require_once __DIR__ . '/SharedContractTest.php';
+
+    final class SharedParentImplementationTest extends SharedContractTest
+    {
+    }
+    PHP, 'ImplementationTest.php');
+file_put_contents($sharedParentDirectory . '/SharedContractTest.php', <<<'PHP'
+    <?php
+    declare(strict_types=1);
+
+    use Kaly\Tests\TestCase;
+
+    abstract class SharedContractTest extends TestCase
+    {
+        public function testSharedContract(): void
+        {
+        }
+    }
+    PHP);
+
+try {
+    (new Discovery())->discover([$sharedParentDirectory], $sharedParentDirectory);
+    check(false, 'A shared parent declared in another test file must be rejected.');
+} catch (DiscoveryError $exception) {
+    check(
+        str_contains($exception->getMessage(), 'another *Test.php file'),
+        'A cross-test-file parent is rejected with an explicit discovery error.',
+    );
+}
 
 planError(
     'return [\Kaly\Tests\test("unregistered", function (\Kaly\Tests\Smoke\Unknown $unknown): void {})];',
@@ -1394,6 +2032,10 @@ check(
     in_array('Kaly\Tests\Examples\TempDirectory', $temporaryCase['resources'] ?? [], true),
     'The JSON report lists resources acquired before cleanup.',
 );
+checkSame('closure', $temporaryCase['declarationKind'] ?? null, 'Functional JSON exposes a closure declaration kind.');
+check(array_key_exists('class', $temporaryCase) && $temporaryCase['class'] === null, 'Functional JSON exposes no test class.');
+check(array_key_exists('method', $temporaryCase) && $temporaryCase['method'] === null, 'Functional JSON exposes no test method.');
+checkSame('Temporary directory receives a file', $temporaryCase['name'] ?? null, 'Functional JSON exposes the declaration name.');
 unlink($jsonPath);
 
 $reportDirectory = sys_get_temp_dir() . '/kaly-report-dir-' . bin2hex(random_bytes(6));

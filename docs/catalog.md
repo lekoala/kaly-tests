@@ -87,6 +87,23 @@ return [
 ];
 ```
 
+A class-based implementation uses the same exact scenario name through
+`#[Test]`:
+
+```php
+use Kaly\Tests\Test;
+use Kaly\Tests\TestCase;
+
+final class CustomerListTest extends TestCase
+{
+    #[Test('Q04')]
+    public function htmlAndJsonEquivalence(DemoApp $demo): void
+    {
+        // Verify the documented behavior.
+    }
+}
+```
+
 The catalog owns the canonical title. Do not duplicate it in the definition
 name. Execution identities remain unchanged:
 
@@ -239,6 +256,10 @@ Text plans include a `catalog:` line. Plan and run JSON add an optional
 ```json
 {
     "id": "tests/Customers.test.php::Q04",
+    "declarationKind": "closure",
+    "class": null,
+    "method": null,
+    "name": "Q04",
     "catalog": {
         "id": "Q04",
         "title": "HTML and JSON equivalence"
@@ -284,7 +305,11 @@ are unchanged.
                 {
                     "id": "tests/Customers.test.php::Q04",
                     "file": "tests/Customers.test.php",
-                    "line": 42
+                    "line": 42,
+                    "declarationKind": "closure",
+                    "class": null,
+                    "method": null,
+                    "name": "Q04"
                 }
             ]
         }
@@ -293,6 +318,13 @@ are unchanged.
     "diagnostics": []
 }
 ```
+
+Implementation and uncataloged entries expose the same declaration
+instrumentation as plan and run JSON: `declarationKind` is `closure` or
+`method`, `class` and `method` identify a class-based test (`null` for a
+functional closure), and `name` is the definition name after a custom
+`#[Test]` rename. These fields do not participate in scenario or execution
+identity.
 
 `implemented` and `missing` are implementation-inventory statuses, not test
 execution statuses. When discovery or planning fails, the report is explicitly

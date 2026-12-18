@@ -1,8 +1,8 @@
 # Getting started
 
 Kaly Tests is a PHP library with a Composer binary, not a framework bootstrap.
-A test file returns definitions; dependencies are declared explicitly rather
-than prepared globally.
+A functional test file returns definitions and a class-based file declares test
+methods; dependencies are declared explicitly rather than prepared globally.
 
 ## Installation
 
@@ -71,9 +71,44 @@ Timings vary; the line format is stable enough for humans, not a machine
 contract. Fast cases like this one do not appear in `Slowest cases` because the
 default performance threshold is 100 ms.
 
-The default test directory is `tests`. The runner discovers files ending in
-`.test.php`, recursively, in sorted order. A file may return one
-`TestDefinition` or a list of them.
+The default test directory is `tests`. The runner discovers functional files
+ending in `.test.php` and class-based files ending in `*Test.php`, recursively,
+in sorted order. A functional file may return one `TestDefinition` or a list of
+them.
+
+## Choose the declaration style
+
+Functional `.test.php` files are the default. For teams that prefer PHP class
+syntax, a `*Test.php` file can extend `TestCase` while keeping the same
+resource injection, datasets, assertions, selection and reporting:
+
+```php
+use Kaly\Tests\Dataset;
+use Kaly\Tests\Test;
+use Kaly\Tests\TestCase;
+
+use function Kaly\Tests\expect;
+
+final class IntervalTest extends TestCase
+{
+    #[Test('12:30 lunch')]
+    #[Dataset(['lunch' => [12, 30]])]
+    public function lunch(int $hour, int $minute): void
+    {
+        expect(DateTimeImmutable::createFromFormat('H:i', sprintf('%02d:%02d', $hour, $minute))->format('H:i'))
+            ->toBe('12:30');
+    }
+}
+```
+
+The object form is a declaration style, not a PHPUnit compatibility layer.
+There is no assertion API on `TestCase`, no `setUp()` or `tearDown()`, no
+constructor injection and no container access. Keep dependencies on the test
+method signature. PHPUnit also uses the `*Test.php` convention, so keep the
+two runners' inventories in separate directories or pass an explicit
+`--tests=DIR` scope during progressive adoption. Read
+[Writing tests](writing-tests.md#class-based-definitions) for identity,
+inheritance and isolation rules.
 
 ## Resource definitions
 

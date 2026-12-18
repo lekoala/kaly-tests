@@ -19,6 +19,7 @@ final class JsonReporter
      * @param array<string, float> $phases
      * @param array{selection: string, inventoryRestricted: bool, filtered: bool}|null $scope
      * @param array<string, array{id: string, title: string}|null>|null $catalogMetadata
+     * @param array<string, array{declarationKind: string, class: ?string, method: ?string, name: string}>|null $declarationMetadata
      */
     public function document(
         RunResult $result,
@@ -28,6 +29,7 @@ final class JsonReporter
         ?string $emptyReason = null,
         ?string $root = null,
         ?array $catalogMetadata = null,
+        ?array $declarationMetadata = null,
     ): array {
         $totals = $result->counts();
         $totals['assertions'] = $result->assertions();
@@ -69,6 +71,7 @@ final class JsonReporter
                 'cleanupMs' => $case->cleanupMs,
                 'resources' => $case->resources,
                 'workerId' => $case->workerId,
+                ...($declarationMetadata[$case->id] ?? []),
                 ...($catalogMetadata === null ? [] : ['catalog' => $catalogMetadata[$case->id] ?? null]),
             ], $result->results),
         ];
