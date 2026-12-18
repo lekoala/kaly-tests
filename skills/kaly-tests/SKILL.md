@@ -39,7 +39,10 @@ midnight may not exist. Read the installed `writing-tests.md` for examples.
   object form, expose public instance methods named `test*` or marked with
   `#[Test]`, use `#[Dataset]` for static rows and request resources through
   typed method parameters. Do not use constructor injection, container access,
-  setup hooks or assertions on `TestCase`. Keep application boot, fixture setup
+  setup hooks or assertions on `TestCase`. Keep shared abstract contracts in
+  the same test file or in support files outside the `*Test.php` convention,
+  loaded by autoload or explicit `require_once`; do not place a shared parent
+  in another `*Test.php` file. Keep application boot, fixture setup
   and acquisition in the resource lifecycle so the runner can discover and plan
   tests without them.
 - Use `Scope::Test` for mutable case state and `Scope::Worker` for preparation

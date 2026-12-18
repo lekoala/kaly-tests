@@ -568,6 +568,237 @@ checkSame(0, $objectFileRun['exit'], 'A positional FILE target selects an object
 check(str_contains($objectFileRun['stdout'], 'custom object scenario::low'), 'The object FILE target includes dataset cases.');
 check(str_contains($objectFileRun['stdout'], 'AliasObjectFixture::testLineTarget'), 'The object FILE target includes conventional methods.');
 
+$crossFileDirectory = fixture(<<<'PHP'
+    use Kaly\Tests\TestCase;
+
+    require_once __DIR__ . '/Support/CrossFileContractTestCase.php';
+
+    final class CrossFileMemoryCacheTest extends CrossFileContractTestCase
+    {
+        protected function expectedValue(): int
+        {
+            return 11;
+        }
+    }
+    PHP, 'MemoryCacheTest.php');
+mkdir($crossFileDirectory . '/Support');
+file_put_contents($crossFileDirectory . '/Support/CrossFileContractTestCase.php', <<<'PHP'
+    <?php
+    declare(strict_types=1);
+
+    use Kaly\Tests\TestCase;
+
+    use function Kaly\Tests\expect;
+
+    abstract class CrossFileContractTestCase extends TestCase
+    {
+        abstract protected function expectedValue(): int;
+
+        public function testInheritedContract(): void
+        {
+            expect($this->expectedValue())->toBe(11);
+        }
+    }
+    PHP);
+file_put_contents($crossFileDirectory . '/RedisCacheTest.php', <<<'PHP'
+    <?php
+    declare(strict_types=1);
+
+    use Kaly\Tests\TestCase;
+
+    require_once __DIR__ . '/Support/CrossFileContractTestCase.php';
+
+    final class CrossFileRedisCacheTest extends CrossFileContractTestCase
+    {
+        protected function expectedValue(): int
+        {
+            return 11;
+        }
+    }
+    PHP);
+
+$crossFileTests = (new Discovery())->discover([$crossFileDirectory], $crossFileDirectory);
+checkSame(2, count($crossFileTests), 'Discovery loads concrete tests using one cross-file support contract.');
+checkSame(
+    [
+        'MemoryCacheTest.php::CrossFileMemoryCacheTest::testInheritedContract',
+        'RedisCacheTest.php::CrossFileRedisCacheTest::testInheritedContract',
+    ],
+    array_map(static fn($test): string => $test->id, $crossFileTests),
+    'Cross-file inherited methods keep the identity of their implementation files.',
+);
+
+$isolatedObjectRun = cli([
+    '--tests=' . $crossFileDirectory,
+    $crossFileDirectory . '/MemoryCacheTest.php',
+]);
+checkSame(0, $isolatedObjectRun['exit'], 'An isolated object test explicitly loads its cross-file parent.');
+check(
+    str_contains($isolatedObjectRun['stdout'], 'CrossFileMemoryCacheTest::testInheritedContract'),
+    'The isolated child executes the inherited contract.',
+);
+check(
+    !str_contains($isolatedObjectRun['stdout'], 'CrossFileRedisCacheTest::testInheritedContract'),
+    'The isolated child does not load the sibling implementation.',
+);
+
+$crossFileJsonPath = $crossFileDirectory . '/parallel.json';
+$parallelObjectRun = cli([
+    '--tests=' . $crossFileDirectory,
+    '--workers=2',
+    '--json=' . $crossFileJsonPath,
+]);
+checkSame(0, $parallelObjectRun['exit'], 'Workers reconstruct object tests with a cross-file parent.');
+$crossFileJson = json_decode((string) file_get_contents($crossFileJsonPath), true);
+checkSame(2, $crossFileJson['workerCount'] ?? null, 'The cross-file object run uses two workers.');
+checkSame(2, $crossFileJson['totals']['passed'] ?? null, 'Both cross-file object implementations pass in parallel.');
+
+$memoryCase = null;
+
+foreach ($crossFileJson['tests'] ?? [] as $case) {
+    if (str_ends_with($case['id'] ?? '', 'MemoryCacheTest.php::CrossFileMemoryCacheTest::testInheritedContract')) {
+        $memoryCase = $case;
+    }
+}
+
+check(is_array($memoryCase), 'The parallel object JSON contains the memory implementation case.');
+checkSame('method', $memoryCase['declarationKind'] ?? null, 'Object JSON exposes a method declaration kind.');
+checkSame('CrossFileMemoryCacheTest', $memoryCase['class'] ?? null, 'Object JSON exposes the concrete test class.');
+checkSame('testInheritedContract', $memoryCase['method'] ?? null, 'Object JSON exposes the test method.');
+checkSame(
+    'CrossFileMemoryCacheTest::testInheritedContract',
+    $memoryCase['name'] ?? null,
+    'Object JSON exposes the declaration name.',
+);
+
+$preloadDirectory = fixture(<<<'PHP'
+    use Kaly\Tests\TestCase;
+
+    use function Kaly\Tests\expect;
+
+    final class AlreadyAutoloadedObjectTest extends TestCase
+    {
+        public function testAlreadyLoaded(): void
+        {
+            expect(true)->toBeTrue();
+        }
+    }
+    PHP, 'PreloadedObjectTest.php');
+file_put_contents(
+    $preloadDirectory . '/bootstrap.php',
+    "<?php\ndeclare(strict_types=1);\n\nrequire_once __DIR__ . '/PreloadedObjectTest.php';\n",
+);
+$preloadedObjectRun = cli([
+    '--tests=' . $preloadDirectory,
+    '--bootstrap=' . $preloadDirectory . '/bootstrap.php',
+]);
+checkSame(
+    0,
+    $preloadedObjectRun['exit'],
+    'Discovery accepts an object test file already loaded by the project autoloader or bootstrap.',
+);
+
+$autoloadedContractDirectory = fixture(<<<'PHP'
+    final class AutoloadedMemoryCacheTest extends AutoloadedContractTestCase
+    {
+        protected function expectedValue(): int
+        {
+            return 12;
+        }
+    }
+    PHP, 'AutoloadMemoryCacheTest.php');
+mkdir($autoloadedContractDirectory . '/Support');
+file_put_contents($autoloadedContractDirectory . '/Support/AutoloadedContractTestCase.php', <<<'PHP'
+    <?php
+    declare(strict_types=1);
+
+    use Kaly\Tests\TestCase;
+
+    use function Kaly\Tests\expect;
+
+    abstract class AutoloadedContractTestCase extends TestCase
+    {
+        abstract protected function expectedValue(): int;
+
+        public function testAutoloadedContract(): void
+        {
+            expect($this->expectedValue())->toBe(12);
+        }
+    }
+    PHP);
+file_put_contents($autoloadedContractDirectory . '/autoload.php', <<<'PHP'
+    <?php
+    declare(strict_types=1);
+
+    spl_autoload_register(static function (string $class): void {
+        if ($class === 'AutoloadedContractTestCase') {
+            require_once __DIR__ . '/Support/AutoloadedContractTestCase.php';
+        }
+    });
+
+    // Simulate a parent already loaded through the project autoloader before
+    // discovery starts.
+    class_exists('AutoloadedContractTestCase');
+    PHP);
+$autoloadedContractRun = cli([
+    '--tests=' . $autoloadedContractDirectory,
+    '--bootstrap=' . $autoloadedContractDirectory . '/autoload.php',
+    $autoloadedContractDirectory . '/AutoloadMemoryCacheTest.php',
+]);
+checkSame(
+    0,
+    $autoloadedContractRun['exit'],
+    'An isolated object test resolves a parent already loaded through the project autoloader.',
+);
+check(
+    str_contains($autoloadedContractRun['stdout'], 'AutoloadedMemoryCacheTest::testAutoloadedContract'),
+    'The autoloaded parent contract executes through its concrete child.',
+);
+
+expectDiscoveryError(<<<'PHP'
+    use Kaly\Tests\TestCase;
+
+    abstract class AbstractOnlyObjectTest extends TestCase
+    {
+        public function testContract(): void
+        {
+        }
+    }
+    PHP, 'declares only abstract TestCase classes', 'AbstractOnlyTest.php');
+
+$sharedParentDirectory = fixture(<<<'PHP'
+    use Kaly\Tests\TestCase;
+
+    require_once __DIR__ . '/SharedContractTest.php';
+
+    final class SharedParentImplementationTest extends SharedContractTest
+    {
+    }
+    PHP, 'ImplementationTest.php');
+file_put_contents($sharedParentDirectory . '/SharedContractTest.php', <<<'PHP'
+    <?php
+    declare(strict_types=1);
+
+    use Kaly\Tests\TestCase;
+
+    abstract class SharedContractTest extends TestCase
+    {
+        public function testSharedContract(): void
+        {
+        }
+    }
+    PHP);
+
+try {
+    (new Discovery())->discover([$sharedParentDirectory], $sharedParentDirectory);
+    check(false, 'A shared parent declared in another test file must be rejected.');
+} catch (DiscoveryError $exception) {
+    check(
+        str_contains($exception->getMessage(), 'another *Test.php file'),
+        'A cross-test-file parent is rejected with an explicit discovery error.',
+    );
+}
+
 planError(
     'return [\Kaly\Tests\test("unregistered", function (\Kaly\Tests\Smoke\Unknown $unknown): void {})];',
     $resourceSet,
@@ -1645,6 +1876,10 @@ check(
     in_array('Kaly\Tests\Examples\TempDirectory', $temporaryCase['resources'] ?? [], true),
     'The JSON report lists resources acquired before cleanup.',
 );
+checkSame('closure', $temporaryCase['declarationKind'] ?? null, 'Functional JSON exposes a closure declaration kind.');
+check(array_key_exists('class', $temporaryCase) && $temporaryCase['class'] === null, 'Functional JSON exposes no test class.');
+check(array_key_exists('method', $temporaryCase) && $temporaryCase['method'] === null, 'Functional JSON exposes no test method.');
+checkSame('Temporary directory receives a file', $temporaryCase['name'] ?? null, 'Functional JSON exposes the declaration name.');
 unlink($jsonPath);
 
 $reportDirectory = sys_get_temp_dir() . '/kaly-report-dir-' . bin2hex(random_bytes(6));

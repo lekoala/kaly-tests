@@ -7,16 +7,27 @@
 - Class-based test declarations in files ending in `*Test.php`. A concrete
   `TestCase` subclass can expose public instance methods named `test*` or
   marked with `#[Test]`, use `#[Dataset]` rows and static `#[Skip]` metadata,
-  and inherit test methods from abstract contract classes. The object form
-  produces ordinary `TestDefinition` objects, preserves original method
-  signatures for planning, injects typed resources in method parameters and
-  creates one fresh class instance for every executed case. Functional
-  `.test.php` files remain supported unchanged.
+  and inherit test methods from abstract contract classes. Shared contracts
+  belong in the same file or in autoloaded/explicitly required support files
+  outside the `*Test.php` convention; cross-file parents declared in another
+  `*Test.php` file and abstract-only test files are rejected so file-level
+  selection and worker reconstruction stay honest. The object form produces ordinary
+  `TestDefinition` objects, preserves original method signatures for planning,
+  injects typed resources in method parameters and creates one fresh class
+  instance for every executed case. Functional `.test.php` files remain
+  supported unchanged.
 
 - Exact identity selection accepts the file-prefixed `Class::method` alias of
   a class-based test, including dataset case suffixes. Positional `FILE` and
   `FILE:LINE` targeting, changed-file selection, parallel workers, JSON/JUnit
   reporting and report-path protection recognize both declaration forms.
+  Class-based files use `require_once`, making discovery safe when the project
+  autoloader or bootstrap already loaded the same file.
+
+- Plan, run and catalog JSON expose declaration instrumentation:
+  `declarationKind` (`closure` or `method`), `class`, `method` and `name`.
+  These fields make class-based implementations inspectable without parsing
+  execution identities and never participate in test identity.
 
 ## 0.14.1 - 2026-12-17
 

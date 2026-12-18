@@ -104,8 +104,11 @@ final class IntervalTest extends TestCase
 The object form is a declaration style, not a PHPUnit compatibility layer.
 There is no assertion API on `TestCase`, no `setUp()` or `tearDown()`, no
 constructor injection and no container access. Keep dependencies on the test
-method signature. Read [Writing tests](writing-tests.md#class-based-definitions)
-for identity, inheritance and isolation rules.
+method signature. PHPUnit also uses the `*Test.php` convention, so keep the
+two runners' inventories in separate directories or pass an explicit
+`--tests=DIR` scope during progressive adoption. Read
+[Writing tests](writing-tests.md#class-based-definitions) for identity,
+inheritance and isolation rules.
 
 ## Resource definitions
 

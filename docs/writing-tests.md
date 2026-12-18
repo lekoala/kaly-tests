@@ -129,7 +129,10 @@ is `tests/AppointmentTest.php::AppointmentTest::testInvalidDuration`. A custom
 `#[Test]` name replaces that display identity, while the class-and-method form
 remains accepted as an exact `--id` alias. Dataset cases append their usual
 suffix to either form. This keeps every report file-prefixed and preserves the
-same selection model as functional tests.
+same selection model as functional tests. Plan, run and catalog JSON expose
+`declarationKind`, `class`, `method` and `name` as instrumentation metadata,
+so tooling does not need to parse the textual identity to distinguish a
+closure from a class-based method.
 
 Resources are still declared as typed method parameters. There is no container
 injection, constructor injection or hidden application boot:
@@ -151,12 +154,13 @@ planning error; keep constructors trivial and put composition in the method
 signature. Static properties remain ordinary PHP static state and are not an
 isolation mechanism.
 
-Test methods may be inherited. Abstract `TestCase` classes are skipped during
-discovery, so abstract contract classes can be extended by concrete
-implementations:
+Test methods may be inherited. An abstract contract can be kept in the same
+file as its concrete implementation, or shared through a support file that does
+not follow the `*Test.php` convention, for example
+`tests/Support/CacheContractTestCase.php`:
 
 ```php
-abstract class CacheContractTest extends TestCase
+abstract class CacheContractTestCase extends TestCase
 {
     abstract protected function createCache(): CacheInterface;
 
@@ -169,6 +173,32 @@ abstract class CacheContractTest extends TestCase
     }
 }
 ```
+
+Make that support class available through the project autoloader, or require it
+explicitly at the top of the implementation file:
+
+```php
+require_once __DIR__ . '/Support/CacheContractTestCase.php';
+
+final class MemoryCacheTest extends CacheContractTestCase
+{
+    // ...
+}
+```
+
+Kaly Tests does not scan arbitrary support files to guess parent classes.
+Class-based test files themselves are loaded with `require_once`, so a file
+already loaded by Composer or a project bootstrap is inspected rather than
+redeclared. Workers use the same bootstrap and implementation files, which
+keeps isolated and parallel reconstruction explicit.
+
+A shared test parent must not be declared in another `*Test.php` file. That
+file is itself a unit of discovery, selection and worker reconstruction, so a
+cross-file parent would make those boundaries misleading; discovery rejects
+it. An abstract-only `*Test.php` file is rejected for the same reason. A change
+to a support contract under the test inventory is conservatively treated like
+other test support by `--changed`: without a narrower explicit map, it widens
+to a full run instead of trying to infer a complete PHP inheritance graph.
 
 A candidate method must be public and non-static. A concrete class without any
 test method is a discovery error. `#[Skip('reason')]` statically skips one

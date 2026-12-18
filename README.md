@@ -322,7 +322,9 @@ Kaly Tests can run next to PHPUnit, Pest or another existing runner. Start by
 reusing application factories in a resource composition, use `Runtime` for
 investigations, and add focused Kaly definitions where dependency isolation is
 most valuable. There is no requirement to migrate an existing suite all at
-once.
+once. Because PHPUnit and Kaly class-based tests both use the `*Test.php`
+convention, keep their inventories in separate directories or pass an explicit
+`--tests=DIR` scope while the two runners coexist.
 
 If the project uses Mago, add the Kaly Tests source files to its analysis
 includes when introducing the first tests. See [Analyze tests with Mago](docs/getting-started.md#analyze-tests-with-mago).
