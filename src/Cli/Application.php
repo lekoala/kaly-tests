@@ -1508,6 +1508,13 @@ final class Application
      */
     private function canonicalExactIdentity(array $tests, string $id): string
     {
+        if (PHP_OS_FAMILY === 'Windows') {
+            $separator = strpos($id, '::');
+            $id = $separator === false
+                ? $this->normalizePath($id)
+                : $this->normalizePath(substr($id, 0, $separator)) . substr($id, $separator);
+        }
+
         /** @var list<array{producer: string, canonical: string}> $matches */
         $matches = [];
 
