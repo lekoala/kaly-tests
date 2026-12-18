@@ -1586,7 +1586,37 @@ final class Application
             ));
         }
 
-        return $matches[0]['canonical'];
+        $canonical = $matches[0]['canonical'];
+        $canonicalProducers = [];
+
+        foreach ($tests as $test) {
+            $producesCanonical = $test->id === $canonical;
+
+            if (!$producesCanonical) {
+                foreach ($test->definition->cases() as $index => $case) {
+                    $suffix = $case['name'] ?? '#' . ((int) $index + 1);
+
+                    if ($test->id . '::' . $suffix === $canonical) {
+                        $producesCanonical = true;
+                        break;
+                    }
+                }
+            }
+
+            if ($producesCanonical) {
+                $canonicalProducers[$test->id] = true;
+            }
+        }
+
+        if (count($canonicalProducers) > 1) {
+            throw new InvalidArgumentException(sprintf(
+                'Ambiguous exact identity "%s" matches multiple definitions or cases: %s.',
+                $id,
+                implode(', ', array_keys($canonicalProducers)),
+            ));
+        }
+
+        return $canonical;
     }
 
     /**

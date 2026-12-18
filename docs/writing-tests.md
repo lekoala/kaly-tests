@@ -151,8 +151,10 @@ A fresh test-class instance is created for every executed case, including every
 dataset row. Discovery and planning inspect the class and method signatures
 without instantiating the class. A constructor with a required parameter is a
 planning error; keep constructors trivial and put composition in the method
-signature. Static properties remain ordinary PHP static state and are not an
-isolation mechanism.
+signature. Construction is setup, not the test body: constructor assertions do
+not satisfy the assertion requirement for a risky test, and `skip()` during
+construction is an error rather than a skipped case. Static properties remain
+ordinary PHP static state and are not an isolation mechanism.
 
 Test methods may be inherited. An abstract contract can be kept in the same
 file as its concrete implementation, or shared through a support file that does

@@ -14,11 +14,14 @@
   selection and worker reconstruction stay honest. The object form produces ordinary
   `TestDefinition` objects, preserves original method signatures for planning,
   injects typed resources in method parameters and creates one fresh class
-  instance for every executed case. Functional `.test.php` files remain
-  supported unchanged.
+  instance for every executed case. Construction is setup rather than test
+  body for assertion accounting and dynamic skips. Functional `.test.php`
+  files remain supported unchanged.
 
 - Exact identity selection accepts the file-prefixed `Class::method` alias of
-  a class-based test, including dataset case suffixes. Positional `FILE` and
+  a class-based test, including dataset case suffixes. An alias or exact case
+  identity resolving to a final identity produced by several definitions is
+  rejected as ambiguous. Positional `FILE` and
   `FILE:LINE` targeting, changed-file selection, parallel workers, JSON/JUnit
   reporting and report-path protection recognize both declaration forms.
   Class-based files use `require_once`, making discovery safe when the project

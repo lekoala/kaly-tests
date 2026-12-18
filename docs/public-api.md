@@ -172,6 +172,8 @@ zero or several definitions. `--id=ID` instead selects one exact final identity:
 test identity selects all its dataset cases, while an exact case identity selects
 only that case. For a class-based test, the file-prefixed `Class::method` form
 is accepted as an alias even when `#[Test]` gives the scenario a custom name.
+If the final case identity can be produced by several definitions, exact
+selection is ambiguous and exits with `2` rather than choosing one producer.
 With an active catalog, a bare scenario identifier such as `Q04`
 resolves to the identity of its one implementing definition; see
 [catalog.md](catalog.md#targeting-a-scenario). Neither form is a substring or regular-expression match. Targeted
@@ -313,7 +315,10 @@ overlap and are not additive exclusive costs or total wall-clock time. Each test
 exposes `id`, `status`, `message`, `location`, `failureKind` (`test-assertion`,
 `resource-assertion` or `null`), `assertions`, `durationMs`,
 `acquisitionMs`, `testMs`, `cleanupMs`, `resources`, `workerId`,
-`definitionLocation` and `callbackLocation`. Every result also exposes
+`definitionLocation` and `callbackLocation`. `test-assertion` belongs to the
+scenario body, `resource-assertion` to resource acquisition, and `null` covers
+non-assertion failures as well as construction-time assertions outside
+resource acquisition and the scenario body. Every result also exposes
 `declarationKind` (`closure` or `method`), `class`, `method` and `name`. For a
 functional definition, `class` and `method` are `null`; for a class-based
 method they are the concrete test class and invoked method, including an

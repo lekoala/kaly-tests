@@ -505,6 +505,131 @@ final class ConstructorObjectFixture extends TestCase
 }
 PHP, $resourceSet, 'Constructor injection is not supported', 'ConstructorObjectTest.php');
 
+$constructorLifecycleDirectory = fixture(<<<'PHP'
+use Kaly\Tests\TestCase;
+use Kaly\Tests\Smoke\Tracked;
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\skip;
+
+final class ConstructorAssertionFixture extends TestCase
+{
+    public function __construct()
+    {
+        expect(true)->toBeTrue();
+    }
+
+    public function testWithoutAssertion(): void
+    {
+    }
+}
+
+final class ConstructorFailureFixture extends TestCase
+{
+    public function __construct()
+    {
+        expect(1)->toBe(2);
+    }
+
+    public function testNeverRuns(Tracked $tracked): void
+    {
+        expect(true)->toBeTrue();
+    }
+}
+
+final class ConstructorSkipFixture extends TestCase
+{
+    public function __construct()
+    {
+        skip('constructor');
+    }
+
+    public function testNeverRuns(): void
+    {
+        expect(true)->toBeTrue();
+    }
+}
+PHP, 'ConstructorLifecycleTest.php');
+$trackedReleasedBeforeConstruction = \Kaly\Tests\Smoke\Tracked::$released;
+$constructorLifecycleTests = (new Discovery())->discover([$constructorLifecycleDirectory], $constructorLifecycleDirectory);
+$constructorLifecyclePlanning = (new Planner($resourceSet))->planAll($constructorLifecycleTests);
+$constructorLifecycleResult = (new Runner($resourceSet))->run($constructorLifecyclePlanning->plans);
+$constructorLifecycleById = [];
+
+foreach ($constructorLifecycleResult->results as $case) {
+    $constructorLifecycleById[$case->id] = $case;
+}
+
+$constructorAssertionCase = $constructorLifecycleById['ConstructorLifecycleTest.php::ConstructorAssertionFixture::testWithoutAssertion'];
+checkSame(TestStatus::Risky, $constructorAssertionCase->status, 'A constructor assertion does not satisfy the test-body assertion requirement.');
+checkSame('No assertion was executed.', $constructorAssertionCase->message, 'The assertion-free object method remains risky after construction.');
+$constructorFailureCase = $constructorLifecycleById['ConstructorLifecycleTest.php::ConstructorFailureFixture::testNeverRuns'];
+checkSame(TestStatus::Failed, $constructorFailureCase->status, 'A constructor assertion failure fails before the method body.');
+checkSame(null, $constructorFailureCase->failureKind, 'A constructor assertion is neither a method-body nor resource assertion.');
+checkSame($trackedReleasedBeforeConstruction + 1, \Kaly\Tests\Smoke\Tracked::$released, 'Resources acquired before a constructor failure are still cleaned up.');
+$constructorSkipCase = $constructorLifecycleById['ConstructorLifecycleTest.php::ConstructorSkipFixture::testNeverRuns'];
+checkSame(TestStatus::Error, $constructorSkipCase->status, 'A constructor cannot dynamically skip a test case.');
+check(str_contains($constructorSkipCase->message, 'skip() is not allowed outside the test body'), 'The constructor skip diagnostic is explicit.');
+
+$functionScopedDirectory = fixture(<<<'PHP'
+use Kaly\Tests\TestCase;
+
+use function Kaly\Tests\expect;
+
+function makeFunctionScopedFixture(): object
+{
+    class FunctionScopedLocalFixture extends TestCase
+    {
+        public function testLocalDeclarationIsNotATest(): void
+        {
+            expect(true)->toBeTrue();
+        }
+    }
+
+    return new FunctionScopedLocalFixture();
+}
+
+makeFunctionScopedFixture();
+
+final class FunctionScopedObjectFixture extends TestCase
+{
+    public function testFunctionScopedHelperIsIgnored(): void
+    {
+        expect(true)->toBeTrue();
+    }
+}
+PHP, 'FunctionScopedObjectTest.php');
+$functionScopedTests = (new Discovery())->discover([$functionScopedDirectory], $functionScopedDirectory);
+checkSame(1, count($functionScopedTests), 'A function-scoped helper class is excluded from object discovery.');
+checkSame('FunctionScopedObjectTest.php::FunctionScopedObjectFixture::testFunctionScopedHelperIsIgnored', $functionScopedTests[0]->id, 'The concrete object test is still discovered beside a function-scoped helper.');
+
+$conditionalClassDirectory = fixture(<<<'PHP'
+use Kaly\Tests\TestCase;
+
+use function Kaly\Tests\expect;
+
+if (PHP_VERSION_ID >= 80300) {
+    final class ConditionalObjectFixture extends TestCase
+    {
+        public function testConditionalClassIsDiscoveredOnce(): void
+        {
+            expect(true)->toBeTrue();
+        }
+    }
+} else {
+    final class ConditionalObjectFixture extends TestCase
+    {
+        public function testConditionalClassIsDiscoveredOnce(): void
+        {
+            expect(true)->toBeTrue();
+        }
+    }
+}
+PHP, 'ConditionalObjectTest.php');
+$conditionalClassTests = (new Discovery())->discover([$conditionalClassDirectory], $conditionalClassDirectory);
+checkSame(1, count($conditionalClassTests), 'Alternative conditional declarations of one class are deduplicated.');
+checkSame('ConditionalObjectTest.php::ConditionalObjectFixture::testConditionalClassIsDiscoveredOnce', $conditionalClassTests[0]->id, 'The runtime conditional object test is discovered.');
+
 $objectCliDirectory = fixture(<<<'PHP'
 use Kaly\Tests\Dataset;
 use Kaly\Tests\Test;
@@ -567,6 +692,37 @@ $objectFileRun = cli([
 checkSame(0, $objectFileRun['exit'], 'A positional FILE target selects an object test file.');
 check(str_contains($objectFileRun['stdout'], 'custom object scenario::low'), 'The object FILE target includes dataset cases.');
 check(str_contains($objectFileRun['stdout'], 'AliasObjectFixture::testLineTarget'), 'The object FILE target includes conventional methods.');
+
+$objectCollisionDirectory = fixture(<<<'PHP'
+use Kaly\Tests\Dataset;
+use Kaly\Tests\Test;
+use Kaly\Tests\TestCase;
+
+use function Kaly\Tests\expect;
+
+final class AliasCollisionFixture extends TestCase
+{
+    #[Test('foo::bar')]
+    public function first(): void
+    {
+        expect(true)->toBeTrue();
+    }
+
+    #[Test('foo')]
+    #[Dataset(['bar' => []])]
+    public function second(): void
+    {
+        expect(true)->toBeTrue();
+    }
+}
+PHP, 'AliasCollisionTest.php');
+$objectCollisionRun = cli([
+    '--tests=' . $objectCollisionDirectory,
+    '--id=' . $objectCollisionDirectory . '/AliasCollisionTest.php::AliasCollisionFixture::second::bar',
+]);
+checkSame(2, $objectCollisionRun['exit'], 'An object alias resolving to a colliding canonical identity is rejected.');
+check(str_contains($objectCollisionRun['stderr'], 'Ambiguous exact identity'), 'The colliding object alias diagnostic is explicit.');
+check(!str_contains($objectCollisionRun['stdout'], 'PASSED'), 'The colliding object alias does not execute another method.');
 
 $crossFileDirectory = fixture(<<<'PHP'
     use Kaly\Tests\TestCase;

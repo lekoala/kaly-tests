@@ -171,7 +171,8 @@ final class WorkerSession
         $acquisitionMs = 0.0;
         $testMs = 0.0;
         $cleanupMs = 0.0;
-        $inTestBody = false;
+        $assertionFailureKind = 'resource-assertion';
+        $skipMessagePrefix = 'skip() is not allowed during resource acquisition: ';
         $failureKind = null;
 
         Assertions::reset();
@@ -188,15 +189,20 @@ final class WorkerSession
                 $acquisitionMs = (hrtime(true) - $acquisitionStartedAt) / 1_000_000;
             }
 
-            // Resource factories may assert for their own checks; only
-            // assertions made by the test body define a risky test.
+            $assertionFailureKind = null;
+            $skipMessagePrefix = 'skip() is not allowed outside the test body: ';
+            $callback = $plan->definition->createCallback();
+
+            // Resource factories and test-case construction may contain
+            // assertions; only assertions made by the test body define a
+            // risky test.
             Assertions::reset();
 
             $testStartedAt = hrtime(true);
-            $inTestBody = true;
+            $assertionFailureKind = 'test-assertion';
 
             try {
-                $invocation->invoke($plan->definition->createCallback(), $arguments);
+                $invocation->invoke($callback, $arguments);
             } catch (SkipSignal $signal) {
                 // A dynamic skip is only meaningful from the scenario body;
                 // an unavailable resource stays an error, see the outer catch.
@@ -215,11 +221,12 @@ final class WorkerSession
             $status = TestStatus::Failed;
             $message = $exception->getMessage();
             $location = $exception->location();
-            $failureKind = $inTestBody ? 'test-assertion' : 'resource-assertion';
+            $failureKind = $assertionFailureKind;
         } catch (SkipSignal $signal) {
-            // Reached only from acquisition: a factory must not skip a suite.
+            // Reached outside the scenario body: neither a resource factory nor
+            // test-case construction may skip a suite.
             $status = TestStatus::Error;
-            $message = 'skip() is not allowed during resource acquisition: ' . $signal->getMessage();
+            $message = $skipMessagePrefix . $signal->getMessage();
         } catch (Throwable $exception) {
             $status = TestStatus::Error;
             $message = sprintf('%s: %s', $exception::class, $exception->getMessage());

@@ -12,6 +12,9 @@ use ReflectionClass;
 use ReflectionMethod;
 use Throwable;
 
+use function array_pop;
+use function array_unique;
+use function array_values;
 use function class_exists;
 use function count;
 use function file_get_contents;
@@ -34,10 +37,12 @@ use const T_CLASS;
 use const T_COMMENT;
 use const T_DOC_COMMENT;
 use const T_DOUBLE_COLON;
+use const T_FUNCTION;
 use const T_NAME_QUALIFIED;
 use const T_NEW;
 use const T_NS_SEPARATOR;
 use const T_STRING;
+use const T_USE;
 use const T_WHITESPACE;
 
 /**
@@ -61,12 +66,11 @@ final class ClassDiscovery
         $hasAbstractTestCase = false;
 
         foreach ($classNames as $className) {
+            // Conditional declarations are valid PHP, but may not exist in
+            // the runtime branch that was just loaded. Only runtime symbols
+            // can become tests.
             if (!class_exists($className, false)) {
-                throw new DiscoveryError(sprintf(
-                    'Class-based test file "%s" declares "%s", but the class was not defined.',
-                    $relative,
-                    $className,
-                ));
+                continue;
             }
 
             $class = new ReflectionClass($className);
@@ -288,12 +292,41 @@ final class ClassDiscovery
         $tokens = token_get_all($contents);
         $classes = [];
         $namespace = '';
+        $depth = 0;
+        /** @var list<int> $functionDepths */
+        $functionDepths = [];
+        $pendingFunction = false;
         $count = count($tokens);
 
         for ($index = 0; $index < $count; $index++) {
             $token = $tokens[$index];
 
             if (!is_array($token)) {
+                $symbol = $token;
+
+                if ($symbol === '{') {
+                    $depth++;
+
+                    if ($pendingFunction) {
+                        $functionDepths[] = $depth;
+                        $pendingFunction = false;
+                    }
+                } elseif ($symbol === '}') {
+                    $depth--;
+
+                    while ($functionDepths !== [] && $depth < $functionDepths[count($functionDepths) - 1]) {
+                        array_pop($functionDepths);
+                    }
+                } elseif ($symbol === ';') {
+                    $pendingFunction = false;
+                }
+
+                continue;
+            }
+
+            if ($token[0] === T_FUNCTION) {
+                $previous = self::previousMeaningfulToken($tokens, $index);
+                $pendingFunction = !(is_array($previous) && $previous[0] === T_USE);
                 continue;
             }
 
@@ -323,7 +356,9 @@ final class ClassDiscovery
                 continue;
             }
 
-            if ($token[0] !== T_CLASS) {
+            // Classes declared inside functions are runtime-local helpers,
+            // even when that function happens to run while loading the file.
+            if ($token[0] !== T_CLASS || $functionDepths !== []) {
                 continue;
             }
 
@@ -355,7 +390,7 @@ final class ClassDiscovery
             }
         }
 
-        return $classes;
+        return array_values(array_unique($classes));
     }
 
     /** @param ReflectionClass<object> $class */
