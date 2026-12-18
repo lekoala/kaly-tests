@@ -12,6 +12,7 @@ use function array_key_exists;
 use function bin2hex;
 use function array_merge;
 use function count;
+use function explode;
 use function fclose;
 use function file_get_contents;
 use function getmypid;
@@ -27,10 +28,12 @@ use function proc_close;
 use function proc_get_status;
 use function proc_terminate;
 use function preg_match;
+use function preg_split;
 use function proc_open;
 use function random_bytes;
 use function restore_error_handler;
 use function set_error_handler;
+use function stream_get_contents;
 use function strlen;
 use function substr;
 use function sys_get_temp_dir;
@@ -40,6 +43,7 @@ use function unlink;
 use function usleep;
 
 use const JSON_THROW_ON_ERROR;
+use const PHP_OS_FAMILY;
 
 /**
  * Orchestrates baseline, independent mutations, restoration and final baseline.
@@ -486,14 +490,8 @@ Mutation proof process exceeded the {$timeoutSeconds} second timeout.");
 
             if ((microtime(true) - $startedAt) >= $timeoutSeconds) {
                 $timedOut = true;
-                proc_terminate($process, 15);
-                usleep(100_000);
-
-                $status = proc_get_status($process);
-
-                if (is_array($status) && $status['running']) {
-                    proc_terminate($process, 9);
-                }
+                $pid = is_array($status) && is_int($status['pid'] ?? null) ? $status['pid'] : 0;
+                $this->terminateProcessTree($process, $pid);
 
                 break;
             }
@@ -508,6 +506,152 @@ Mutation proof process exceeded the {$timeoutSeconds} second timeout.");
         }
 
         return [$timedOut ? 124 : ($exitCode ?? 1), $timedOut];
+    }
+
+    /**
+     * Terminates the timed-out runner and every process it started.
+     *
+     * PHP does not place a proc_open() child in a process group of its own,
+     * so POSIX termination enumerates one process listing instead of relying
+     * on the optional posix extension. The listing can race with a process
+     * spawning another child; that narrow race is preferable to killing the
+     * supervisor's own process group.
+     *
+     * @param resource $process
+     */
+    private function terminateProcessTree(mixed $process, int $pid): void
+    {
+        if ($pid <= 0) {
+            proc_terminate($process, 15);
+
+            return;
+        }
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            $nullPipes = [];
+            $killer = proc_open(
+                ['taskkill', '/F', '/T', '/PID', (string) $pid],
+                [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+                $nullPipes,
+            );
+
+            if (is_resource($killer)) {
+                foreach ($nullPipes as $pipe) {
+                    if (is_resource($pipe)) {
+                        fclose($pipe);
+                    }
+                }
+
+                proc_close($killer);
+            }
+
+            $status = proc_get_status($process);
+
+            if (is_array($status) && $status['running']) {
+                proc_terminate($process);
+            }
+
+            return;
+        }
+
+        $tree = [$pid, ...$this->descendants($pid)];
+        $this->signalProcesses($tree, 'TERM');
+        $deadline = microtime(true) + 0.2;
+
+        while (microtime(true) < $deadline) {
+            $status = proc_get_status($process);
+
+            if (!is_array($status) || !$status['running']) {
+                break;
+            }
+
+            usleep(10_000);
+        }
+
+        $this->signalProcesses($tree, 'KILL');
+    }
+
+    /**
+     * Finds every currently visible descendant of a POSIX process.
+     *
+     * @return list<int>
+     */
+    private function descendants(int $root): array
+    {
+        $listing = proc_open(
+            ['ps', '-A', '-o', 'pid=', '-o', 'ppid='],
+            [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $pipes,
+        );
+
+        if (!is_resource($listing)) {
+            return [];
+        }
+
+        $output = (string) stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        proc_close($listing);
+
+        /** @var array<int, list<int>> $children */
+        $children = [];
+
+        foreach (explode("\n", $output) as $line) {
+            $fields = preg_split('/\s+/', trim($line));
+
+            if (is_array($fields) && count($fields) === 2) {
+                $children[(int) $fields[1]][] = (int) $fields[0];
+            }
+        }
+
+        $descendants = [];
+        $pending = [$root];
+        $seen = [$root => true];
+
+        for ($index = 0; $index < count($pending); $index++) {
+            foreach ($children[$pending[$index]] ?? [] as $child) {
+                if (isset($seen[$child])) {
+                    continue;
+                }
+
+                $seen[$child] = true;
+                $descendants[] = $child;
+                $pending[] = $child;
+            }
+        }
+
+        return $descendants;
+    }
+
+    /**
+     * Signals a list of positive process identifiers through the POSIX kill
+     * utility. Missing or already exited processes are ignored by that utility.
+     *
+     * @param list<int> $pids
+     * @param 'TERM'|'KILL' $signal
+     */
+    private function signalProcesses(array $pids, string $signal): void
+    {
+        $targets = [];
+
+        foreach ($pids as $pid) {
+            if ($pid > 0) {
+                $targets[] = (string) $pid;
+            }
+        }
+
+        if ($targets === []) {
+            return;
+        }
+
+        $kill = proc_open(
+            array_merge(['kill', '-' . $signal], $targets),
+            [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $pipes,
+        );
+
+        if (is_resource($kill)) {
+            proc_close($kill);
+        }
     }
 
     /** @param list<ProofResult> $results */
