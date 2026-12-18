@@ -35,7 +35,9 @@ use function usort;
 use const PHP_OS_FAMILY;
 use const T_CLASS;
 use const T_COMMENT;
+use const T_CURLY_OPEN;
 use const T_DOC_COMMENT;
+use const T_DOLLAR_OPEN_CURLY_BRACES;
 use const T_DOUBLE_COLON;
 use const T_FUNCTION;
 use const T_NAME_QUALIFIED;
@@ -321,6 +323,11 @@ final class ClassDiscovery
                     $pendingFunction = false;
                 }
 
+                continue;
+            }
+
+            if ($token[0] === T_CURLY_OPEN || $token[0] === T_DOLLAR_OPEN_CURLY_BRACES) {
+                $depth++;
                 continue;
             }
 

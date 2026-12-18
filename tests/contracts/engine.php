@@ -578,6 +578,9 @@ use function Kaly\Tests\expect;
 
 function makeFunctionScopedFixture(): object
 {
+    $replacement = 'value';
+    $value = "{$replacement}";
+
     class FunctionScopedLocalFixture extends TestCase
     {
         public function testLocalDeclarationIsNotATest(): void

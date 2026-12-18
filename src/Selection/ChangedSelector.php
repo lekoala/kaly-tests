@@ -34,8 +34,9 @@ use function substr;
 /**
  * Selects candidate test files from workspace changes before discovery.
  *
- * The selector only scans file paths. It never requires a test file. Unknown
- * paths widen to a full run rather than being silently dropped.
+ * The selector scans file paths and, only for the ambiguous `*Test.php`
+ * suffix outside the inventory, file tokens. It never requires a test file.
+ * Unknown paths widen to a full run rather than being silently dropped.
  *
  * @internal
  */
@@ -240,10 +241,20 @@ final class ChangedSelector
                     }
 
                     // A test file path outside the test inventory is not a
-                    // runnable definition. It can still be a fixture or other
-                    // support input; an explicit map is what gives that input
-                    // a narrower impact than the conservative fallback.
-                    if (!$isUnderTest($impactPath) && $this->matchesAnyMap($impactPath, $maps)) {
+                    // runnable definition for this runner. The functional
+                    // `.test.php` suffix is unambiguous enough to keep the
+                    // historical ignore rule. The class-based `*Test.php`
+                    // suffix is not: an ordinary source or support class with
+                    // that name keeps its normal impact unless the file
+                    // lexically declares a concrete test case. An explicit
+                    // map always wins over that distinction.
+                    if (
+                        !$isUnderTest($impactPath)
+                        && (
+                            $this->matchesAnyMap($impactPath, $maps)
+                            || !$this->isIgnoredExternalTest($impactPath, $root)
+                        )
+                    ) {
                         $selectNonTestImpact($impactPath);
                     }
                 }
@@ -376,7 +387,9 @@ final class ChangedSelector
         }
 
         if (!in_array($change->path, $inventory, true)) {
-            $warnings[] = 'Test file outside the configured test directories: ' . $change->path;
+            if ($this->isIgnoredExternalTest($change->path, $root)) {
+                $warnings[] = 'Test file outside the configured test directories: ' . $change->path;
+            }
 
             return;
         }
@@ -644,6 +657,16 @@ final class ChangedSelector
     private function isLocalState(string $path): bool
     {
         return $path === '.kaly-tests' || str_starts_with($path, '.kaly-tests/');
+    }
+
+    private function isIgnoredExternalTest(string $path, string $root): bool
+    {
+        if (TestFile::isFunctional($path)) {
+            return true;
+        }
+
+        return TestFile::isClassBased($path)
+            && TestFile::looksLikeRunnableTestCase($root . '/' . $path);
     }
 
     /** @param list<array{source: string, target: string}> $maps */
