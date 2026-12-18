@@ -323,6 +323,11 @@ use PHPUnit\Framework\TestCase;
 
 final class ExternalTest extends TestCase
 {
+    public function interpolate(): void
+    {
+        $value = "{$replacement}";
+    }
+
     public function testBehavior(): void
     {
     }
@@ -350,6 +355,50 @@ PHP);
 $selection = select($root, $config);
 check($selection->fullRun, 'An abstract TestCase contract ending in Test.php keeps its conservative support impact.');
 checkContains('unclassified change: support/ContractTest.php', implode(' ', $selection->fullReasons), 'The abstract Test.php support contract is not silently dropped.');
+
+[$root, $config] = repository();
+put($root, 'support/HelperTest.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use PHPUnit\Framework\TestCase;
+
+function helper(): object
+{
+    $value = "{$replacement}";
+
+    class HelperTest extends TestCase
+    {
+        public function testBehavior(): void
+        {
+        }
+    }
+
+    return new HelperTest();
+}
+PHP);
+$selection = select($root, $config);
+check($selection->fullRun, 'A function-scoped class after interpolation keeps its conservative support impact.');
+checkContains('unclassified change: support/HelperTest.php', implode(' ', $selection->fullReasons), 'The function-scoped Test.php helper is not silently dropped.');
+
+[$root, $config] = repository();
+put($root, 'src/Booking/PriceTest.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use PHPUnit\Framework\TestCase;
+
+final class PriceTest extends TestCase
+{
+    #[\Kaly\Tests\Test]
+    public string $value;
+}
+PHP);
+$selection = select($root, $config);
+checkSame(['tests/Booking/Other.test.php', 'tests/Booking/Service.test.php'], $selection->files, 'A Test attribute on a property does not make a source file runnable.');
+check(!$selection->fullRun, 'The property-attributed Test.php source class does not force a full run.');
 
 [$root, $config] = repository();
 mkdir($root . '/docs');

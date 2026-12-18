@@ -96,6 +96,25 @@ final class AttributeTest extends TestCase
     }
 }
 PHP);
+        $repository->put('phpunit/InterpolatedExternalTest.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use PHPUnit\Framework\TestCase;
+
+final class InterpolatedExternalTest extends TestCase
+{
+    public function interpolate(): void
+    {
+        $value = "{$replacement}";
+    }
+
+    public function testBehavior(): void
+    {
+    }
+}
+PHP);
 
         $selection = selectSelfTestRepository($repository);
 
@@ -126,6 +145,60 @@ PHP);
 
         expect($selection->fullRun)->toBeTrue();
         expect(implode(' ', $selection->fullReasons))->toContain('unclassified change: support/ContractTest.php');
+    }
+
+    public function testFunctionScopedTestCaseWithInterpolationKeepsConservativeImpact(
+        TemporaryGitRepository $repository,
+    ): void {
+        $repository->put('support/HelperTest.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use PHPUnit\Framework\TestCase;
+
+function helper(): object
+{
+    $value = "{$replacement}";
+
+    class HelperTest extends TestCase
+    {
+        public function testBehavior(): void
+        {
+        }
+    }
+
+    return new HelperTest();
+}
+PHP);
+
+        $selection = selectSelfTestRepository($repository);
+
+        expect($selection->fullRun)->toBeTrue();
+        expect(implode(' ', $selection->fullReasons))->toContain('unclassified change: support/HelperTest.php');
+    }
+
+    public function testPropertyTestAttributeDoesNotMakeSourceFileRunnable(
+        TemporaryGitRepository $repository,
+    ): void {
+        $repository->put('src/Booking/PriceTest.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use PHPUnit\Framework\TestCase;
+
+final class PriceTest extends TestCase
+{
+    #[\Kaly\Tests\Test]
+    public string $value;
+}
+PHP);
+
+        $selection = selectSelfTestRepository($repository);
+
+        expect($selection->fullRun)->toBeFalse();
+        expect($selection->files())->toBe(['tests/Booking/Service.test.php']);
     }
 
     #[Dataset([

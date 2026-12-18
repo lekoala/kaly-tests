@@ -171,14 +171,14 @@ validation.
   and ignored, like the full run ignores it. The `*Test.php` suffix is more
   ambiguous because ordinary source and support classes can use it: outside the
   inventory, such a file is ignored only when a lexical scan finds a concrete
-  `TestCase` declaration with a local `test*` method or direct `#[Test]`
-  attribute. Otherwise it keeps the ordinary source or support impact of its
-  path instead of being silently dropped. An explicit `map()` declares the
-  relevant input in both cases, and the mapped impact then applies normally. A
-  class-based implementation may inherit from a contract in the same file or
-  from support outside the `*Test.php` convention; discovery rejects a shared
-  parent declared in another `*Test.php` file because its selection boundary
-  would be misleading.
+  `TestCase` declaration with a local `test*` method or direct method-level
+  `#[Test]` attribute. Otherwise it keeps the ordinary source or support
+  impact of its path instead of being silently dropped. An explicit `map()`
+  declares the relevant input in both cases, and the mapped impact then applies
+  normally. A class-based implementation may inherit from a contract in the
+  same file or from support outside the `*Test.php` convention; discovery
+  rejects a shared parent declared in another `*Test.php` file because its
+  selection boundary would be misleading.
 - A deleted test file selects the remaining tests in the same conventional
   module (`tests/<module>/`) and any surviving tests under an explicit map for
   the corresponding source module.

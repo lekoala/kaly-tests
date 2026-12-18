@@ -21,7 +21,9 @@ use const T_ABSTRACT;
 use const T_ATTRIBUTE;
 use const T_CLASS;
 use const T_COMMENT;
+use const T_CURLY_OPEN;
 use const T_DOC_COMMENT;
+use const T_DOLLAR_OPEN_CURLY_BRACES;
 use const T_DOUBLE_COLON;
 use const T_EXTENDS;
 use const T_FINAL;
@@ -103,6 +105,11 @@ final class TestFile
                     $pendingFunction = false;
                 }
 
+                continue;
+            }
+
+            if ($lexeme[0] === T_CURLY_OPEN || $lexeme[0] === T_DOLLAR_OPEN_CURLY_BRACES) {
+                $depth++;
                 continue;
             }
 
@@ -213,6 +220,7 @@ final class TestFile
     {
         $depth = 1;
         $count = count($lexemes);
+        $pendingTestAttribute = false;
 
         for ($index = $openingBrace + 1; $index < $count; $index++) {
             $lexeme = $lexemes[$index];
@@ -226,8 +234,15 @@ final class TestFile
                     if ($depth === 0) {
                         return false;
                     }
+                } elseif ($lexeme === ';') {
+                    $pendingTestAttribute = false;
                 }
 
+                continue;
+            }
+
+            if ($lexeme[0] === T_CURLY_OPEN || $lexeme[0] === T_DOLLAR_OPEN_CURLY_BRACES) {
+                $depth++;
                 continue;
             }
 
@@ -236,6 +251,10 @@ final class TestFile
             }
 
             if ($lexeme[0] === T_FUNCTION) {
+                if ($pendingTestAttribute) {
+                    return true;
+                }
+
                 $methodName = $lexemes[$index + 1] ?? null;
 
                 if (
@@ -260,7 +279,7 @@ final class TestFile
                 && in_array($attributeName[0], [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED], true)
                 && self::shortClassName($attributeName[1]) === 'Test'
             ) {
-                return true;
+                $pendingTestAttribute = true;
             }
         }
 
