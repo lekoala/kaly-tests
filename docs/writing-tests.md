@@ -279,10 +279,23 @@ the run report.
 
 ## Assertions
 
-`expect($actual)` returns a typed `Expectation<TActual>`. The template is
-static-analysis metadata for the original expected value, preserved when the
-expectation is assigned to a variable or chained; it does not narrow the runtime
-type. For PSR-7 HTTP responses, see the optional
+`expect($actual)` returns a typed `Expectation<TActual>`. The covariant
+template is static-analysis metadata for the expected value. Every expectation
+method returns the same instance, so a supporting analyzer preserves that type
+when the expectation is assigned to a variable or chained. A method whose
+successful return establishes a type also publishes that postcondition:
+`toBeString()` narrows the continuing chain to `Expectation<string>`,
+`toBe('x')` narrows it through the strict expected-value type, and
+`toBeInstanceOf()` narrows it through the target object type. Methods with a
+typed runtime precondition narrow to the input types they accept; for example a
+successful count assertion implies an array or `Countable`, while a filesystem
+path assertion implies a non-empty string. Negative containment, key and
+emptiness forms share those positive type preconditions. This metadata narrows
+only the expectation object and its continuing chain: it does not mutate the
+value and does not narrow the original `$actual` variable after the statement.
+Loose equality and the strict negative forms do not publish a positive type;
+`notToBeNull()` cannot currently subtract `null` from an arbitrary static union.
+Runtime behavior is unchanged. For PSR-7 HTTP responses, see the optional
 [`expectResponse()` surface](http-assertions.md), including the strict
 `toHaveJson()` and the partial `toHaveJsonSubset()`. The available methods are:
 
