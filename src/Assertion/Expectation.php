@@ -47,7 +47,12 @@ final class Expectation
         private readonly string $context = '',
     ) {}
 
-    /** @return $this */
+    /**
+     * @template TExpected
+     * @param TExpected $expected
+     * @return $this
+     * @phpstan-this-out static<TExpected>
+     */
     public function toBe(mixed $expected): self
     {
         Assertions::increment();
@@ -164,7 +169,10 @@ final class Expectation
         return $this;
     }
 
-    /** @return $this */
+    /**
+     * @return $this
+     * @phpstan-this-out static<string|array<mixed, mixed>|Countable>
+     */
     public function toBeEmpty(): self
     {
         Assertions::increment();
@@ -176,7 +184,10 @@ final class Expectation
         return $this;
     }
 
-    /** @return $this */
+    /**
+     * @return $this
+     * @phpstan-this-out static<string|array<mixed, mixed>|Countable>
+     */
     public function notToBeEmpty(): self
     {
         Assertions::increment();
@@ -188,7 +199,10 @@ final class Expectation
         return $this;
     }
 
-    /** @return $this */
+    /**
+     * @return $this
+     * @phpstan-this-out static<array<mixed, mixed>|Countable>
+     */
     public function toHaveCount(int $expected): self
     {
         Assertions::increment();
@@ -209,7 +223,10 @@ final class Expectation
         return $this;
     }
 
-    /** @return $this */
+    /**
+     * @return $this
+     * @phpstan-this-out static<string|array<mixed, mixed>>
+     */
     public function toContain(mixed $needle): self
     {
         Assertions::increment();
@@ -225,7 +242,10 @@ final class Expectation
         return $this;
     }
 
-    /** @return $this */
+    /**
+     * @return $this
+     * @phpstan-this-out static<string|array<mixed, mixed>>
+     */
     public function notToContain(mixed $needle): self
     {
         Assertions::increment();
@@ -241,7 +261,10 @@ final class Expectation
         return $this;
     }
 
-    /** @return $this */
+    /**
+     * @return $this
+     * @phpstan-this-out static<array<mixed, mixed>>
+     */
     public function toHaveKey(int|string $key): self
     {
         Assertions::increment();
@@ -253,7 +276,10 @@ final class Expectation
         return $this;
     }
 
-    /** @return $this */
+    /**
+     * @return $this
+     * @phpstan-this-out static<array<mixed, mixed>>
+     */
     public function notToHaveKey(int|string $key): self
     {
         Assertions::increment();
@@ -265,7 +291,10 @@ final class Expectation
         return $this;
     }
 
-    /** @return $this */
+    /**
+     * @return $this
+     * @phpstan-this-out static<string>
+     */
     public function toMatch(string $pattern): self
     {
         Assertions::increment();
@@ -281,7 +310,10 @@ final class Expectation
         return $this;
     }
 
-    /** @return $this */
+    /**
+     * @return $this
+     * @phpstan-this-out static<string>
+     */
     public function toStartWith(string $prefix): self
     {
         Assertions::increment();
@@ -297,7 +329,10 @@ final class Expectation
         return $this;
     }
 
-    /** @return $this */
+    /**
+     * @return $this
+     * @phpstan-this-out static<string>
+     */
     public function toEndWith(string $suffix): self
     {
         Assertions::increment();
@@ -313,25 +348,37 @@ final class Expectation
         return $this;
     }
 
-    /** @return $this */
+    /**
+     * @return $this
+     * @phpstan-this-out static<int|float>
+     */
     public function toBeGreaterThan(int|float $expected): self
     {
         return $this->compare(static fn (int|float $actual, int|float $limit): bool => $actual > $limit, 'greater than', $expected);
     }
 
-    /** @return $this */
+    /**
+     * @return $this
+     * @phpstan-this-out static<int|float>
+     */
     public function toBeGreaterThanOrEqual(int|float $expected): self
     {
         return $this->compare(static fn (int|float $actual, int|float $limit): bool => $actual >= $limit, 'greater than or equal to', $expected);
     }
 
-    /** @return $this */
+    /**
+     * @return $this
+     * @phpstan-this-out static<int|float>
+     */
     public function toBeLessThan(int|float $expected): self
     {
         return $this->compare(static fn (int|float $actual, int|float $limit): bool => $actual < $limit, 'less than', $expected);
     }
 
-    /** @return $this */
+    /**
+     * @return $this
+     * @phpstan-this-out static<int|float>
+     */
     public function toBeLessThanOrEqual(int|float $expected): self
     {
         return $this->compare(static fn (int|float $actual, int|float $limit): bool => $actual <= $limit, 'less than or equal to', $expected);
@@ -366,7 +413,7 @@ final class Expectation
 
     /**
      * @return $this
-     * @phpstan-this-out static<array>
+     * @phpstan-this-out static<array<mixed, mixed>>
      */
     public function toBeArray(): self
     {
@@ -382,7 +429,10 @@ final class Expectation
         return $this->toBeTypeOf('bool', is_bool($this->actual));
     }
 
-    /** @return $this */
+    /**
+     * @return $this
+     * @phpstan-this-out static<non-empty-string>
+     */
     public function toBeFile(): self
     {
         Assertions::increment();
@@ -394,7 +444,10 @@ final class Expectation
         return $this;
     }
 
-    /** @return $this */
+    /**
+     * @return $this
+     * @phpstan-this-out static<non-empty-string>
+     */
     public function toBeDirectory(): self
     {
         Assertions::increment();
@@ -414,6 +467,7 @@ final class Expectation
      * stays a skip.
      *
      * @return $this
+     * @phpstan-this-out static<callable>
      */
     public function toThrow(string $expectedClass, ?string $messageContains = null): self
     {

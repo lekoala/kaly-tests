@@ -17,15 +17,33 @@ return [
         expect((string) $constructor->getDocComment())->toContain('@param TActual $actual');
 
         $narrowedMethods = [
+            'toBe' => 'static<TExpected>',
             'toBeTrue' => 'static<true>',
             'toBeFalse' => 'static<false>',
             'toBeNull' => 'static<null>',
             'toBeInstanceOf' => 'static<TActual&TInstance>',
+            'toBeEmpty' => 'static<string|array<mixed, mixed>|Countable>',
+            'notToBeEmpty' => 'static<string|array<mixed, mixed>|Countable>',
+            'toHaveCount' => 'static<array<mixed, mixed>|Countable>',
+            'toContain' => 'static<string|array<mixed, mixed>>',
+            'notToContain' => 'static<string|array<mixed, mixed>>',
+            'toHaveKey' => 'static<array<mixed, mixed>>',
+            'notToHaveKey' => 'static<array<mixed, mixed>>',
+            'toMatch' => 'static<string>',
+            'toStartWith' => 'static<string>',
+            'toEndWith' => 'static<string>',
+            'toBeGreaterThan' => 'static<int|float>',
+            'toBeGreaterThanOrEqual' => 'static<int|float>',
+            'toBeLessThan' => 'static<int|float>',
+            'toBeLessThanOrEqual' => 'static<int|float>',
             'toBeString' => 'static<string>',
             'toBeInt' => 'static<int>',
             'toBeFloat' => 'static<float>',
-            'toBeArray' => 'static<array>',
+            'toBeArray' => 'static<array<mixed, mixed>>',
             'toBeBool' => 'static<bool>',
+            'toBeFile' => 'static<non-empty-string>',
+            'toBeDirectory' => 'static<non-empty-string>',
+            'toThrow' => 'static<callable>',
         ];
 
         foreach ($class->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
