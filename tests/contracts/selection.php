@@ -300,6 +300,58 @@ check($selection->isEmpty(), 'A test file outside the configured test directorie
 checkContains('outside the configured test directories', implode(' ', $selection->warnings), 'The stray test file is reported.');
 
 [$root, $config] = repository();
+put($root, 'src/Booking/PriceTest.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+final class PriceTest
+{
+}
+PHP);
+$selection = select($root, $config);
+checkSame(['tests/Booking/Other.test.php', 'tests/Booking/Service.test.php'], $selection->files, 'An ordinary source class ending in Test.php keeps its module impact.');
+check(!$selection->fullRun, 'The ordinary Test.php source class does not force a full run.');
+
+[$root, $config] = repository();
+put($root, 'phpunit/ExternalTest.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use PHPUnit\Framework\TestCase;
+
+final class ExternalTest extends TestCase
+{
+    public function testBehavior(): void
+    {
+    }
+}
+PHP);
+$selection = select($root, $config);
+check($selection->isEmpty(), 'A recognizable foreign test case outside the configured test directories is not selected.');
+checkContains('outside the configured test directories', implode(' ', $selection->warnings), 'The foreign test file is reported.');
+
+[$root, $config] = repository();
+put($root, 'support/ContractTest.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Tests\TestCase;
+
+abstract class ContractTest extends TestCase
+{
+    public function testBehavior(): void
+    {
+    }
+}
+PHP);
+$selection = select($root, $config);
+check($selection->fullRun, 'An abstract TestCase contract ending in Test.php keeps its conservative support impact.');
+checkContains('unclassified change: support/ContractTest.php', implode(' ', $selection->fullReasons), 'The abstract Test.php support contract is not silently dropped.');
+
+[$root, $config] = repository();
 mkdir($root . '/docs');
 git($root, ['mv', 'tests/Booking/Service.test.php', 'docs/Service.php']);
 $selection = select($root, $config);
@@ -1160,6 +1212,21 @@ $result = cli($root, ['plan', '--tests=tests', '--changed']);
 checkSame(0, $result['exit'], 'A stray test file does not break the plan.');
 checkContains('outside the configured test directories', $result['stderr'], 'The stray test file is warned about.');
 checkContains('No tests selected (no_relevant_changes)', $result['stdout'], 'The stray test file is not loaded.');
+
+[$root] = repository(true);
+put($root, 'src/Booking/PriceTest.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+final class PriceTest
+{
+}
+PHP);
+$result = cli($root, ['plan', '--tests=tests', '--changed']);
+checkSame(0, $result['exit'], 'An ordinary source class ending in Test.php does not break the plan.');
+checkContains('tests/Booking/Service.test.php', $result['stdout'], 'The ordinary Test.php source class selects its module tests through the CLI.');
+check(!str_contains($result['stdout'], 'no_relevant_changes'), 'The ordinary Test.php source class cannot produce a false no_relevant_changes verdict.');
 
 [$root] = repository(true);
 put($root, 'tests/selection.php', <<<'PHP'
