@@ -35,7 +35,7 @@ use function strlen;
  * control signals (an expected-value failure, a dynamic skip) always traverse
  * `toThrow()` and keep their meaning.
  *
- * @template TActual
+ * @template-covariant TActual
  */
 final class Expectation
 {
@@ -47,7 +47,7 @@ final class Expectation
         private readonly string $context = '',
     ) {}
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function toBe(mixed $expected): self
     {
         Assertions::increment();
@@ -59,7 +59,7 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function notToBe(mixed $expected): self
     {
         Assertions::increment();
@@ -71,7 +71,7 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function toEqual(mixed $expected): self
     {
         Assertions::increment();
@@ -90,7 +90,7 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function notToEqual(mixed $expected): self
     {
         Assertions::increment();
@@ -104,25 +104,34 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /**
+     * @return $this
+     * @phpstan-this-out static<TActual&true>
+     */
     public function toBeTrue(): self
     {
         return $this->toBe(true);
     }
 
-    /** @return self<TActual> */
+    /**
+     * @return $this
+     * @phpstan-this-out static<TActual&false>
+     */
     public function toBeFalse(): self
     {
         return $this->toBe(false);
     }
 
-    /** @return self<TActual> */
+    /**
+     * @return $this
+     * @phpstan-this-out static<TActual&null>
+     */
     public function toBeNull(): self
     {
         return $this->toBe(null);
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function notToBeNull(): self
     {
         Assertions::increment();
@@ -134,7 +143,12 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /**
+     * @template TInstance of object
+     * @param class-string<TInstance> $class
+     * @return $this
+     * @phpstan-this-out static<TInstance&TActual>
+     */
     public function toBeInstanceOf(string $class): self
     {
         Assertions::increment();
@@ -150,7 +164,7 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function toBeEmpty(): self
     {
         Assertions::increment();
@@ -162,7 +176,7 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function notToBeEmpty(): self
     {
         Assertions::increment();
@@ -174,7 +188,7 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function toHaveCount(int $expected): self
     {
         Assertions::increment();
@@ -195,7 +209,7 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function toContain(mixed $needle): self
     {
         Assertions::increment();
@@ -211,7 +225,7 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function notToContain(mixed $needle): self
     {
         Assertions::increment();
@@ -227,7 +241,7 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function toHaveKey(int|string $key): self
     {
         Assertions::increment();
@@ -239,7 +253,7 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function notToHaveKey(int|string $key): self
     {
         Assertions::increment();
@@ -251,7 +265,7 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function toMatch(string $pattern): self
     {
         Assertions::increment();
@@ -267,7 +281,7 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function toStartWith(string $prefix): self
     {
         Assertions::increment();
@@ -283,7 +297,7 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function toEndWith(string $suffix): self
     {
         Assertions::increment();
@@ -299,61 +313,76 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function toBeGreaterThan(int|float $expected): self
     {
         return $this->compare(static fn (int|float $actual, int|float $limit): bool => $actual > $limit, 'greater than', $expected);
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function toBeGreaterThanOrEqual(int|float $expected): self
     {
         return $this->compare(static fn (int|float $actual, int|float $limit): bool => $actual >= $limit, 'greater than or equal to', $expected);
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function toBeLessThan(int|float $expected): self
     {
         return $this->compare(static fn (int|float $actual, int|float $limit): bool => $actual < $limit, 'less than', $expected);
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function toBeLessThanOrEqual(int|float $expected): self
     {
         return $this->compare(static fn (int|float $actual, int|float $limit): bool => $actual <= $limit, 'less than or equal to', $expected);
     }
 
-    /** @return self<TActual> */
+    /**
+     * @return $this
+     * @phpstan-this-out static<TActual&string>
+     */
     public function toBeString(): self
     {
         return $this->toBeTypeOf('string', is_string($this->actual));
     }
 
-    /** @return self<TActual> */
+    /**
+     * @return $this
+     * @phpstan-this-out static<TActual&int>
+     */
     public function toBeInt(): self
     {
         return $this->toBeTypeOf('int', is_int($this->actual));
     }
 
-    /** @return self<TActual> */
+    /**
+     * @return $this
+     * @phpstan-this-out static<TActual&float>
+     */
     public function toBeFloat(): self
     {
         return $this->toBeTypeOf('float', is_float($this->actual));
     }
 
-    /** @return self<TActual> */
+    /**
+     * @return $this
+     * @phpstan-this-out static<TActual&array<mixed, mixed>>
+     */
     public function toBeArray(): self
     {
         return $this->toBeTypeOf('array', is_array($this->actual));
     }
 
-    /** @return self<TActual> */
+    /**
+     * @return $this
+     * @phpstan-this-out static<TActual&bool>
+     */
     public function toBeBool(): self
     {
         return $this->toBeTypeOf('bool', is_bool($this->actual));
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function toBeFile(): self
     {
         Assertions::increment();
@@ -365,7 +394,7 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     public function toBeDirectory(): self
     {
         Assertions::increment();
@@ -384,7 +413,7 @@ final class Expectation
      * exception: an inner assertion failure stays a failure, and a dynamic skip
      * stays a skip.
      *
-     * @return self<TActual>
+     * @return $this
      */
     public function toThrow(string $expectedClass, ?string $messageContains = null): self
     {
@@ -464,7 +493,7 @@ final class Expectation
 
     /**
      * @param Closure(int|float, int|float): bool $passes
-     * @return self<TActual>
+     * @return $this
      */
     private function compare(Closure $passes, string $description, int|float $expected): self
     {
@@ -486,7 +515,7 @@ final class Expectation
         return $this;
     }
 
-    /** @return self<TActual> */
+    /** @return $this */
     private function toBeTypeOf(string $type, bool $passes): self
     {
         Assertions::increment();

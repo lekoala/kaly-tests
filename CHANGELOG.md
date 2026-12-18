@@ -32,9 +32,14 @@
   These fields make class-based implementations inspectable without parsing
   execution identities and never participate in test identity.
 
-- `expect()` and `Expectation` publish `TActual` template metadata. Static
-  analyzers can preserve the original expected-value type through assignment
-  and chaining; runtime behavior is unchanged.
+- `expect()` and `Expectation` publish covariant `TActual` template metadata.
+  Every assertion method documents that it returns the same instance, and
+  positive type assertions publish `@phpstan-this-out` intersection
+  postconditions. Supporting analyzers can therefore narrow
+  `Expectation<TActual>` through assignment and continuing chains without
+  widening an existing input refinement. This metadata narrows the expectation
+  object, not the original variable passed to `expect()`; runtime behavior is
+  unchanged.
 
 ### Fixed
 
