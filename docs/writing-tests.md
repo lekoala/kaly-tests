@@ -293,9 +293,9 @@ the input types they accept when that refinement can be expressed; for example
 a successful key assertion implies an array, while a filesystem path assertion
 implies a non-empty string. Negative containment and key forms share those
 positive type preconditions. Count and emptiness assertions do not publish
-their `Countable` unions yet because current analyzers do not preserve the
-input refinement through those object-in-union intersections. This metadata
-narrows only the expectation object and its continuing chain: it does not
+their `Countable` unions yet because current analyzer support for
+refinement-preserving object unions is inconsistent. This metadata narrows
+only the expectation object and its continuing chain: it does not
 mutate the value and does not narrow the original `$actual` variable after the
 statement. Loose equality and the strict negative forms do not publish a
 positive type; `notToBeNull()` cannot currently subtract `null` from an

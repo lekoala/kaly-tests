@@ -35,8 +35,8 @@
 - `expect()` and `Expectation` publish covariant `TActual` template metadata.
   Every assertion method documents that it returns the same instance, and
   methods whose successful return establishes a type publish `@phpstan-this-out`
-  intersection postconditions where current analyzers can represent them
-  without widening an existing input refinement. Supporting analyzers can
+  intersection postconditions where current analyzers can consistently represent
+  them without widening an existing input refinement. Supporting analyzers can
   therefore narrow `Expectation<TActual>` through assignment and continuing
   chains, including strict identity, scalar, object, containment, key, string,
   numeric, filesystem and callable preconditions. Count and emptiness
