@@ -63,6 +63,79 @@ function mutationCli(string $root, array $args): array
     ), $root);
 }
 
+function mutationProcessExists(int $pid): bool
+{
+    if (PHP_OS_FAMILY === 'Windows') {
+        $process = proc_open(
+            ['tasklist', '/FI', 'PID eq ' . $pid, '/FO', 'CSV', '/NH'],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+        );
+
+        if (!is_resource($process)) {
+            return false;
+        }
+
+        $output = (string) stream_get_contents($pipes[1]);
+
+        foreach ($pipes as $pipe) {
+            if (is_resource($pipe)) {
+                fclose($pipe);
+            }
+        }
+
+        proc_close($process);
+
+        return str_contains($output, ',"' . $pid . '",');
+    }
+
+    $process = proc_open(
+        ['ps', '-p', (string) $pid, '-o', 'stat='],
+        [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+    );
+
+    if (is_resource($process) && isset($pipes[1]) && is_resource($pipes[1])) {
+        $state = trim((string) stream_get_contents($pipes[1]));
+        fclose($pipes[1]);
+        proc_close($process);
+
+        if ($state !== '') {
+            return !str_starts_with($state, 'Z');
+        }
+    } elseif (is_resource($process)) {
+        proc_close($process);
+    }
+
+    $process = proc_open(
+        ['kill', '-0', (string) $pid],
+        [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+    );
+
+    if (!is_resource($process)) {
+        return false;
+    }
+
+    return proc_close($process) === 0;
+}
+
+function mutationStopProcess(int $pid): void
+{
+    $command = PHP_OS_FAMILY === 'Windows'
+        ? ['taskkill', '/F', '/PID', (string) $pid]
+        : ['kill', '-KILL', (string) $pid];
+    $process = proc_open(
+        $command,
+        [1 => ['file', PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null', 'w'], 2 => ['file', PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null', 'w']],
+        $pipes,
+    );
+
+    if (is_resource($process)) {
+        proc_close($process);
+    }
+}
+
 [$strongRoot, $strongSource] = mutationProject('kaly-mutation-strong-', true);
 $strong = mutationCli($strongRoot, [
     'mutate', 'src/Price.php:7',
@@ -529,12 +602,28 @@ putFile($timeoutRoot, 'src/Price.php', <<<'PHP'
     function burn(): bool
     {
         $i = 0;
+        $spawned = false; $startedAt = microtime(true);
         while ($i < 10) {
             $i++;
+            if (!$spawned && $i < -2) {
+                $spawned = true;
+                proc_open([PHP_BINARY, dirname(__DIR__) . '/tests/child.php'], [], $pipes);
+            }
+            if (microtime(true) - $startedAt > 5.0) {
+                break;
+            }
         }
 
         return true;
     }
+    PHP);
+putFile($timeoutRoot, 'tests/child.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    file_put_contents(__DIR__ . '/child.pid', (string) getmypid());
+    sleep(30);
     PHP);
 putFile($timeoutRoot, 'tests/price.test.php', <<<'PHP'
     <?php
@@ -553,15 +642,59 @@ putFile($timeoutRoot, 'tests/price.test.php', <<<'PHP'
     ];
     PHP);
 $timeout = mutationCli($timeoutRoot, [
-    'mutate', 'src/Price.php:9',
+    'mutate', 'src/Price.php:10',
     'tests/price.test.php',
     '--mutation-timeout=1',
 ]);
 
 checkSame(1, $timeout['exit'], 'A hanging mutant is bounded and invalid.');
-checkContains('INVALID · Line 9: ++ → --', $timeout['stdout'], 'The timeout mutant is invalid rather than detected.');
+checkContains('INVALID · Line 10: ++ → --', $timeout['stdout'], 'The timeout mutant is invalid rather than detected.');
 checkContains('The test run exceeded the mutation process timeout', $timeout['stdout'], 'The bounded execution failure remains non-behavioral evidence.');
+check(is_file($timeoutRoot . '/tests/child.pid'), 'The mutation-only child process starts before the timeout.');
+$childPid = (int) file_get_contents($timeoutRoot . '/tests/child.pid');
+$childAlive = $childPid > 0 && mutationProcessExists($childPid);
 
+if ($childAlive) {
+    mutationStopProcess($childPid);
+}
+
+checkSame(false, $childAlive, 'A mutation timeout terminates processes started by the timed-out runner.');
+
+if (PHP_OS_FAMILY !== 'Windows') {
+    $psPath = null;
+
+    foreach (['/usr/bin/ps', '/bin/ps'] as $candidate) {
+        if (!is_file($candidate)) {
+            continue;
+        }
+
+        $psPath = $candidate;
+        break;
+    }
+
+    check($psPath !== null, 'The POSIX process listing utility is available.');
+    check(mkdir($timeoutRoot . '/tools'), 'The isolated utility directory can be created.');
+    check(symlink($psPath, $timeoutRoot . '/tools/ps'), 'The process listing utility can be isolated.');
+
+    $previousPath = getenv('PATH');
+    putenv('PATH=' . $timeoutRoot . '/tools');
+    $fallbackStartedAt = microtime(true);
+
+    try {
+        $withoutKill = mutationCli($timeoutRoot, [
+            'mutate', 'src/Price.php:10',
+            'tests/price.test.php',
+            '--mutation-timeout=1',
+        ]);
+    } finally {
+        putenv($previousPath === false ? 'PATH' : 'PATH=' . $previousPath);
+    }
+
+    $fallbackElapsed = microtime(true) - $fallbackStartedAt;
+    checkSame(1, $withoutKill['exit'], 'A missing kill utility does not change the invalid timeout verdict.');
+    checkContains('The test run exceeded the mutation process timeout', $withoutKill['stdout'], 'The direct runner fallback preserves the timeout evidence.');
+    check($fallbackElapsed < 4.0, 'The direct runner fallback keeps proc_close bounded when the kill utility is unavailable.');
+}
 
 [$targetSafetyRoot] = mutationProject('kaly-mutation-target-safety-', false);
 $selfTarget = mutationCli($targetSafetyRoot, [

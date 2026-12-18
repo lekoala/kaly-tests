@@ -7,6 +7,7 @@ namespace Kaly\Tests\Proof;
 use InvalidArgumentException;
 use Kaly\Tests\Definition\TestFile;
 use Kaly\Tests\Reporting\OutputPathGuard;
+use Kaly\Tests\Reporting\VisibleText;
 use Throwable;
 
 use function array_map;
@@ -84,7 +85,7 @@ final class MutationCommand
             }
 
             fwrite(STDOUT, 'Kaly Tests — Mutation proof' . "\n\n");
-            fwrite(STDOUT, 'Target · ' . ProofResult::relativeFile($file, $this->root) . ':' . $startLine
+            fwrite(STDOUT, 'Target · ' . VisibleText::of(ProofResult::relativeFile($file, $this->root)) . ':' . $startLine
                 . ($endLine === $startLine ? '' : '-' . $endLine) . "\n\n");
 
             $progress = function (string $stage, object $payload): void {
@@ -111,7 +112,7 @@ final class MutationCommand
 
             return $this->proofSuccessful($report, $requireDetected) ? 0 : 1;
         } catch (Throwable $exception) {
-            fwrite(STDERR, 'kaly-tests: ' . $exception->getMessage() . "\n");
+            fwrite(STDERR, 'kaly-tests: ' . VisibleText::of($exception->getMessage()) . "\n");
 
             return 2;
         }
@@ -273,7 +274,7 @@ final class MutationCommand
         $lines = [
             '',
             'Proof summary',
-            'Target · ' . ProofResult::relativeFile($file, $this->root) . ':' . $startLine
+            'Target · ' . VisibleText::of(ProofResult::relativeFile($file, $this->root)) . ':' . $startLine
                 . ($endLine === $startLine ? '' : '-' . $endLine),
             'Source restoration',
             $report->restorationVerified ? 'VERIFIED' : 'FAILED',
@@ -302,13 +303,13 @@ final class MutationCommand
 
             $line = $label . ' · ' . $payload->testCount . ' tests · '
                 . ($payload->passed ? 'PASS' : 'INVALID')
-                . ($payload->structuralError === null ? '' : ' · ' . $payload->structuralError);
+                . ($payload->structuralError === null ? '' : ' · ' . VisibleText::of($payload->structuralError));
 
             if (!$payload->passed && $payload->structuralError === null && $payload->detail !== null) {
                 $detail = strtok($payload->detail, "\n");
 
                 if (is_string($detail) && $detail !== '') {
-                    $line .= ' · ' . $detail;
+                    $line .= ' · ' . VisibleText::of($detail);
                 }
             }
 
@@ -319,12 +320,12 @@ final class MutationCommand
             $line = strtoupper($payload->status) . ' · ' . $payload->challenge->label();
 
             if ($payload->witnessId !== null) {
-                $line .= ' · witness ' . $payload->witnessId;
+                $line .= ' · witness ' . VisibleText::of($payload->witnessId);
             } elseif ($payload->detail !== null) {
                 $detail = strtok($payload->detail, "\n");
 
                 if (is_string($detail) && $detail !== '') {
-                    $line .= ' · ' . $detail;
+                    $line .= ' · ' . VisibleText::of($detail);
                 }
             }
 

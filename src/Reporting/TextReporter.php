@@ -42,29 +42,30 @@ final class TextReporter
         $lines = [];
 
         foreach ($result->planningErrors as $error) {
-            $lines[] = $this->paint(sprintf('PLAN    %s: %s', $error['id'], $error['message']), '31');
+            $lines[] = $this->paint(sprintf('PLAN    %s: %s', VisibleText::of($error['id']), VisibleText::of($error['message'])), '31');
         }
 
         foreach ($result->runtimeErrors as $error) {
-            $lines[] = $this->paint(sprintf('RUNTIME %s: %s', $error['id'], $error['message']), '31');
+            $lines[] = $this->paint(sprintf('RUNTIME %s: %s', VisibleText::of($error['id']), VisibleText::of($error['message'])), '31');
         }
 
         foreach ($result->missingIds() as $id) {
-            $lines[] = $this->paint(sprintf('MISSING %s: planned case produced no result', $id), '31');
+            $lines[] = $this->paint(sprintf('MISSING %s: planned case produced no result', VisibleText::of($id)), '31');
         }
 
         foreach ($result->results as $case) {
             $catalog = $catalogMetadata[$case->id] ?? null;
-            $lines[] = sprintf('%s %s%s', $this->statusPrefix($case->status), $case->id, $catalog === null ? '' : ' — ' . $catalog['title']);
+            $lines[] = sprintf('%s %s%s', $this->statusPrefix($case->status), VisibleText::of($case->id), $catalog === null ? '' : ' — ' . VisibleText::of($catalog['title']));
 
             if ($case->message !== '') {
+                // Failure line feeds are report layout; controls inside each line stay visible.
                 foreach (explode("\n", $case->message) as $messageLine) {
-                    $lines[] = '        ' . $messageLine;
+                    $lines[] = '        ' . VisibleText::of($messageLine);
                 }
             }
 
             if ($case->location !== null) {
-                $lines[] = '        at ' . $case->location;
+                $lines[] = '        at ' . VisibleText::of($case->location);
             }
         }
 
@@ -136,7 +137,7 @@ final class TextReporter
                 $lines[] = sprintf(
                     '  %.1f ms %s (acquisition %.1f ms, test %.1f ms, cleanup %.1f ms)',
                     $case->durationMs,
-                    $case->id,
+                    VisibleText::of($case->id),
                     $case->acquisitionMs,
                     $case->testMs,
                     $case->cleanupMs,
@@ -178,7 +179,7 @@ final class TextReporter
                 $lines[] = sprintf(
                     '  %.1f ms %s (%s scope, %d acquisition%s, acquisition %.1f ms, cleanup %.1f ms)',
                     $resource['totalMs'],
-                    $resource['id'],
+                    VisibleText::of($resource['id']),
                     $resource['scope'],
                     $resource['acquisitions'],
                     $resource['acquisitions'] === 1 ? '' : 's',

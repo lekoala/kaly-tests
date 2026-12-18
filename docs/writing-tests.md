@@ -279,10 +279,12 @@ the run report.
 
 ## Assertions
 
-`expect($actual)` returns a typed `Expectation`. For PSR-7 HTTP responses,
-see the optional [`expectResponse()` surface](http-assertions.md), including
-the strict `toHaveJson()` and the partial `toHaveJsonSubset()`. The available
-methods are:
+`expect($actual)` returns a typed `Expectation<TActual>`. The template is
+static-analysis metadata for the original expected value, preserved when the
+expectation is assigned to a variable or chained; it does not narrow the runtime
+type. For PSR-7 HTTP responses, see the optional
+[`expectResponse()` surface](http-assertions.md), including the strict
+`toHaveJson()` and the partial `toHaveJsonSubset()`. The available methods are:
 
 | Method | Meaning |
 | --- | --- |

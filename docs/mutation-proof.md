@@ -28,7 +28,14 @@ Explicit test targeting is required. Use a positional test file, `--id`,
 available as needed. Every mutation executes the same selected tests
 sequentially in a new CLI process. Each isolated execution is bounded to 30
 seconds by default; use `--mutation-timeout=SEC` for a different positive
-bound. A timeout is invalid proof evidence, never detection.
+bound. A timeout terminates the direct runner and makes a best-effort attempt
+to terminate the visible process tree, including child processes spawned by
+the mutated code. POSIX enumeration is a snapshot of numeric process IDs: a
+process first spawned or already reparented outside that snapshot can escape
+cleanup, and PHP has no portable process-identity handle for the escalation.
+Independent of tree cleanup, the direct runner is terminated through its
+process handle when the external signaling utility is unavailable. A timeout is
+invalid proof evidence, never detection.
 
 For a regression test that is expected to kill every generated mutation, opt in
 to strict detection:

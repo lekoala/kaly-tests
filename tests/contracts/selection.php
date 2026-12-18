@@ -1117,6 +1117,20 @@ $result = cli($root, ['plan', '--tests=tests', '--selection=custom/selection.php
 checkContains('invalidated by custom/selection.php', $result['stderr'], 'A changed explicit selection file invalidates the selection.');
 
 [$root] = repository(true);
+put($root, 'bootstrap.php', "<?php\n\nrequire_once __DIR__ . '/src/Booking/CompositionHelper.php';\n");
+put($root, 'src/Booking/CompositionHelper.php', "<?php\n\n// composition helper\n");
+git($root, ['add', '-A']);
+git($root, ['commit', '-m', 'composition include']);
+
+$result = cli($root, ['plan', '--tests=tests', '--bootstrap=bootstrap.php', '--changed']);
+checkContains('No tests selected (no_workspace_changes)', $result['stdout'], 'An unchanged transitive composition include selects nothing.');
+
+put($root, 'src/Booking/CompositionHelper.php', "<?php\n\n// composition helper changed\n");
+$result = cli($root, ['plan', '--tests=tests', '--bootstrap=bootstrap.php', '--changed']);
+checkContains('Full run: yes', $result['stderr'], 'A transitive composition include widens beyond its narrow module impact.');
+checkContains('invalidated by src/Booking/CompositionHelper.php', $result['stderr'], 'A transitive bootstrap include invalidates the selection.');
+
+[$root] = repository(true);
 put($root, 'bootstrap.php', "<?php\n\ndefine('KALY_BOOTSTRAP_SEEN', true);\n");
 put($root, 'tests/resources.php', <<<'PHP'
 <?php

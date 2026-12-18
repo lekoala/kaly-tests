@@ -208,8 +208,9 @@ validation.
 - The following paths force a full run by default: `composer.json`,
   `composer.lock`, `phpunit.xml`, `phpunit.xml.dist`, `mago.toml`,
   `phpstan.neon`, `.github/`, `.onedev/`, `<tests>/resources.php`,
-  `<tests>/selection.php`, the loaded bootstrap and any explicit `--resources`
-  or `--selection` file inside the workspace.
+  `<tests>/selection.php`, the loaded bootstrap, any explicit `--resources`
+  or `--selection` file inside the workspace, and project files first included
+  while loading that bootstrap/resource/selection composition.
 
 A full run selects the complete inventory; it is not an error. An unknown
 change widens selection rather than silently dropping tests.

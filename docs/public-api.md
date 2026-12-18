@@ -12,6 +12,11 @@ Breaking-change migration notes live in the [upgrade guide](../UPGRADE.md).
 namespace Kaly\Tests;
 
 function test(string $name, Closure $callback): TestDefinition;
+/**
+ * @template TActual
+ * @param TActual $actual
+ * @return Expectation<TActual>
+ */
 function expect(mixed $actual, string $context = ''): Expectation;
 function expectResponse(\Psr\Http\Message\ResponseInterface $response, string $context = ''): ResponseExpectation;
 function check(string $description, Closure $callback): void;
@@ -36,7 +41,7 @@ function skipIf(bool $condition, string $reason, array $tests): array;
 | `Dataset` | `Kaly\Tests` | method attribute, `__construct(array $cases)` |
 | `Skip` | `Kaly\Tests` | class or method attribute, `__construct(string $reason)` |
 | `ResponseExpectation` | `Kaly\Tests\Assertion` | `toHaveStatus(int $expected)`, `toHaveHeader(string $name, string $expected)`, `notToHaveHeader(string $name)`, `toHaveLocation(string $expected)`, `toHaveBody(string $expected)`, `toHaveBodyContaining(string $expected)`, `toHaveJson(mixed $expected)`, `toHaveJsonSubset(mixed $expected)` |
-| `Expectation` | `Kaly\Tests\Assertion` | `toBe`, `notToBe`, `toEqual`, `notToEqual`, `toBeTrue`, `toBeFalse`, `toBeNull`, `notToBeNull`, `toBeInstanceOf(string $class)`, `toBeEmpty()`, `notToBeEmpty()`, `toHaveCount(int $expected)`, `toContain(mixed $needle)`, `notToContain(mixed $needle)`, `toHaveKey(int\|string $key)`, `notToHaveKey(int\|string $key)`, `toMatch(string $pattern)`, `toStartWith(string $prefix)`, `toEndWith(string $suffix)`, `toBeGreaterThan`, `toBeGreaterThanOrEqual`, `toBeLessThan`, `toBeLessThanOrEqual` (`int\|float`), `toBeString`, `toBeInt`, `toBeFloat`, `toBeArray`, `toBeBool`, `toBeFile`, `toBeDirectory`, `toThrow(string $expectedClass, ?string $messageContains = null)` |
+| `Expectation<TActual>` | `Kaly\Tests\Assertion` | `toBe`, `notToBe`, `toEqual`, `notToEqual`, `toBeTrue`, `toBeFalse`, `toBeNull`, `notToBeNull`, `toBeInstanceOf(string $class)`, `toBeEmpty()`, `notToBeEmpty()`, `toHaveCount(int $expected)`, `toContain(mixed $needle)`, `notToContain(mixed $needle)`, `toHaveKey(int\|string $key)`, `notToHaveKey(int\|string $key)`, `toMatch(string $pattern)`, `toStartWith(string $prefix)`, `toEndWith(string $suffix)`, `toBeGreaterThan`, `toBeGreaterThanOrEqual`, `toBeLessThan`, `toBeLessThanOrEqual` (`int\|float`), `toBeString`, `toBeInt`, `toBeFloat`, `toBeArray`, `toBeBool`, `toBeFile`, `toBeDirectory`, `toThrow(string $expectedClass, ?string $messageContains = null)` |
 | `ResourceDefinitions` | `Kaly\Tests\Resource` | `create(): self`, `factory(string $id, Closure $factory, ?Closure $release = null, Scope $scope = Scope::Test): self`, `tag(string $id, string ...$tags): self` |
 | `Scope` | `Kaly\Tests\Resource` | Enum cases `Test` (`test`) and `Worker` (`worker`) |
 | `RunContext` | `Kaly\Tests\Resource` | `final readonly class`: `string $id`, `string $composition`, `int $workerCount` |
@@ -67,8 +72,10 @@ file and abstract-only `*Test.php` files. Class-based files are loaded with
 project bootstrap or autoloader.
 
 `ResponseExpectation` is optional PSR-7 support: `psr/http-message` is a Composer suggestion rather than a mandatory dependency, and its exact semantics are documented in [PSR-7 response expectations](http-assertions.md). `Expectation` accepts the exact
-method list above; there is no `__call()` and no generated assertion. `map()`
-takes directories or exact files on both sides, matched on a path boundary.
+method list above; there is no `__call()` and no generated assertion. Its
+`TActual` template is static-analysis metadata for the original expected value,
+preserved through assignment and chaining; it does not narrow the runtime type.
+`map()` takes directories or exact files on both sides, matched on a path boundary.
 A `ResourceDefinitions` factory declares dependencies through typed parameters
 resolved as other resources; it does not receive the application container as an
 implicit argument.
@@ -211,7 +218,8 @@ targeting is required through a positional file, `--id`, `--filter` or `--tests`
 Mutation mode uses PHP's native tokenizer, requires no additional dependency,
 applies one independent token replacement at a time, checks PHP syntax before
 execution, executes every mutation sequentially in a fresh CLI process bounded
-by `--mutation-timeout` (default `30` seconds), restores the original
+by `--mutation-timeout` (default `30` seconds), terminates the direct runner
+and the visible timed-out process tree on a best-effort basis, restores the original
 source byte for byte and finishes with another baseline on the successful path. A run containing no
 passing behavioral case or a risky assertion-free case is invalid proof
 evidence. It acquires a proof lock in
@@ -248,6 +256,15 @@ force is useful when a process launcher runs the PHP child process through a
 pipe on Windows while still displaying that output in a terminal. Composer
 scripts are one such launcher, although direct invocation is the recommended
 task interface.
+
+Dynamic text in human-readable reports renders C0 control characters and DEL as
+visible `\u{XXXX}` sequences, so test data cannot erase or recolor the rest of
+the output through a terminal control sequence. Line feeds inside failure
+messages remain report line breaks, while control characters within each line
+stay visible. Rendered labels are display text rather than a reversible
+selector encoding; reuse the exact raw identity from a JSON or event document
+when targeting a control-containing case with `--id`. JSON and event documents
+keep the original values and rely on their machine-readable encoding.
 
 The final text report includes compact current-run performance visibility. By
 default, `Slowest cases` lists up to five executed cases ranked by total
@@ -288,7 +305,8 @@ available to both. It does not replace the Composer autoloader. A normal
 Composer installation does not need it. `--help` is answered before the
 bootstrap. A bootstrap that throws is reported as a configuration error and
 exits with `2`. A changed bootstrap inside the workspace invalidates
-`--changed`.
+`--changed`, as does a project file first included while loading the
+bootstrap/resource/selection composition.
 
 ## JSON and JUnit reports
 

@@ -32,6 +32,7 @@ use Kaly\Tests\Reporting\OutputPathGuard;
 use Kaly\Tests\Reporting\ProgressReporter;
 use Kaly\Tests\Reporting\PlanReporter;
 use Kaly\Tests\Reporting\TextReporter;
+use Kaly\Tests\Reporting\VisibleText;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Resource\RunContext;
 use Kaly\Tests\Resource\WorkerContext;
@@ -44,6 +45,7 @@ use Throwable;
 
 use function array_diff;
 use function array_filter;
+use function array_fill_keys;
 use function array_intersect;
 use function array_keys;
 use function array_map;
@@ -60,6 +62,7 @@ use function explode;
 use function function_exists;
 use function fwrite;
 use function getenv;
+use function get_included_files;
 use function getmypid;
 use function hrtime;
 use function implode;
@@ -159,7 +162,7 @@ final class Application
         try {
             return $this->execute($argv);
         } catch (Throwable $exception) {
-            fwrite(STDERR, 'kaly-tests: ' . $exception::class . ': ' . $exception->getMessage() . "\n");
+            fwrite(STDERR, 'kaly-tests: ' . $exception::class . ': ' . VisibleText::of($exception->getMessage()) . "\n");
 
             return 2;
         }
@@ -259,6 +262,8 @@ final class Application
             $this->validateRegex($options['filter']);
         }
 
+        $includedBeforeComposition = array_fill_keys(get_included_files(), true);
+
         $bootstrapPath = $options['bootstrap'] === null
             ? null
             : $this->absolute($options['bootstrap']);
@@ -283,12 +288,19 @@ final class Application
         $selectionConfig = $this->loadSelection($selectionPath);
 
         // A changed definition file must invalidate the selection even when it
-        // was passed explicitly or lives above the test directory.
-        $selectionConfig = $selectionConfig->invalidateOn(...$this->invalidationInputs(
-            $bootstrapPath,
-            $resourcesPath,
-            $selectionPath,
-        ));
+        // was passed explicitly or lives above the test directory. Files loaded
+        // while composing the run are environment in the same sense: a helper
+        // required by the bootstrap, resource definitions or selection file may
+        // affect every test even when its path matches a narrow module map.
+        $compositionInputs = array_merge(
+            $this->invalidationInputs(
+                $bootstrapPath,
+                $resourcesPath,
+                $selectionPath,
+            ),
+            $this->compositionIncludeInputs($includedBeforeComposition),
+        );
+        $selectionConfig = $selectionConfig->invalidateOn(...array_values(array_unique($compositionInputs)));
 
         // --tests restricts the inventory in every mode. A positional target or
         // exact identity is narrower still: discovery starts at its single file.
@@ -1783,6 +1795,38 @@ final class Application
     }
 
     /**
+     * Project files first included while loading the bootstrap, resource and
+     * selection files. Vendor code is already represented by composer.lock;
+     * files outside the workspace cannot be tracked by Git.
+     *
+     * @param array<string, true> $baseline
+     * @return list<string>
+     */
+    private function compositionIncludeInputs(array $baseline): array
+    {
+        $root = rtrim($this->normalizePath(realpath($this->root) ?: $this->root), '/');
+        $vendorPrefix = $root . '/vendor/';
+        $paths = [];
+
+        foreach (get_included_files() as $path) {
+            if (isset($baseline[$path])) {
+                continue;
+            }
+
+            $real = realpath($path);
+            $normalized = $this->normalizePath($real === false ? $path : $real);
+
+            if (str_starts_with($normalized, $vendorPrefix)) {
+                continue;
+            }
+
+            $paths[] = $normalized;
+        }
+
+        return $this->invalidationInputs(...$paths);
+    }
+
+    /**
      * Workspace-relative paths that must invalidate the selection.
      *
      * Files outside the project cannot be tracked by Git, so they are ignored.
@@ -2187,8 +2231,7 @@ final class Application
             return $exitCode;
         }
 
-        fwrite(STDERR, 'kaly-tests: event stream reporting failed and was disabled: ' . $failure . "
-");
+        fwrite(STDERR, 'kaly-tests: event stream reporting failed and was disabled: ' . VisibleText::of($failure) . "\n");
 
         return 2;
     }
