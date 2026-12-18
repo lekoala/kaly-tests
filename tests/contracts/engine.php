@@ -1237,6 +1237,56 @@ checkContains("\033[31mPLAN    planned: invalid plan\033[0m", $coloredDiagnostic
 checkContains("\033[31mRUNTIME runtime: worker failed\033[0m", $coloredDiagnosticText, 'TTY-enabled output colors runtime errors red.');
 checkContains("\033[31mMISSING missing: planned case produced no result\033[0m", $coloredDiagnosticText, 'TTY-enabled output colors missing results red.');
 
+$controlCaseId = "control.test.php::red\u{001B}[31m\nnext";
+$controlResult = new RunResult(
+    [new TestResult(
+        $controlCaseId,
+        TestStatus::Failed,
+        "erase\u{001B}[2J null\u{0000} delete\u{007F}",
+        location: "control.test.php\u{001B}:12",
+    )],
+    planningErrors: [["id" => "plan\u{001B}", 'message' => "bad\u{0007}plan"]],
+    durationMs: 0.0,
+    runtimeErrors: [["id" => "runtime\u{001B}", 'message' => "worker\u{0007}failed"]],
+    expectedIds: ["missing\u{001B}"],
+);
+$controlText = (new TextReporter())->report($controlResult, [
+    $controlCaseId => ['id' => "CAT\u{001B}", 'title' => "title\u{001B}[31m"],
+]);
+checkContains("control.test.php::red\\u{001B}[31m\\u{000A}next", $controlText, 'Test identities render control characters visibly.');
+checkContains("erase\\u{001B}[2J null\\u{0000} delete\\u{007F}", $controlText, 'Failure messages render C0 controls and DEL visibly.');
+checkContains("title\\u{001B}[31m", $controlText, 'Catalog titles render control characters visibly.');
+checkContains("PLAN    plan\\u{001B}: bad\\u{0007}plan", $controlText, 'Planning diagnostics render control characters visibly.');
+checkContains("RUNTIME runtime\\u{001B}: worker\\u{0007}failed", $controlText, 'Runtime diagnostics render control characters visibly.');
+checkContains("MISSING missing\\u{001B}: planned case produced no result", $controlText, 'Missing identities render control characters visibly.');
+check(!str_contains($controlText, "\u{001B}"), 'Uncolored terminal output contains no raw escape character.');
+
+$controlDefinition = new \Kaly\Tests\Definition\TestDefinition('plan control', null);
+$controlPlan = new \Kaly\Tests\Planning\TestPlan(
+    "plan.test.php::red\u{001B}",
+    "plan.test.php\u{001B}",
+    $controlDefinition,
+    [new \Kaly\Tests\Planning\CasePlan(
+        "plan.test.php::red\u{001B}",
+        [],
+        ["resource\u{001B}"],
+        ["tag\u{001B}"],
+    )],
+    "skip\u{001B}",
+);
+$controlPlanText = (new \Kaly\Tests\Reporting\PlanReporter())->report(
+    new PlanningResult([$controlPlan], [['id' => "plan\u{001B}", 'message' => "bad\u{0007}plan"]]),
+    ["plan.test.php::red\u{001B}" => ['id' => "CAT\u{001B}", 'title' => "title\u{001B}"]],
+);
+checkContains("PLAN ERROR plan\\u{001B}: bad\\u{0007}plan", $controlPlanText, 'Plan errors render control characters visibly.');
+checkContains("plan.test.php::red\\u{001B}", $controlPlanText, 'Plan identities render control characters visibly.');
+checkContains("file: plan.test.php\\u{001B}", $controlPlanText, 'Plan file paths render control characters visibly.');
+checkContains("catalog: CAT\\u{001B} — title\\u{001B}", $controlPlanText, 'Plan catalog metadata renders control characters visibly.');
+checkContains("tags: tag\\u{001B}", $controlPlanText, 'Plan tags render control characters visibly.');
+checkContains("resources: resource\\u{001B}", $controlPlanText, 'Plan resources render control characters visibly.');
+checkContains("skip: skip\\u{001B}", $controlPlanText, 'Plan skip reasons render control characters visibly.');
+check(!str_contains($controlPlanText, "\u{001B}"), 'Plan output contains no raw escape character.');
+
 // ---------------------------------------------------------------------------
 // Slow-case and resource-cost reporting
 // ---------------------------------------------------------------------------

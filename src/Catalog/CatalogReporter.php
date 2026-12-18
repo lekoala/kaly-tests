@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Catalog;
 
+use Kaly\Tests\Reporting\VisibleText;
+
 use function array_map;
 use function implode;
 use function sprintf;
@@ -20,7 +22,7 @@ final class CatalogReporter
     ): string {
         $totals = $index->totals($catalog, $inventoryComplete);
         $lines = [
-            'Catalog: ' . $catalog->path,
+            'Catalog: ' . VisibleText::of($catalog->path),
             'SHA-256: ' . $catalog->sha256,
             '',
             sprintf('Documented scenarios:       %d', $totals['documented']),
@@ -61,16 +63,16 @@ final class CatalogReporter
         if ($inventoryComplete) {
             foreach ($index->missingScenarioIds($catalog) as $id) {
                 $entry = $catalog->entry($id);
-                $lines[] = sprintf('MISSING %s — %s', $id, $entry->title ?? '');
+                $lines[] = sprintf('MISSING %s — %s', VisibleText::of($id), VisibleText::of($entry->title ?? ''));
             }
         }
 
         foreach ($index->diagnostics as $diagnostic) {
-            $lines[] = 'ERROR   ' . $diagnostic->format();
+            $lines[] = 'ERROR   ' . VisibleText::of($diagnostic->format());
         }
 
         foreach ($inventoryDiagnostics as $diagnostic) {
-            $lines[] = 'ERROR   ' . $diagnostic->format();
+            $lines[] = 'ERROR   ' . VisibleText::of($diagnostic->format());
         }
 
         return implode("\n", $lines) . "\n";

@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Selection;
 
+use Kaly\Tests\Reporting\VisibleText;
+
+use function array_map;
 use function count;
 use function implode;
 
@@ -20,7 +23,7 @@ final class SelectionReporter
             $lines[] = 'Changed:';
 
             foreach ($selection->changes as $change) {
-                $lines[] = '  ' . $change->describe();
+                $lines[] = '  ' . VisibleText::of($change->describe());
             }
         }
 
@@ -29,14 +32,14 @@ final class SelectionReporter
             $lines[] = 'Full run: yes (' . count($selection->files) . ' test files)';
 
             foreach ($selection->fullReasons as $reason) {
-                $lines[] = '  - ' . $reason;
+                $lines[] = '  - ' . VisibleText::of($reason);
             }
         } else {
             $lines[] = '';
             $lines[] = 'Selected: ' . count($selection->files) . ' test file(s)';
 
             foreach ($selection->files as $file) {
-                $lines[] = '  ' . $file;
+                $lines[] = '  ' . VisibleText::of($file);
             }
 
             if ($selection->reasons !== []) {
@@ -44,7 +47,7 @@ final class SelectionReporter
                 $lines[] = 'Reasons:';
 
                 foreach ($selection->reasons as $file => $reasons) {
-                    $lines[] = '  ' . $file . ': ' . implode('; ', $reasons);
+                    $lines[] = '  ' . VisibleText::of($file) . ': ' . implode('; ', array_map(VisibleText::of(...), $reasons));
                 }
             }
         }
@@ -54,7 +57,7 @@ final class SelectionReporter
             $lines[] = 'Unclassified:';
 
             foreach ($selection->unclassified as $path) {
-                $lines[] = '  ' . $path;
+                $lines[] = '  ' . VisibleText::of($path);
             }
         }
 
@@ -63,7 +66,7 @@ final class SelectionReporter
             $lines[] = 'Warnings:';
 
             foreach ($selection->warnings as $warning) {
-                $lines[] = '  ' . $warning;
+                $lines[] = '  ' . VisibleText::of($warning);
             }
         }
 
