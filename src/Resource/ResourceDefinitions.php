@@ -5,9 +5,16 @@ declare(strict_types=1);
 namespace Kaly\Tests\Resource;
 
 use Closure;
+use Kaly\Tests\Type;
+use ReflectionFunction;
+use ReflectionIntersectionType;
+use ReflectionNamedType;
+use ReflectionParameter;
+use ReflectionUnionType;
 
 use function array_keys;
 use function sprintf;
+use function strcasecmp;
 use function strtolower;
 use function trim;
 
@@ -29,6 +36,9 @@ final class ResourceDefinitions
 {
     /** @var array<string, array{factory: Closure, release: ?Closure, tags: array<string, true>, scope: Scope}> */
     private array $definitions = [];
+
+    /** @var array<string, list<string>> */
+    private array $dependencyCache = [];
 
     /**
      * Create an empty resource catalogue.
@@ -194,14 +204,14 @@ final class ResourceDefinitions
                 $method = $name;
             }
 
-            $dependencies = [];
-
-            foreach ($reflection->getParameters() as $parameter) {
-                $type = $parameter->getType();
-
-                if ($type instanceof \ReflectionNamedType && !$type->isBuiltin()) {
-                    $dependencies[] = \Kaly\Tests\Planning\Type::className($type, $scope);
-                }
+            // Dependencies come from the single authoritative interpretation;
+            // a factory that fails validation still exposes its provenance,
+            // with an empty dependency list, because the metadata document
+            // must never be broken by one invalid definition.
+            try {
+                $dependencies = $this->factoryDependencies($id);
+            } catch (ResourceException) {
+                $dependencies = [];
             }
 
             $metadata[$id] = [
@@ -215,6 +225,139 @@ final class ResourceDefinitions
         }
 
         return $metadata;
+    }
+
+    /**
+     * The ordered, validated dependency types of one factory.
+     *
+     * This is the single interpretation of factory signatures for the whole
+     * engine: the planner validates the same list it uses to build the
+     * resource graph, and acquisition invokes the factory positionally with
+     * exactly these types resolved. A factory parameter must be required,
+     * non-nullable and typed with exactly one registered resource class or a
+     * built-in runtime context; there is no implicit fallback, no variadic
+     * and no by-reference parameter.
+     *
+     * The result is cached per resource. This is safe because a registered
+     * factory can never be replaced: the catalogue itself stays open to new
+     * registrations and tag updates, but an existing definition is final.
+     * Only successes are cached, so a factory that fails validation because
+     * one of its dependencies is not registered yet can succeed on a later
+     * call once that dependency is registered.
+     *
+     * @internal
+     * @return list<string>
+     */
+    public function factoryDependencies(string $id): array
+    {
+        if (isset($this->dependencyCache[$id])) {
+            return $this->dependencyCache[$id];
+        }
+
+        $factory = $this->factoryFor($id);
+        $reflection = new ReflectionFunction($factory);
+        $scope = $reflection->getClosureScopeClass();
+        $owner = 'resource ' . $id;
+        $dependencies = [];
+
+        foreach ($reflection->getParameters() as $parameter) {
+            if ($parameter->isVariadic()) {
+                throw new ResourceException(sprintf(
+                    'Factory for resource "%s" declares a variadic parameter $%s; variadics are not supported.',
+                    $id,
+                    $parameter->getName(),
+                ));
+            }
+
+            if ($parameter->isPassedByReference()) {
+                throw new ResourceException(sprintf(
+                    'Factory for resource "%s" declares a by-reference parameter $%s; by-reference parameters are not supported.',
+                    $id,
+                    $parameter->getName(),
+                ));
+            }
+
+            $dependencies[] = self::dependencyType($parameter, $scope, $owner, $this->has(...));
+        }
+
+        return $this->dependencyCache[$id] = $dependencies;
+    }
+
+    /**
+     * @param \ReflectionClass<object>|null $scope
+     * @param callable(string): bool $isRegistered
+     */
+    private static function dependencyType(
+        ReflectionParameter $parameter,
+        ?\ReflectionClass $scope,
+        string $owner,
+        callable $isRegistered,
+    ): string {
+        $name = $parameter->getName();
+        $type = $parameter->getType();
+
+        if ($type === null) {
+            throw new ResourceException(sprintf(
+                'Parameter $%s of "%s" has no type and is not provided by the dataset.',
+                $name,
+                $owner,
+            ));
+        }
+
+        if ($type instanceof ReflectionUnionType || $type instanceof ReflectionIntersectionType) {
+            throw new ResourceException(sprintf(
+                'Parameter $%s of "%s" has an ambiguous type %s and is not provided by the dataset.',
+                $name,
+                $owner,
+                Type::describe($type),
+            ));
+        }
+
+        if (!$type instanceof ReflectionNamedType || $type->isBuiltin()) {
+            throw new ResourceException(sprintf(
+                'Parameter $%s of "%s" is builtin (%s) and is not provided by the dataset.',
+                $name,
+                $owner,
+                Type::describe($type),
+            ));
+        }
+
+        if ($parameter->isDefaultValueAvailable()) {
+            throw new ResourceException(sprintf(
+                'Parameter $%s of "%s" has a default value. A resource parameter must be required: no implicit fallback.',
+                $name,
+                $owner,
+            ));
+        }
+
+        if ($type->allowsNull()) {
+            throw new ResourceException(sprintf(
+                'Parameter $%s of "%s" is nullable. A resource parameter must be required: no implicit null fallback.',
+                $name,
+                $owner,
+            ));
+        }
+
+        $className = Type::className($type, $scope);
+
+        if (strcasecmp($className, 'Psr\\Container\\ContainerInterface') === 0) {
+            throw new ResourceException(sprintf(
+                'Parameter $%s of "%s" requests the container itself. Injecting ContainerInterface is refused.',
+                $name,
+                $owner,
+            ));
+        }
+
+        if (!$isRegistered($className) && $className !== WorkerContext::class && $className !== RunContext::class) {
+            throw new ResourceException(sprintf(
+                'Parameter $%s of "%s" has type %s, which is not a registered resource.',
+                $name,
+                $owner,
+                $className,
+            ));
+        }
+
+        return $className;
     }
 
     /**

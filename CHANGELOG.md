@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Removed
+
+- `lekoala/kaly-di` and `psr/container` are no longer dependencies of the
+  engine: the package now has zero mandatory dependencies beyond PHP 8.3.
+  Resource resolution and invocation are engine-owned, with
+  `ResourceDefinitions::factoryDependencies()` as the single authoritative
+  interpretation of factory signatures shared by planning and acquisition.
+  The public resource API and its behavioral contracts are unchanged;
+  application containers (Kaly DI, Symfony DI, any PSR-11) remain
+  consumer-side composition choices inside factories, not engine
+  dependencies. One observable validation-order nuance: when a factory
+  declares several invalid parameters, the whole signature is now validated
+  before dependency recursion, so the precedence of the error reported for
+  combined defects can differ from before; every individual message and the
+  set of rejected signatures are identical in both `zend.assertions` modes.
+  See the migration notes in [UPGRADE.md](UPGRADE.md).
+
 ### Changed
 
 - Class-based tests now carry a canonical symbolic identity: the fully

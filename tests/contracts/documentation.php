@@ -157,7 +157,9 @@ foreach ([$readme, $agentGuide, $gettingStarted, $publicApi, $selection] as $doc
     }
 }
 
-documentationCheck(str_contains($composerJson, '"lekoala/kaly-di": "^0.7 || ^0.8"'), 'Composer requires both supported Kaly DI lines.');
+documentationCheck(!str_contains($composerJson, 'lekoala/kaly-di'), 'Composer has no mandatory Kaly DI dependency.');
+documentationCheck(!str_contains($composerJson, 'psr/container'), 'Composer has no mandatory psr/container dependency.');
+documentationCheck(str_contains($composerJson, '"php": "^8.3"'), 'Composer requires PHP 8.3 as its only mandatory dependency.');
 documentationCheck(!str_contains($composerJson, '"scripts"'), 'Composer no longer owns repository task orchestration.');
 documentationCheck(str_contains($composerJson, '"/package.json"'), 'Composer archives exclude the optional Bun package manifest.');
 documentationCheck(str_contains($composerJson, '"/bunfig.toml"'), 'Composer archives exclude the optional Bun configuration.');
@@ -189,10 +191,7 @@ documentationCheck(str_contains($contributing, '## Validation orchestration cost
 documentationCheck(str_contains($contributingText, 'Dependency installation and external PostgreSQL provisioning are excluded'), 'Validation cost evidence records its exclusions.');
 documentationCheck(str_contains($gettingStarted, 'not mandatory target names'), 'Getting started keeps verification recipes semantic rather than runner-specific.');
 documentationCheck(str_contains(documentationFile($root . '/tests/README.md'), 'not mandatory task-runner targets'), 'Tests README keeps validation recipes semantic rather than runner-specific.');
-foreach (['^0.4', '^0.6'] as $unsupportedKalyDiRange) {
-    documentationCheck(!str_contains($composerJson, $unsupportedKalyDiRange), 'Composer no longer declares Kaly DI compatibility: ' . $unsupportedKalyDiRange);
-}
-documentationCheck(str_contains($ciWorkflow, "di: ['^0.7', '^0.8']") && str_contains($ciWorkflow, 'lekoala/kaly-di:${{ matrix.di }}'), 'CI exercises both supported Kaly DI lines.');
+documentationCheck(!str_contains($ciWorkflow, 'kaly-di'), 'CI no longer exercises a Kaly DI compatibility matrix.');
 foreach (['8.3', '8.4', '8.5', '8.6', 'windows-latest', 'php tests/run.php', 'php bin/kaly-tests --tests=tests/unit', 'php -d zend.assertions=-1 tests/run.php', 'php tests/postgres.php', 'php vendor/bin/mago analyze src'] as $required) {
     documentationCheck(str_contains($ciWorkflow, $required), 'CI preserves coverage: ' . $required);
 }
@@ -204,7 +203,6 @@ foreach ([
     '## Historical release records',
     'composer validate --strict',
     'composer require --dev lekoala/kaly-tests',
-    'Kaly DI 0.7.0',
 ] as $required) {
     documentationCheck(str_contains($releaseProcessText, $required), 'Release process documents: ' . $required);
 }

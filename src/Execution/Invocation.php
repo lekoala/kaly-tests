@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Kaly\Tests\Execution;
 
 use Closure;
-use Kaly\Di\Injector;
 use Kaly\Tests\Planning\CasePlan;
 use Kaly\Tests\Resource\ResourceContainer;
 use Kaly\Tests\Resource\ResourceDefinitions;
@@ -30,7 +29,6 @@ final class Invocation
         ResourceDefinitions $definitions,
         private readonly CasePlan $case,
         private readonly ResourceContainer $worker,
-        private readonly Injector $injector,
     ) {
         $this->container = new ResourceContainer(
             $definitions,
@@ -56,7 +54,9 @@ final class Invocation
     /** @param list<mixed> $arguments */
     public function invoke(Closure $callback, array $arguments): mixed
     {
-        return $this->injector->invoke($callback, ...$arguments);
+        // The planner produced exactly one positional argument per declared
+        // parameter, already typed and ordered: invocation is a plain call.
+        return $callback(...$arguments);
     }
 
     /**

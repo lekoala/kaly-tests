@@ -603,9 +603,12 @@ existing untracked report from a previous run.
 
 ## Compatibility
 
-- Minimum PHP: 8.3.
-- Kaly DI: `^0.7 || ^0.8` is the supported dependency range. The supported minimum and
-  latest releases of both lines are verified by the contract suite. The engine uses only `Kaly\Di\Injector`.
+- Minimum PHP: 8.3. There is no mandatory dependency beyond PHP itself:
+  resource resolution and invocation are engine-owned, with a single
+  interpretation of factory signatures shared by planning and acquisition.
+  Application containers remain a consumer-side composition choice inside
+  factories (see [resources.md](resources.md)); Kaly DI, Symfony DI or any
+  PSR-11 container can be used there without being an engine dependency.
 - Default execution is sequential (`--workers=1`). Explicit parallelism via
   `--workers=N` uses a supervisor and persistent child workers communicating
   over per-run NDJSON files. Under `--workers > 1`, each test case is treated

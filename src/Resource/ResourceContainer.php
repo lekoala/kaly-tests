@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Kaly\Tests\Resource;
 
 use Closure;
-use Kaly\Di\Injector;
-use Psr\Container\ContainerInterface;
 use Throwable;
 
 use function array_fill_keys;
@@ -22,7 +20,7 @@ use function random_bytes;
 use function sprintf;
 
 /**
- * Restrictive PSR-11 container for one scope.
+ * Restrictive per-scope resource container.
  *
  * A test container only allows the ids computed by the planner, builds test
  * resources lazily for the duration of one case, and delegates worker resources
@@ -32,7 +30,7 @@ use function sprintf;
  *
  * @internal
  */
-final class ResourceContainer implements ContainerInterface
+final class ResourceContainer
 {
     /** @var array<string, mixed> */
     private array $instances = [];
@@ -53,8 +51,6 @@ final class ResourceContainer implements ContainerInterface
     /** @var array<string, array{scope: string, acquisitions: int, acquisitionMs: float, cleanupMs: float}> */
     private array $stats = [];
 
-    private readonly Injector $injector;
-
     /**
      * @param array<string, true> $allowed
      */
@@ -64,9 +60,7 @@ final class ResourceContainer implements ContainerInterface
         private readonly ?self $worker = null,
         private readonly bool $workerScope = false,
         private readonly ?WorkerContext $context = null,
-    ) {
-        $this->injector = new Injector($this);
-    }
+    ) {}
 
     public static function worker(ResourceDefinitions $definitions, ?WorkerContext $context = null): self
     {
@@ -171,7 +165,16 @@ final class ResourceContainer implements ContainerInterface
         $startedAt = hrtime(true);
 
         try {
-            $instance = $this->injector->invoke($this->definitions->factoryFor($id));
+            // The planner validated this exact dependency list before
+            // acquisition; invoking positionally is the whole resolution.
+            $arguments = [];
+
+            foreach ($this->definitions->factoryDependencies($id) as $dependency) {
+                $arguments[] = $this->get($dependency);
+            }
+
+            $factory = $this->definitions->factoryFor($id);
+            $instance = $factory(...$arguments);
 
             if (!$instance instanceof $id) {
                 throw new ResourceException(sprintf(
