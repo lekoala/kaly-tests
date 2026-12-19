@@ -584,6 +584,24 @@ final class ConstructorObjectFixture extends TestCase
 }
 PHP, $resourceSet, 'Constructor injection is not supported', 'ConstructorObjectTest.php');
 
+// Resource catalogue: single authoritative factory-signature interpretation.
+$duplicateDefinitions = ResourceDefinitions::create()
+    ->factory(Tracked::class, static fn (): Tracked => Tracked::create());
+try {
+    $duplicateDefinitions->factory(Tracked::class, static fn (): Tracked => Tracked::create());
+    check(false, 'Duplicate resource registration is refused.');
+} catch (\Kaly\Tests\Resource\ResourceException $exception) {
+    check(str_contains($exception->getMessage(), 'already defined'), 'Duplicate registration keeps definitions immutable, so cached dependencies cannot go stale.');
+}
+
+$orderedDefinitions = ResourceDefinitions::create()
+    ->factory(Tracked::class, static fn (): Tracked => Tracked::create())
+    ->factory(Dependent::class, static fn (Tracked $tracked): Dependent => new Dependent($tracked));
+$firstResolution = $orderedDefinitions->factoryDependencies(Dependent::class);
+$secondResolution = $orderedDefinitions->factoryDependencies(Dependent::class);
+checkSame([Tracked::class], $firstResolution, 'Factory dependencies are the ordered validated parameter types.');
+checkSame($firstResolution, $secondResolution, 'Factory dependency resolution is deterministic and cached.');
+
 $constructorLifecycleDirectory = fixture(<<<'PHP'
 use Kaly\Tests\TestCase;
 use Kaly\Tests\Smoke\Tracked;
