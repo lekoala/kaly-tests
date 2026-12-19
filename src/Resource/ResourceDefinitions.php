@@ -181,7 +181,7 @@ final class ResourceDefinitions
      * named factory methods survives the registration API unchanged.
      *
      * @internal
-     * @return array<string, array{file: string|null, line: int|null, kind: 'closure'|'function'|'method', declaringClass: class-string|null, method: string|null, dependencies: list<string>}>
+     * @return array<string, array{file: string|null, line: int|null, kind: 'closure'|'function'|'method', declaringClass: class-string|null, method: string|null, dependencies: list<string>|null, error: string|null}>
      */
     public function factoryMetadata(): array
     {
@@ -204,14 +204,17 @@ final class ResourceDefinitions
                 $method = $name;
             }
 
-            // Dependencies come from the single authoritative interpretation;
-            // a factory that fails validation still exposes its provenance,
-            // with an empty dependency list, because the metadata document
-            // must never be broken by one invalid definition.
+            // Dependencies come from the single authoritative interpretation.
+            // A factory that fails validation still exposes its provenance,
+            // but never a misleading empty dependency list: consumers must be
+            // able to distinguish an invalid factory from a valid one that
+            // simply has no dependencies.
+            $dependencies = null;
+            $error = null;
             try {
                 $dependencies = $this->factoryDependencies($id);
-            } catch (ResourceException) {
-                $dependencies = [];
+            } catch (ResourceException $exception) {
+                $error = $exception->getMessage();
             }
 
             $metadata[$id] = [
@@ -221,6 +224,7 @@ final class ResourceDefinitions
                 'declaringClass' => $scope !== null ? $scope->getName() : null,
                 'method' => $method,
                 'dependencies' => $dependencies,
+                'error' => $error,
             ];
         }
 

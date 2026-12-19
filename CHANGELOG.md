@@ -44,6 +44,11 @@
   instance-per-scenario, datasets, `#[Skip]`, inheritance and execution
   model; helper classes without attributed methods stay plain support code.
 
+- Plan JSON `resourceFactories` entries now carry an `error` field: `null`
+  for valid factories, or the validation message with `dependencies` set to
+  `null` when the factory signature is invalid, so an invalid factory can
+  never be mistaken for a valid zero-dependency one.
+
 - Plan JSON now exposes `resourceFactories`: for every registered resource,
   the static provenance of its factory (declaration file and line, kind,
   target method and declaring class for first-class callables) and the
