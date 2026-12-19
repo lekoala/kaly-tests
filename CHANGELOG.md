@@ -1,23 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.16.0 - 2026-12-19
 
-### Removed
+### Added
 
-- `lekoala/kaly-di` and `psr/container` are no longer dependencies of the
-  engine: the package now has zero mandatory dependencies beyond PHP 8.3.
-  Resource resolution and invocation are engine-owned, with
-  `ResourceDefinitions::factoryDependencies()` as the single authoritative
-  interpretation of factory signatures shared by planning and acquisition.
-  The public resource API and its behavioral contracts are unchanged;
-  application containers (Kaly DI, Symfony DI, any PSR-11) remain
-  consumer-side composition choices inside factories, not engine
-  dependencies. One observable validation-order nuance: when a factory
-  declares several invalid parameters, the whole signature is now validated
-  before dependency recursion, so the precedence of the error reported for
-  combined defects can differ from before; every individual message and the
-  set of rejected signatures are identical in both `zend.assertions` modes.
-  See the migration notes in [UPGRADE.md](UPGRADE.md).
+- `TestCase` is optional: ordinary classes in `*Test.php` files are
+  discovered when their methods carry `#[Test]`. Extending `TestCase` remains
+  the way to enable the `test*` method convention. Both forms share the same
+  instance-per-scenario, datasets, `#[Skip]`, inheritance and execution
+  model; helper classes without attributed methods stay plain support code.
+
+- Plan JSON now exposes `resourceFactories`: for every registered resource,
+  the static provenance of its factory (declaration file and line, kind,
+  target method and declaring class for first-class callables) and the
+  ordered list of its typed dependencies, so external analysis tools can
+  reconstruct the resource graph without invoking anything. An `error` field
+  distinguishes validity: `null` for valid factories, or the validation
+  message with `dependencies` set to `null` when the factory signature is
+  invalid, so an invalid factory can never be mistaken for a valid
+  zero-dependency one.
 
 ### Changed
 
@@ -45,24 +46,22 @@
   methods, and `--filter` now matches display names alongside case
   identities so scenario text remains selectable.
 
-### Added
+### Removed
 
-- `TestCase` is optional: ordinary classes in `*Test.php` files are
-  discovered when their methods carry `#[Test]`. Extending `TestCase` remains
-  the way to enable the `test*` method convention. Both forms share the same
-  instance-per-scenario, datasets, `#[Skip]`, inheritance and execution
-  model; helper classes without attributed methods stay plain support code.
-
-- Plan JSON `resourceFactories` entries now carry an `error` field: `null`
-  for valid factories, or the validation message with `dependencies` set to
-  `null` when the factory signature is invalid, so an invalid factory can
-  never be mistaken for a valid zero-dependency one.
-
-- Plan JSON now exposes `resourceFactories`: for every registered resource,
-  the static provenance of its factory (declaration file and line, kind,
-  target method and declaring class for first-class callables) and the
-  ordered list of its typed dependencies, so external analysis tools can
-  reconstruct the resource graph without invoking anything.
+- `lekoala/kaly-di` and `psr/container` are no longer dependencies of the
+  engine: the package now has zero mandatory dependencies beyond PHP 8.3.
+  Resource resolution and invocation are engine-owned, with
+  `ResourceDefinitions::factoryDependencies()` as the single authoritative
+  interpretation of factory signatures shared by planning and acquisition.
+  The public resource API and its behavioral contracts are unchanged;
+  application containers (Kaly DI, Symfony DI, any PSR-11) remain
+  consumer-side composition choices inside factories, not engine
+  dependencies. One observable validation-order nuance: when a factory
+  declares several invalid parameters, the whole signature is now validated
+  before dependency recursion, so the precedence of the error reported for
+  combined defects can differ from before; every individual message and the
+  set of rejected signatures are identical in both `zend.assertions` modes.
+  See the migration notes in [UPGRADE.md](UPGRADE.md).
 
 ## 0.15.0 - 2026-12-19
 
