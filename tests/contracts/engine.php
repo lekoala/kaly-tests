@@ -2080,10 +2080,12 @@ checkSame(0, $planJsonRun['exit'], 'CLI plan --json exits successfully.');
 $planJson = json_decode((string) file_get_contents($planJsonPath), true);
 $clockFactory = $planJson['resourceFactories'][\Kaly\Tests\Examples\FrozenClock::class] ?? null;
 checkSame('closure', $clockFactory['kind'] ?? null, 'Plan JSON exposes the factory provenance kind.');
-check(str_ends_with((string) ($clockFactory['file'] ?? ''), 'examples/resources/resources.php'), 'Plan JSON locates the factory declaration file.');
+check(str_ends_with(str_replace('\\', '/', (string) ($clockFactory['file'] ?? '')), 'examples/resources/resources.php'), 'Plan JSON locates the factory declaration file.');
 check(is_int($clockFactory['line'] ?? null), 'Plan JSON locates the factory declaration line.');
 checkSame([], $clockFactory['dependencies'] ?? null, 'Plan JSON exposes empty factory dependencies.');
-@unlink($planJsonPath);
+if (is_file($planJsonPath)) {
+    unlink($planJsonPath);
+}
 
 $fccDirectory = fixture(<<<'PHP'
 use Kaly\Tests\TestCase;
@@ -2134,8 +2136,10 @@ $trackedFactory = $fccPlanJson['resourceFactories'][\Kaly\Tests\Smoke\Tracked::c
 checkSame('method', $trackedFactory['kind'] ?? null, 'A first-class callable factory keeps its target method provenance.');
 checkSame('tracked', $trackedFactory['method'] ?? null, 'A first-class callable factory exposes its target method name.');
 checkSame('FccProviders', $trackedFactory['declaringClass'] ?? null, 'A first-class callable factory exposes its declaring class.');
-check(str_ends_with((string) ($trackedFactory['file'] ?? ''), 'providers.php'), 'The factory provenance file is the method declaration file.');
-@unlink($fccPlanPath);
+check(str_ends_with(str_replace('\\', '/', (string) ($trackedFactory['file'] ?? '')), '/providers.php'), 'The factory provenance file is the method declaration file.');
+if (is_file($fccPlanPath)) {
+    unlink($fccPlanPath);
+}
 
 $explicitRun = cli(['run', '--tests=examples/resources']);
 checkSame(0, $explicitRun['exit'], 'The explicit run command executes successfully.');
