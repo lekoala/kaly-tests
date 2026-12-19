@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.0 - 2026-12-19
 
 ### Added
 
@@ -24,7 +24,9 @@
   injects typed resources in method parameters and creates one fresh class
   instance for every executed case. Construction is setup rather than test
   body for assertion accounting and dynamic skips. Functional `.test.php`
-  files remain supported unchanged.
+  files remain supported unchanged. Projects with pre-existing files matching
+  the `*Test.php` suffix must review the migration notes in
+  [UPGRADE.md](UPGRADE.md) before upgrading.
 
 - Exact identity selection accepts the file-prefixed `Class::method` alias of
   a class-based test, including dataset case suffixes. An alias or exact case
@@ -61,6 +63,7 @@
   declaration with a local test marker keeps the external-test ignore rule,
   while an ordinary source or support class with the same suffix retains its
   normal module, map or conservative impact.
+
 - Object discovery keeps function-scoped helper classes excluded when string
   interpolation occurs earlier in the function body.
 
