@@ -7,21 +7,18 @@
 
 **Dependency-driven testing for PHP.**
 
-**Clear specifications. Explicit composition. Trustworthy validation.**
-
 Kaly Tests helps you validate real application behavior without booting more of
 your application than a test needs. Test files are plain PHP definitions;
 their typed parameters declare the resources they use. The runner plans those
 dependencies before execution, isolates mutable state, supports focused local
-validation, and reuses the same composition for exploration outside the runner.
+validation, and reuses the same composition for exploration outside the
+runner. It has zero mandatory dependencies beyond PHP itself.
 
 The Kaly application framework is not required. Kaly Tests works with ordinary
 PHP applications and can be adopted progressively next to an existing runner.
 
 Kaly Tests is experimental (`0.x`). The compatibility boundary is documented in
 [Public API and compatibility](docs/public-api.md).
-
-**Flexible test declaration. Explicit resource composition. Consistent assertions. One execution model.**
 
 ## Principles
 
@@ -178,6 +175,7 @@ php vendor/bin/kaly-tests plan --changed          # inspect working-tree selecti
 php vendor/bin/kaly-tests --changed               # validate working-tree changes
 php vendor/bin/kaly-tests --changed=origin/main   # include committed branch changes
 php vendor/bin/kaly-tests tests/Service.test.php:42
+php vendor/bin/kaly-tests --id='App\Tests\ServiceTest::testExpiry'
 php vendor/bin/kaly-tests --id='tests/Service.test.php::rejects expiry'
 php vendor/bin/kaly-tests --events=events.ndjson --progress
 php vendor/bin/kaly-tests --slowest=10            # expand the performance summary
