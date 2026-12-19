@@ -73,8 +73,6 @@ if ($install['exit'] === 0) {
 
         final class ConsumerWorkerState
         {
-            public int $acquisitions = 0;
-
             public function __construct(public readonly WorkerContext $worker)
             {
             }
@@ -84,10 +82,13 @@ if ($install['exit'] === 0) {
             ->factory(ConsumerClock::class, static fn (): ConsumerClock => new ConsumerClock())
             ->factory(ConsumerRepository::class, static fn (ConsumerClock $clock): ConsumerRepository => new ConsumerRepository($clock))
             ->factory(ConsumerWorkerState::class, static function (WorkerContext $worker): ConsumerWorkerState {
-                $state = new ConsumerWorkerState($worker);
-                $state->acquisitions++;
+                file_put_contents(
+                    dirname(__DIR__) . '/worker-acquisitions.txt',
+                    'worker ' . $worker->id . "\n",
+                    FILE_APPEND,
+                );
 
-                return $state;
+                return new ConsumerWorkerState($worker);
             }, scope: Scope::Worker);
         PHP);
 
@@ -131,14 +132,24 @@ if ($install['exit'] === 0) {
         }
         PHP);
 
+    $acquisitionsFile = $consumer . '/worker-acquisitions.txt';
     $run = runProcess([PHP_BINARY, 'vendor/bin/kaly-tests', '--tests=tests'], $consumer);
     checkSame(0, $run['exit'], 'A dependency-free consumer run passes: ' . $run['stderr'] . $run['stdout']);
     check(str_contains($run['stdout'], 'functional.test.php::a chained factory resolves transitively'), 'The consumer executes a functional test with chained factories.');
     check(str_contains($run['stdout'], 'ConsumerObjectTest::attributedMethodRuns'), 'The consumer executes an attribute-only class test.');
 
+    $acquisitions = is_file($acquisitionsFile) ? count(array_filter(explode("\n", (string) file_get_contents($acquisitionsFile)))) : 0;
+    checkSame(1, $acquisitions, 'Two worker-state-consuming cases share exactly one acquisition in the single worker.');
+
+    if (is_file($acquisitionsFile)) {
+        unlink($acquisitionsFile);
+    }
     $parallel = runProcess([PHP_BINARY, 'vendor/bin/kaly-tests', '--tests=tests', '--workers=2'], $consumer);
     checkSame(0, $parallel['exit'], 'A dependency-free consumer parallel run passes: ' . $parallel['stderr'] . $parallel['stdout']);
     check(str_contains($parallel['stdout'], 'passed: 3'), 'All three consumer tests pass in parallel.');
+
+    $parallelAcquisitions = is_file($acquisitionsFile) ? count(array_filter(explode("\n", (string) file_get_contents($acquisitionsFile)))) : 0;
+    check($parallelAcquisitions >= 1 && $parallelAcquisitions <= 2, 'Parallel acquisition count stays within the worker count (got ' . $parallelAcquisitions . ').');
 }
 
 completeContractHarness('consumer');

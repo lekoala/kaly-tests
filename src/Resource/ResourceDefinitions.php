@@ -238,6 +238,13 @@ final class ResourceDefinitions
      * built-in runtime context; there is no implicit fallback, no variadic
      * and no by-reference parameter.
      *
+     * The result is cached per resource. This is safe because a registered
+     * factory can never be replaced: the catalogue itself stays open to new
+     * registrations and tag updates, but an existing definition is final.
+     * Only successes are cached, so a factory that fails validation because
+     * one of its dependencies is not registered yet can succeed on a later
+     * call once that dependency is registered.
+     *
      * @internal
      * @return list<string>
      */

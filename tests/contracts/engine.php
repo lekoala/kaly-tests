@@ -591,7 +591,7 @@ try {
     $duplicateDefinitions->factory(Tracked::class, static fn (): Tracked => Tracked::create());
     check(false, 'Duplicate resource registration is refused.');
 } catch (\Kaly\Tests\Resource\ResourceException $exception) {
-    check(str_contains($exception->getMessage(), 'already defined'), 'Duplicate registration keeps definitions immutable, so cached dependencies cannot go stale.');
+    check(str_contains($exception->getMessage(), 'already defined'), 'A registered factory cannot be replaced, so cached dependencies cannot go stale.');
 }
 
 $orderedDefinitions = ResourceDefinitions::create()
