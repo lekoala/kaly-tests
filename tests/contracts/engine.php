@@ -1457,6 +1457,50 @@ check(!str_contains($noExecutedText, 'Slowest cases:'), 'Never-executed cases do
 check(!str_contains($noExecutedText, 'Resource costs:'), 'Zero-cost resource statistics do not create a resource section.');
 
 // ---------------------------------------------------------------------------
+// Guaranteed conditions
+// ---------------------------------------------------------------------------
+
+$ensureCode = <<<'PHP'
+return [
+    \Kaly\Tests\test('ensure passes', function (): void {
+        \Kaly\Tests\ensure(true);
+    }),
+    \Kaly\Tests\test('ensure fails with the default reason', function (): void {
+        $value = null;
+        \Kaly\Tests\ensure($value !== null);
+    }),
+    \Kaly\Tests\test('ensure fails with a custom message', function (): void {
+        \Kaly\Tests\ensure(false, 'Booking must succeed');
+    }),
+];
+PHP;
+
+[, $ensureResult] = runCode($ensureCode, ResourceDefinitions::create());
+$ensured = [];
+foreach ($ensureResult->results as $case) {
+    $ensured[$case->id] = $case;
+}
+
+checkSame(TestStatus::Passed, $ensured['test.test.php::ensure passes']->status, 'A true condition passes.');
+checkSame(1, $ensured['test.test.php::ensure passes']->assertions, 'A passing condition counts as one assertion.');
+checkSame(TestStatus::Failed, $ensured['test.test.php::ensure fails with the default reason']->status, 'A false condition is a failed assertion.');
+checkContains(
+    'Expected condition to be true.',
+    $ensured['test.test.php::ensure fails with the default reason']->message,
+    'A false condition without a message uses the default reason.',
+);
+checkSame(
+    'Booking must succeed',
+    $ensured['test.test.php::ensure fails with a custom message']->message,
+    'A custom message becomes the failure reason.',
+);
+check(
+    preg_match('#test\.test\.php:\d+$#', (string) $ensured['test.test.php::ensure fails with the default reason']->location) === 1,
+    'A condition failure points at the test line, not at the engine.',
+);
+checkSame(1, $ensured['test.test.php::ensure fails with the default reason']->assertions, 'A failed condition is still counted.');
+
+// ---------------------------------------------------------------------------
 // External checks
 // ---------------------------------------------------------------------------
 

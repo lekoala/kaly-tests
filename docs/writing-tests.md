@@ -346,6 +346,38 @@ There is no `__call()` and no dynamically generated assertion. Assert the
 smallest set of meaningful invariants and do not couple assertions to private
 method names.
 
+## Guaranteed conditions
+
+`expect()` verifies a property of a value. `ensure()` guarantees a plain PHP
+predicate the remainder of the test relies on, using the vocabulary of the
+language instead of a fluent matcher:
+
+```php
+$appointment = $repository->find($id);
+
+ensure($appointment instanceof Appointment);
+
+expect($appointment->status)->toBe(Status::Confirmed);
+expect($appointment->duration())->toBe(30);
+```
+
+Supporting analyzers narrow the variables used in the condition after the
+call, exactly as they do for a native `assert()` — including `instanceof`,
+`!== null`, `is_string()`, `isset()`, unions and conjunctions. Unlike
+`assert()`, the guarantee is always enforced identically: it counts as one
+assertion under every `zend.assertions` setting, and a false condition is a
+failed assertion pointing at the calling test line. The optional message
+replaces the default reason:
+
+```php
+ensure($response->isSuccessful(), 'Booking must succeed');
+```
+
+Use `expect()->...->value()` when the validated value itself is what the test
+needs typed; use `ensure()` when the test simply requires a condition to hold
+before continuing. A condition that determines whether the test applies at
+all is a skip, not a guarantee.
+
 ## External assertions
 
 A library can own an assertion the built-in surface does not express: an

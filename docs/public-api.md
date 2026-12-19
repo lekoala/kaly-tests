@@ -19,6 +19,10 @@ function test(string $name, Closure $callback): TestDefinition;
  */
 function expect(mixed $actual, string $context = ''): Expectation;
 function expectResponse(\Psr\Http\Message\ResponseInterface $response, string $context = ''): ResponseExpectation;
+/**
+ * @phpstan-assert true $condition
+ */
+function ensure(bool $condition, string $message = ''): void;
 function check(string $description, Closure $callback): void;
 function skip(string $reason): never;
 
@@ -29,7 +33,16 @@ function skip(string $reason): never;
 function skipIf(bool $condition, string $reason, array $tests): array;
 ```
 
-`src/functions.php` is loaded through Composer `autoload.files`.
+`src/functions.php` and `src/Assertion/functions.php` are loaded through Composer
+`autoload.files`.
+
+`ensure()` guarantees a plain PHP predicate the rest of the test relies on. It
+counts as one assertion, behaves identically under every `zend.assertions`
+setting and throws the ordinary assertion failure: the default reason is
+`Expected condition to be true.`, replaced by `$message` when given, and the
+location is the calling test line. The `@phpstan-assert` postcondition lets
+supporting analyzers narrow the variables used in the condition, like a native
+`assert()`; the engine itself never inspects the expression.
 
 ## Types
 
