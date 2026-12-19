@@ -76,8 +76,22 @@ final class ClassDiscovery
             }
 
             $class = new ReflectionClass($className);
+            $inheritsTestCase = $class->isSubclassOf(TestCase::class);
 
-            if (!$class->isSubclassOf(TestCase::class)) {
+            // TestCase is optional: the test* convention belongs to the
+            // inheritance contract, while ordinary classes opt in per method
+            // with #[Test]. A class without any #[Test] method and without
+            // the inheritance contract is a helper, never a test class.
+            $hasAttributedMethod = false;
+
+            foreach ($class->getMethods() as $method) {
+                if ($method->getAttributes(Test::class) !== []) {
+                    $hasAttributedMethod = true;
+                    break;
+                }
+            }
+
+            if (!$inheritsTestCase && !$hasAttributedMethod) {
                 continue;
             }
 
@@ -93,7 +107,8 @@ final class ClassDiscovery
 
             foreach ($class->getMethods() as $method) {
                 $testAttributes = $method->getAttributes(Test::class);
-                $isCandidate = str_starts_with($method->getName(), 'test') || $testAttributes !== [];
+                $isCandidate = $testAttributes !== []
+                    || ($inheritsTestCase && str_starts_with($method->getName(), 'test'));
 
                 if (!$isCandidate) {
                     continue;
@@ -140,8 +155,7 @@ final class ClassDiscovery
             foreach ($candidates as $candidate) {
                 $method = $candidate['method'];
                 $testAttribute = $candidate['test'];
-                $methodIdentity = $class->getShortName() . '::' . $method->getName();
-                $name = $methodIdentity;
+                $name = $class->getShortName() . '::' . $method->getName();
 
                 if ($testAttribute !== null) {
                     try {
@@ -178,9 +192,9 @@ final class ClassDiscovery
                 $declarationLine = $method->getStartLine();
                 $definition = TestDefinition::forMethod(
                     $class->getName(),
+                    $method->getDeclaringClass()->getName(),
                     $method->getName(),
                     $name,
-                    $methodIdentity,
                     is_string($declarationFile) ? $declarationFile : null,
                     is_int($declarationLine) ? $declarationLine : null,
                 );
@@ -252,10 +266,15 @@ final class ClassDiscovery
             }
 
             if ($classDefinitions === []) {
+                $hint = $inheritsTestCase
+                    ? 'Use a public test* method or #[Test].'
+                    : 'The test* convention requires extending ' . TestCase::class . '; use #[Test] on public methods of ordinary classes.';
+
                 throw new DiscoveryError(sprintf(
-                    'Class "%s" in "%s" does not declare any test method. Use a public test* method or #[Test].',
+                    'Class "%s" in "%s" does not declare any test method. %s',
                     $class->getName(),
                     $relative,
+                    $hint,
                 ));
             }
 
@@ -266,14 +285,14 @@ final class ClassDiscovery
 
         if (!$hasConcreteTestCase && $hasAbstractTestCase) {
             throw new DiscoveryError(sprintf(
-                'Class-based test file "%s" declares only abstract TestCase classes. Move shared contracts to a support file that does not follow the *Test.php convention, or keep a concrete implementation in the same file.',
+                'Class-based test file "%s" declares only abstract test classes. Move shared contracts to a support file that does not follow the *Test.php convention, or keep a concrete implementation in the same file.',
                 $relative,
             ));
         }
 
         if (!$hasConcreteTestCase) {
             throw new DiscoveryError(sprintf(
-                'Class-based test file "%s" does not declare a concrete %s subclass.',
+                'Class-based test file "%s" does not declare a concrete test class: expected a %s subclass or a class with #[Test] methods.',
                 $relative,
                 TestCase::class,
             ));

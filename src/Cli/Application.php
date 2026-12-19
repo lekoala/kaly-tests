@@ -311,7 +311,11 @@ final class Application
 
         if ($options['target'] !== null) {
             $targetFile = $this->resolveTargetFile($options['target'], $inventoryDirectories);
-        } elseif ($options['id'] !== null) {
+        } elseif ($options['id'] !== null && $this->isFileBasedIdentity($options['id'])) {
+            // Functional identities are file-prefixed because closures are
+            // anonymous: discovery can start at their single file. Symbolic
+            // class identities carry no file component, so they resolve
+            // against the whole inventory after discovery.
             $targetFile = $this->resolveTargetFile(
                 $this->identityFile($options['id']),
                 $inventoryDirectories,
@@ -527,7 +531,7 @@ final class Application
 
         $planningStartedAt = hrtime(true);
         $planning = (new Planner($resources))->planAll($tests);
-        $planning = $this->hintResourceResolution($planning);
+        $planning = $this->hintResourceResolution($planning, $tests);
         $planningMs = (hrtime(true) - $planningStartedAt) / 1_000_000;
 
         $filterMatched = $options['filter'] !== null && $this->filterMatchesAny($planning->plans, $options['filter']);
@@ -582,9 +586,9 @@ final class Application
 
         $catalogDefinitionMetadata = null;
         $catalogCaseMetadata = null;
-        /** @var array<string, array{declarationKind: 'closure'|'method', class: class-string|null, method: ?string, name: string}> $declarationDefinitionMetadata */
+        /** @var array<string, array{declarationKind: 'closure'|'method', class: class-string|null, declaringClass: class-string|null, method: ?string, name: string}> $declarationDefinitionMetadata */
         $declarationDefinitionMetadata = [];
-        /** @var array<string, array{declarationKind: 'closure'|'method', class: class-string|null, method: ?string, name: string}> $declarationCaseMetadata */
+        /** @var array<string, array{declarationKind: 'closure'|'method', class: class-string|null, declaringClass: class-string|null, method: ?string, name: string}> $declarationCaseMetadata */
         $declarationCaseMetadata = [];
 
         foreach ($plans as $plan) {
@@ -1356,7 +1360,7 @@ final class Application
 
         if ($catalog === null) {
             throw new InvalidArgumentException(sprintf(
-                '--id=%s looks like a catalog scenario, but no catalog is active. Pass --catalog=FILE, or the exact identity FILE::NAME.',
+                '--id=%s looks like a catalog scenario, but no catalog is active. Pass --catalog=FILE, or an exact identity (CLASS::METHOD or FILE::NAME).',
                 $id,
             ));
         }
@@ -1398,13 +1402,24 @@ final class Application
         return $implementations[0]['id'];
     }
 
+    private function isFileBasedIdentity(string $id): bool
+    {
+        $separator = strpos($id, '::');
+
+        if ($separator === false) {
+            return false;
+        }
+
+        return str_ends_with(strtolower(substr($id, 0, $separator)), '.php');
+    }
+
     private function identityFile(string $id): string
     {
         $separator = strpos($id, '::');
 
         if ($separator === false || $separator === 0) {
             throw new InvalidArgumentException(
-                '--id requires an exact identity beginning with a test file followed by "::".',
+                '--id requires an exact identity: FILE::NAME for functional tests, CLASS::METHOD for class-based tests, optionally followed by "::" and a case name.',
             );
         }
 
@@ -1526,17 +1541,22 @@ final class Application
     }
 
     /**
-     * Resolves an exact identity structurally, including the class::method
-     * alias of a class-based test, and detects identities that two definitions
-     * can produce before planning removes one side of a final case-id collision.
+     * Resolves an exact identity structurally and detects identities that two
+     * definitions can produce before planning removes one side of a final
+     * case-id collision.
      *
      * @param list<DiscoveredTest> $tests
      */
     private function canonicalExactIdentity(array $tests, string $id): string
     {
+        // Windows users type file paths with backslashes in file-prefixed
+        // functional identities. Symbolic class identities are never
+        // normalized: backslashes are their namespace separators.
+        $pathId = $id;
+
         if (PHP_OS_FAMILY === 'Windows') {
             $separator = strpos($id, '::');
-            $id = $separator === false
+            $pathId = $separator === false
                 ? $this->normalizePath($id)
                 : $this->normalizePath(substr($id, 0, $separator)) . substr($id, $separator);
         }
@@ -1545,27 +1565,19 @@ final class Application
         $matches = [];
 
         foreach ($tests as $test) {
+            $input = $test->definition->canonicalIdentity() !== null ? $id : $pathId;
             $bases = [$test->id => $test->id];
-            $methodIdentity = $test->definition->methodIdentity();
-
-            if ($methodIdentity !== null) {
-                $alias = $test->file . '::' . $methodIdentity;
-
-                if ($alias !== $test->id) {
-                    $bases[$alias] = $test->id;
-                }
-            }
 
             /** @var array<string, array{producer: string, canonical: string}> $produced */
             $produced = [];
 
             foreach ($bases as $base => $canonicalBase) {
-                if ($id === $base) {
+                if ($input === $base) {
                     $produced[$canonicalBase] = ['producer' => $base, 'canonical' => $canonicalBase];
                     continue;
                 }
 
-                if (!str_starts_with($id, $base . '::')) {
+                if (!str_starts_with($input, $base . '::')) {
                     continue;
                 }
 
@@ -1573,7 +1585,7 @@ final class Application
                     $suffix = $case['name'] ?? '#' . ((int) $index + 1);
                     $caseId = $base . '::' . $suffix;
 
-                    if ($caseId === $id) {
+                    if ($caseId === $input) {
                         $canonical = $canonicalBase . '::' . $suffix;
                         $produced[$canonical] = ['producer' => $caseId, 'canonical' => $canonical];
                         break;
@@ -1871,19 +1883,28 @@ final class Application
      * does not load: definitions resolve from the --tests root upwards. Point
      * at the file instead of failing the plan without a reason.
      */
-    private function hintResourceResolution(PlanningResult $planning): PlanningResult
+    /**
+     * @param list<DiscoveredTest> $tests
+     */
+    private function hintResourceResolution(PlanningResult $planning, array $tests): PlanningResult
     {
         if ($planning->errors === []) {
             return $planning;
+        }
+
+        $files = [];
+
+        foreach ($tests as $test) {
+            $files[$test->id] = $test->file;
         }
 
         $errors = [];
 
         foreach ($planning->errors as $error) {
             $message = $error['message'];
+            $file = $files[$error['id']] ?? null;
 
-            if (str_contains($message, 'is not a registered resource')) {
-                $file = explode('::', $error['id'], 2)[0];
+            if (is_string($file) && str_contains($message, 'is not a registered resource')) {
                 $candidate = $this->relativeToRoot(dirname($this->absolute($file)) . '/resources.php');
 
                 if (is_file($this->absolute($candidate))) {
@@ -1916,6 +1937,10 @@ final class Application
     private function filterMatchesAny(array $plans, string $filter): bool
     {
         foreach ($plans as $plan) {
+            if (preg_match($filter, $plan->definition->name()) === 1) {
+                return true;
+            }
+
             foreach ($plan->cases as $case) {
                 if (preg_match($filter, $case->id) === 1) {
                     return true;
@@ -1947,9 +1972,14 @@ final class Application
             }
 
             if ($options['filter'] !== null) {
+                // Case identities are symbolic for class-based tests, so the
+                // display name (including a custom #[Test] name) is matched
+                // alongside: filtering follows what the user reads, not only
+                // the machine identity.
                 $cases = array_values(array_filter(
                     $plan->cases,
-                    static fn ($case): bool => preg_match($options['filter'], $case->id) === 1,
+                    static fn ($case): bool => preg_match($options['filter'], $case->id) === 1
+                        || preg_match($options['filter'], $plan->definition->name()) === 1,
                 ));
 
                 if ($cases === []) {
@@ -2302,14 +2332,16 @@ Usage:
   kaly-tests mutate FILE:LINE|FILE:START-END [test selection options]
 
   FILE[:LINE]           Run one test file, or the single definition at LINE
-  --id=ID               Run one exact test or dataset case identity (FILE::NAME[::CASE]),
+  --id=ID               Run one exact test or dataset case identity
+                        (CLASS::METHOD[::CASE] for class-based tests,
+                        FILE::NAME[::CASE] for functional tests),
                         or, with an active catalog, the definition implementing
                         a catalog scenario (eg: --id=Q04), all its cases included
   --tests=DIR           Test directory (default: tests)
   --resources=FILE      Resource definitions (default: <tests>/resources.php)
   --selection=FILE      Selection configuration (default: <tests>/selection.php)
   --changed[=REF]       Run tests affected by workspace changes (or changes since REF)
-  --filter=REGEX        Run cases whose id matches; no match is an error
+  --filter=REGEX        Run cases whose id or display name matches; no match is an error
   --without=TAG[,TAG]   Skip tests using any of these resource tags
   --requires=TAG[,TAG]  Run only tests using all of these tags
   --catalog=FILE        Load a Markdown test catalog (default: tests/catalog.md when present)

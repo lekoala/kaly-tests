@@ -161,6 +161,63 @@ final class ResourceDefinitions
     }
 
     /**
+     * Static factory metadata for external analysis tooling: where each
+     * factory is declared and which resource types it depends on. Factories
+     * are never invoked here; this is reflection over the already loaded
+     * declarations, mirroring what the planner validates before acquisition.
+     *
+     * First-class callables are ordinary closures at runtime, but reflection
+     * still exposes their target method or function, so the provenance of
+     * named factory methods survives the registration API unchanged.
+     *
+     * @internal
+     * @return array<string, array{file: string|null, line: int|null, kind: 'closure'|'function'|'method', declaringClass: class-string|null, method: string|null, dependencies: list<string>}>
+     */
+    public function factoryMetadata(): array
+    {
+        $metadata = [];
+
+        foreach ($this->definitions as $id => $definition) {
+            $reflection = new \ReflectionFunction($definition['factory']);
+            $scope = $reflection->getClosureScopeClass();
+            $name = $reflection->getName();
+            $file = $reflection->getFileName();
+            $line = $reflection->getStartLine();
+            $method = null;
+            $kind = 'closure';
+
+            // Closure-syntax factories are anonymous ("{closure...}"); a
+            // first-class callable keeps the name of its target method or
+            // function, which is exactly the provenance being exposed.
+            if (!str_starts_with($name, '{closure')) {
+                $kind = $scope !== null ? 'method' : 'function';
+                $method = $name;
+            }
+
+            $dependencies = [];
+
+            foreach ($reflection->getParameters() as $parameter) {
+                $type = $parameter->getType();
+
+                if ($type instanceof \ReflectionNamedType && !$type->isBuiltin()) {
+                    $dependencies[] = \Kaly\Tests\Planning\Type::className($type, $scope);
+                }
+            }
+
+            $metadata[$id] = [
+                'file' => is_string($file) ? $file : null,
+                'line' => is_int($line) ? $line : null,
+                'kind' => $kind,
+                'declaringClass' => $scope !== null ? $scope->getName() : null,
+                'method' => $method,
+                'dependencies' => $dependencies,
+            ];
+        }
+
+        return $metadata;
+    }
+
+    /**
      * @internal
      * @return list<string>
      */

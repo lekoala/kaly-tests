@@ -123,7 +123,12 @@ final class Discovery
             $definitions = $this->load($file, $relative);
 
             foreach ($definitions as $definition) {
-                $id = $relative . '::' . $definition->name();
+                // Class-based tests carry a canonical symbolic identity
+                // (fully qualified Class::method); the file is their location,
+                // never a component of the identity. Functional definitions
+                // keep the file-prefixed form because closures are anonymous.
+                $canonical = $definition->canonicalIdentity();
+                $id = $canonical ?? $relative . '::' . $definition->name();
 
                 if (isset($ids[$id])) {
                     throw new DiscoveryError(sprintf(

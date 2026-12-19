@@ -23,7 +23,7 @@ final class JsonPlanReporter
      * @param array<string, float> $phases
      * @param array{selection: string, inventoryRestricted: bool, filtered: bool}|null $scope
      * @param array<string, array{id: string, title: string}|null>|null $catalogMetadata
-     * @param array<string, array{declarationKind: string, class: ?string, method: ?string, name: string}>|null $declarationMetadata
+     * @param array<string, array{declarationKind: string, class: ?string, declaringClass: ?string, method: ?string, name: string}>|null $declarationMetadata
      * @return array<string, mixed>
      */
     public function document(
@@ -87,6 +87,11 @@ final class JsonPlanReporter
             'selection' => SelectionDocument::from($selection),
             'scope' => $scope,
             'resourceScopes' => (object) $resourceScopes,
+            // Static provenance of every registered factory: declaration
+            // site, target method for first-class callables and typed
+            // dependencies, so external analysis tools can reconstruct the
+            // resource graph without invoking anything.
+            'resourceFactories' => (object) $resources->factoryMetadata(),
             'totals' => [
                 'definitions' => count($planning->plans),
                 'cases' => $cases,
