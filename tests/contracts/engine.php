@@ -484,7 +484,86 @@ expectDiscoveryError(<<<'PHP'
 final class NotATestCaseFixture
 {
 }
-PHP, 'does not declare a concrete Kaly\\Tests\\TestCase subclass', 'NotATestCaseTest.php');
+PHP, 'does not declare a concrete test class', 'NotATestCaseTest.php');
+
+$plainObjectDirectory = fixture(<<<'PHP'
+use Kaly\Tests\Dataset;
+use Kaly\Tests\Test;
+
+use function Kaly\Tests\expect;
+
+abstract class PlainSharedContract
+{
+    #[Test]
+    public function inheritedBehavior(): void
+    {
+        expect(true)->toBeTrue();
+    }
+}
+
+final class PlainObjectFixture extends PlainSharedContract
+{
+    #[Test]
+    public function attributedMethod(): void
+    {
+        expect(1)->toBe(1);
+    }
+
+    #[Test('plain named scenario')]
+    #[Dataset(['low' => [1], 'high' => [2]])]
+    public function namedWithDataset(int $value): void
+    {
+        expect($value)->toBeGreaterThan(0);
+    }
+
+    public function testNotDiscoveredWithoutInheritance(): void
+    {
+        expect(true)->toBeTrue();
+    }
+}
+
+final class PlainHelperOnly
+{
+    public function assist(): int
+    {
+        return 1;
+    }
+}
+PHP, 'PlainObjectTest.php');
+
+$plainObjectTests = (new Discovery())->discover([$plainObjectDirectory], $plainObjectDirectory);
+$plainObjectIds = array_map(static fn($test): string => $test->id, $plainObjectTests);
+checkSame(
+    [
+        'PlainObjectFixture::inheritedBehavior',
+        'PlainObjectFixture::attributedMethod',
+        'PlainObjectFixture::namedWithDataset',
+    ],
+    $plainObjectIds,
+    'An ordinary class is discovered through #[Test] alone, including inherited attributed methods.',
+);
+
+$plainObjectPlanning = (new Planner($resourceSet))->planAll($plainObjectTests);
+$plainObjectResult = (new Runner($resourceSet))->run($plainObjectPlanning->plans);
+checkSame(0, count($plainObjectPlanning->errors), 'Plain object tests plan without error.');
+checkSame(4, count($plainObjectResult->results), 'Plain object execution covers inherited, attributed and dataset cases without the test* convention.');
+
+planError(<<<'PHP'
+use Kaly\Tests\Test;
+use Kaly\Tests\Smoke\Tracked;
+
+final class PlainConstructorFixture
+{
+    public function __construct(Tracked $tracked)
+    {
+    }
+
+    #[Test]
+    public function neverRuns(): void
+    {
+    }
+}
+PHP, $resourceSet, 'Constructor injection is not supported', 'PlainConstructorTest.php');
 
 planError(<<<'PHP'
 use Kaly\Tests\TestCase;
@@ -937,7 +1016,7 @@ expectDiscoveryError(<<<'PHP'
         {
         }
     }
-    PHP, 'declares only abstract TestCase classes', 'AbstractOnlyTest.php');
+    PHP, 'declares only abstract test classes', 'AbstractOnlyTest.php');
 
 $sharedParentDirectory = fixture(<<<'PHP'
     use Kaly\Tests\TestCase;
