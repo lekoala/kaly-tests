@@ -3,7 +3,7 @@
 Kaly Tests is experimental (`0.x`). This file records breaking changes that
 require action in consuming projects.
 
-## Unreleased — zero mandatory dependencies
+## 0.16.0 — zero mandatory dependencies
 
 The engine no longer requires `lekoala/kaly-di` or `psr/container`. No code
 change is required in consuming projects: the public resource API, factory
@@ -22,7 +22,7 @@ before recursing into dependencies. If a definition combined multiple
 defects, the reported error precedence can differ; the set of accepted and
 rejected signatures is unchanged.
 
-## Unreleased — symbolic class-based identities
+## 0.16.0 — symbolic class-based identities
 
 The identity of class-based tests changed shape one release after their
 introduction, before the v1 contract freezes.
