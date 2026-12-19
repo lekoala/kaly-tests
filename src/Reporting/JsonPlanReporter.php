@@ -87,6 +87,11 @@ final class JsonPlanReporter
             'selection' => SelectionDocument::from($selection),
             'scope' => $scope,
             'resourceScopes' => (object) $resourceScopes,
+            // Static provenance of every registered factory: declaration
+            // site, target method for first-class callables and typed
+            // dependencies, so external analysis tools can reconstruct the
+            // resource graph without invoking anything.
+            'resourceFactories' => (object) $resources->factoryMetadata(),
             'totals' => [
                 'definitions' => count($planning->plans),
                 'cases' => $cases,

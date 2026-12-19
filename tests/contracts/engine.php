@@ -2074,6 +2074,69 @@ $plan = cli(['plan', '--tests=examples/resources']);
 checkSame(0, $plan['exit'], 'CLI plan exits successfully.');
 check(str_contains($plan['stdout'], 'Price includes VAT'), 'CLI plan lists definitions.');
 
+$planJsonPath = tempnam(sys_get_temp_dir(), 'kaly-plan-') . '.json';
+$planJsonRun = cli(['plan', '--tests=examples/resources', '--json=' . $planJsonPath]);
+checkSame(0, $planJsonRun['exit'], 'CLI plan --json exits successfully.');
+$planJson = json_decode((string) file_get_contents($planJsonPath), true);
+$clockFactory = $planJson['resourceFactories'][\Kaly\Tests\Examples\FrozenClock::class] ?? null;
+checkSame('closure', $clockFactory['kind'] ?? null, 'Plan JSON exposes the factory provenance kind.');
+check(str_ends_with((string) ($clockFactory['file'] ?? ''), 'examples/resources/resources.php'), 'Plan JSON locates the factory declaration file.');
+check(is_int($clockFactory['line'] ?? null), 'Plan JSON locates the factory declaration line.');
+checkSame([], $clockFactory['dependencies'] ?? null, 'Plan JSON exposes empty factory dependencies.');
+@unlink($planJsonPath);
+
+$fccDirectory = fixture(<<<'PHP'
+use Kaly\Tests\TestCase;
+
+use function Kaly\Tests\expect;
+
+final class FccResourceFixture extends TestCase
+{
+    public function testUsesFccResource(\Kaly\Tests\Smoke\Tracked $tracked): void
+    {
+        expect($tracked)->toBeInstanceOf(\Kaly\Tests\Smoke\Tracked::class);
+    }
+}
+PHP, 'FccResourceTest.php');
+file_put_contents($fccDirectory . '/providers.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Tests\Smoke\Tracked;
+
+final class FccProviders
+{
+    public static function tracked(): Tracked
+    {
+        return Tracked::create();
+    }
+}
+PHP);
+file_put_contents($fccDirectory . '/resources.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Smoke\Tracked;
+
+require_once __DIR__ . '/providers.php';
+
+return ResourceDefinitions::create()
+    ->factory(Tracked::class, FccProviders::tracked(...));
+PHP);
+$fccPlanPath = tempnam(sys_get_temp_dir(), 'kaly-fcc-plan-') . '.json';
+$fccPlan = cli(['plan', '--tests=' . $fccDirectory, '--json=' . $fccPlanPath]);
+checkSame(0, $fccPlan['exit'], 'A first-class callable factory is accepted without widening the registration API.');
+$fccPlanJson = json_decode((string) file_get_contents($fccPlanPath), true);
+$trackedFactory = $fccPlanJson['resourceFactories'][\Kaly\Tests\Smoke\Tracked::class] ?? null;
+checkSame('method', $trackedFactory['kind'] ?? null, 'A first-class callable factory keeps its target method provenance.');
+checkSame('tracked', $trackedFactory['method'] ?? null, 'A first-class callable factory exposes its target method name.');
+checkSame('FccProviders', $trackedFactory['declaringClass'] ?? null, 'A first-class callable factory exposes its declaring class.');
+check(str_ends_with((string) ($trackedFactory['file'] ?? ''), 'providers.php'), 'The factory provenance file is the method declaration file.');
+@unlink($fccPlanPath);
+
 $explicitRun = cli(['run', '--tests=examples/resources']);
 checkSame(0, $explicitRun['exit'], 'The explicit run command executes successfully.');
 $legacyPlan = cli(['--plan']);
