@@ -114,9 +114,34 @@ sorts the files.
 
 The object form is the reference form for durable suites: named PHP symbols,
 shared domain helpers, abstract contract classes, IDE navigation and external
-analysability come with it. A file ending in `*Test.php` declares a
-concrete class extending `TestCase`; public instance methods starting with
-`test`, or carrying `#[Test]`, become definitions:
+analysability come with it. At its lightest, a test is an ordinary PHP method
+recognized by an explicit convention — no inheritance required: a file ending
+in `*Test.php` declares a plain class whose `#[Test]` methods become
+definitions:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Tests\Test;
+
+use function Kaly\Tests\expect;
+
+final class AppointmentTest
+{
+    #[Test]
+    public function invalidDuration(): void
+    {
+        expect(fn () => new Appointment(start: 10, end: 9))
+            ->toThrow(InvalidArgumentException::class);
+    }
+}
+```
+
+Extending `TestCase` instead enables the `test*` method convention, so
+methods need no attribute; it also marks the intent where a team prefers
+inheritance as the discovery signal:
 
 ```php
 <?php
@@ -136,6 +161,10 @@ final class AppointmentTest extends TestCase
     }
 }
 ```
+
+Both discovery forms are exactly equivalent at runtime — same instance per
+scenario, datasets, resources and execution model — and can be mixed freely
+across files.
 
 `#[Test]` marks a method whose name does not start with `test` and may give the
 scenario an explicit name. `#[Dataset]` declares rows in the same shape as
@@ -171,13 +200,11 @@ instrumentation metadata, so tooling does not need to parse the textual
 identity to distinguish a closure from a class-based method, nor resolve the
 inheritance chain itself.
 
-`TestCase` itself is optional. Extending it enables the `test*` method
-convention; ordinary classes without the inheritance contract are discovered
-when their methods carry `#[Test]`, and only those attributed methods become
-definitions. Both forms share everything else: instance per scenario,
-parameterless construction, datasets, `#[Skip]` and the same execution model.
-A class without any `#[Test]` method and without the inheritance contract is
-ordinary support code, never a test class.
+Only the attributed methods of a plain class become definitions. Both forms
+share everything else: instance per scenario, parameterless construction,
+datasets, `#[Skip]` and the same execution model. A class without any
+`#[Test]` method and without the inheritance contract is ordinary support
+code, never a test class.
 
 Resources are still declared as typed method parameters. There is no container
 injection, constructor injection or hidden application boot:

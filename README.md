@@ -79,7 +79,8 @@ file moves and visible to IDE navigation, refactoring and external analysis.
 The planner sees the original method signature, so typed resources are
 injected per method, and a fresh instance is created for every case. There is
 no PHPUnit compatibility layer, constructor injection, setup hook or assertion
-API on `TestCase`. See
+API on `TestCase` — which is itself optional: a plain class whose methods
+carry `#[Test]` works without any inheritance. See
 [Class-based definitions](docs/writing-tests.md#class-based-definitions).
 
 ## Use the functional form for small explorations
