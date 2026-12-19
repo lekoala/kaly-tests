@@ -21,6 +21,15 @@
 
 ### Changed
 
+- Documentation repositioning, without engine change: the class form is now
+  the reference form for durable suites and is presented first in the README,
+  while the functional form is recommended for small, self-contained scenarios
+  and rapid exploration. A general convention accompanies the move — name
+  what structures, leave anonymous what is local — including guidance to
+  prefer named factories (first-class callables) for structural composition
+  without discouraging trivial anonymous factories. The invitations example
+  service suite is now class-based.
+
 - Class-based tests now carry a canonical symbolic identity: the fully
   qualified executing `Class::method`, without any file component. The file
   is location metadata only. Three dimensions are explicit: execution

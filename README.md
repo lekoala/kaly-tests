@@ -40,7 +40,54 @@ Kaly Tests is experimental (`0.x`). The compatibility boundary is documented in
 composer require --dev lekoala/kaly-tests
 ```
 
-Create `tests/Example.test.php`:
+Create `tests/ExampleTest.php`:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Tests\TestCase;
+
+use function Kaly\Tests\expect;
+
+final class ExampleTest extends TestCase
+{
+    public function testVatIsIncludedInTheTotal(): void
+    {
+        expect(100 + 21)->toBe(121);
+    }
+}
+```
+
+Run it from the project root:
+
+```sh
+php vendor/bin/kaly-tests
+```
+
+```text
+✓ PASSED  ExampleTest::testVatIsIncludedInTheTotal
+
+Tests: 1, passed: 1, failed: 0, errors: 0, skipped: 0, risky: 0, assertions: 1, time: 1.7 ms
+Phases: selection 0.0 ms, discovery 0.5 ms, planning 0.5 ms, execution 1.9 ms (acquisition 0.0 ms, test 0.8 ms, cleanup 0.0 ms)
+```
+
+The class form is the reference form for durable suites: the test carries a
+native PHP identity (`ExampleTest::testVatIsIncludedInTheTotal`), stable across
+file moves and visible to IDE navigation, refactoring and external analysis.
+The planner sees the original method signature, so typed resources are
+injected per method, and a fresh instance is created for every case. There is
+no PHPUnit compatibility layer, constructor injection, setup hook or assertion
+API on `TestCase` — which is itself optional: a plain class whose methods
+carry `#[Test]` works without any inheritance. See
+[Class-based definitions](docs/writing-tests.md#class-based-definitions).
+
+## Use the functional form for small explorations
+
+A `.test.php` file can instead return definitions built from closures. This
+form suits small, self-contained scenarios and rapid exploration — its
+identity is the file plus the label, because a closure is anonymous:
 
 ```php
 <?php
@@ -57,49 +104,10 @@ return [
 ];
 ```
 
-Run it from the project root:
-
-```sh
-php vendor/bin/kaly-tests
-```
-
-```text
-✓ PASSED  tests/Example.test.php::VAT is included in the total
-
-Tests: 1, passed: 1, failed: 0, errors: 0, skipped: 0, risky: 0, assertions: 1, time: 1.7 ms
-Phases: selection 0.0 ms, discovery 0.5 ms, planning 0.5 ms, execution 1.9 ms (acquisition 0.0 ms, test 0.8 ms, cleanup 0.0 ms)
-```
-
-## Use a class declaration when it fits
-
-The functional API remains the default. A `*Test.php` file can instead declare
-methods on a lightweight `TestCase` subclass when class naming, inheritance or
-IDE navigation helps. The planner still sees the original method signature, so
-typed resources are injected per method:
-
-```php
-use Kaly\Tests\Dataset;
-use Kaly\Tests\Test;
-use Kaly\Tests\TestCase;
-
-use function Kaly\Tests\expect;
-
-final class AppointmentTest extends TestCase
-{
-    #[Test('an appointment cannot end before it starts')]
-    #[Dataset(['before start' => [10, 9]])]
-    public function invalidDuration(int $start, int $end): void
-    {
-        expect(fn () => new Appointment(start: $start, end: $end))
-            ->toThrow(InvalidArgumentException::class);
-    }
-}
-```
-
-A fresh instance is created for every case. There is no PHPUnit compatibility
-layer, constructor injection, setup hook or assertion API on `TestCase`; both
-declaration styles use the same execution engine. See
-[Class-based definitions](docs/writing-tests.md#class-based-definitions).
+Both declaration styles use the same execution engine, datasets, resources and
+reports. See
+[Choosing a declaration form](docs/writing-tests.md#choosing-a-declaration-form)
+for the recommendation table.
 
 ## Compose typed resources
 
@@ -108,20 +116,22 @@ typed resources it needs:
 
 ```php
 use App\Invitations\InvitationService;
+use Kaly\Tests\TestCase;
 
 use function Kaly\Tests\expect;
-use function Kaly\Tests\test;
 
-return [
-    test('an expired invitation cannot be accepted', function (InvitationService $invitations): void {
+final class InvitationTest extends TestCase
+{
+    public function testAnExpiredInvitationCannotBeAccepted(InvitationService $invitations): void
+    {
         $invitation = $invitations->create(
             'ada@example.com',
             expiresAt: new DateTimeImmutable('2026-01-01T00:00:00+00:00'),
         );
 
         expect($invitations->accept($invitation->id))->toBeFalse();
-    }),
-];
+    }
+}
 ```
 
 The application owns the composition in `tests/resources.php`:

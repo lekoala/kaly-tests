@@ -74,6 +74,29 @@ CLI filters.
 A factory must not skip. `skip()` is only interpreted in the test body, so an
 environment that is unavailable is an error rather than a skipped suite.
 
+### Named factories for structural composition
+
+The `factory()` parameter is a `Closure`, and a PHP first-class callable *is* a
+closure — so a plain method reference works with no API surface added:
+
+```php
+return ResourceDefinitions::create()
+    ->factory(Database::class, TestResources::database(...))
+    ->factory(InvitationRepository::class, TestResources::repository(...))
+    ->factory(InvitationService::class, TestResources::service(...));
+```
+
+Prefer a named method when the factory is structural: reused across
+compositions, expensive enough to navigate and inspect, or meaningful to
+external analysis. A first-class callable gives the composition entry a
+symbolic identity (navigation, inspection, diff readability, and the
+`resourceFactories` provenance in plan JSON keeps its target method), while
+the composition file itself stays a thin declaration of the graph. A trivial
+factory — `static fn (): Clock => new FrozenClock()` — carries no such weight:
+keeping it anonymous next to its registration is clearer, not inferior. Name
+what structures, leave anonymous what is local.
+
+
 Tags propagate through the resource dependency graph. A test that requires a
 resource which itself depends on a tagged resource inherits that tag.
 
