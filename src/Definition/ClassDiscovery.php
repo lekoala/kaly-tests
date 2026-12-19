@@ -140,8 +140,7 @@ final class ClassDiscovery
             foreach ($candidates as $candidate) {
                 $method = $candidate['method'];
                 $testAttribute = $candidate['test'];
-                $methodIdentity = $class->getShortName() . '::' . $method->getName();
-                $name = $methodIdentity;
+                $name = $class->getShortName() . '::' . $method->getName();
 
                 if ($testAttribute !== null) {
                     try {
@@ -178,9 +177,9 @@ final class ClassDiscovery
                 $declarationLine = $method->getStartLine();
                 $definition = TestDefinition::forMethod(
                     $class->getName(),
+                    $method->getDeclaringClass()->getName(),
                     $method->getName(),
                     $name,
-                    $methodIdentity,
                     is_string($declarationFile) ? $declarationFile : null,
                     is_int($declarationLine) ? $declarationLine : null,
                 );

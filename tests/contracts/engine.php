@@ -404,14 +404,14 @@ foreach ($objectResult->results as $case) {
     $objectById[$case->id] = $case;
 }
 
-checkSame(TestStatus::Passed, $objectById['ContractObjectTest.php::ContractObjectFixture::testConvention']->status, 'A conventional object method passes with resource injection.');
-checkSame(TestStatus::Passed, $objectById['ContractObjectTest.php::ContractObjectFixture::testInheritedContract']->status, 'An inherited object method passes.');
-checkSame(TestStatus::Passed, $objectById['ContractObjectTest.php::named object scenario::low']->status, 'A named object dataset case passes.');
-checkSame(TestStatus::Passed, $objectById['ContractObjectTest.php::named object scenario::high']->status, 'The second object dataset case passes.');
-checkSame(TestStatus::Skipped, $objectById['ContractObjectTest.php::ContractObjectFixture::skippedMethod']->status, 'A #[Skip] object method is skipped.');
-checkSame('object skip', $objectById['ContractObjectTest.php::ContractObjectFixture::skippedMethod']->message, 'A #[Skip] object method keeps its reason.');
-checkSame(TestStatus::Skipped, $objectById['SkippedObjectTest.php::SkippedObjectTest::testSkippedByClass']->status, 'A #[Skip] object class skips its methods.');
-checkSame('object class skip', $objectById['SkippedObjectTest.php::SkippedObjectTest::testSkippedByClass']->message, 'A #[Skip] object class keeps its reason.');
+checkSame(TestStatus::Passed, $objectById['ContractObjectFixture::testConvention']->status, 'A conventional object method passes with resource injection.');
+checkSame(TestStatus::Passed, $objectById['ContractObjectFixture::testInheritedContract']->status, 'An inherited object method passes.');
+checkSame(TestStatus::Passed, $objectById['ContractObjectFixture::datasetMethod::low']->status, 'A named object dataset case passes.');
+checkSame(TestStatus::Passed, $objectById['ContractObjectFixture::datasetMethod::high']->status, 'The second object dataset case passes.');
+checkSame(TestStatus::Skipped, $objectById['ContractObjectFixture::skippedMethod']->status, 'A #[Skip] object method is skipped.');
+checkSame('object skip', $objectById['ContractObjectFixture::skippedMethod']->message, 'A #[Skip] object method keeps its reason.');
+checkSame(TestStatus::Skipped, $objectById['SkippedObjectTest::testSkippedByClass']->status, 'A #[Skip] object class skips its methods.');
+checkSame('object class skip', $objectById['SkippedObjectTest::testSkippedByClass']->message, 'A #[Skip] object class keeps its reason.');
 checkSame(4, \ContractObjectFixture::$instances, 'A fresh object instance is created for every executed case, including dataset rows, and none for a static skip.');
 
 $coexistDirectory = fixture(<<<'PHP'
@@ -441,7 +441,7 @@ PHP);
 
 $coexistingTests = (new Discovery())->discover([$coexistDirectory], $coexistDirectory);
 checkSame(2, count($coexistingTests), 'Functional and object test files coexist in one inventory.');
-checkSame('CoexistingObjectTest.php::CoexistingObjectTest::testObjectCoexistence', $coexistingTests[0]->id, 'Object discovery uses the file, class and method identity by default.');
+checkSame('CoexistingObjectTest::testObjectCoexistence', $coexistingTests[0]->id, 'Object discovery uses the canonical symbolic identity: fully qualified class and method, without a file component.');
 checkSame('functional.test.php::functional coexistence', $coexistingTests[1]->id, 'Functional discovery keeps its existing identity.');
 
 expectDiscoveryError(<<<'PHP'
@@ -560,14 +560,14 @@ foreach ($constructorLifecycleResult->results as $case) {
     $constructorLifecycleById[$case->id] = $case;
 }
 
-$constructorAssertionCase = $constructorLifecycleById['ConstructorLifecycleTest.php::ConstructorAssertionFixture::testWithoutAssertion'];
+$constructorAssertionCase = $constructorLifecycleById['ConstructorAssertionFixture::testWithoutAssertion'];
 checkSame(TestStatus::Risky, $constructorAssertionCase->status, 'A constructor assertion does not satisfy the test-body assertion requirement.');
 checkSame('No assertion was executed.', $constructorAssertionCase->message, 'The assertion-free object method remains risky after construction.');
-$constructorFailureCase = $constructorLifecycleById['ConstructorLifecycleTest.php::ConstructorFailureFixture::testNeverRuns'];
+$constructorFailureCase = $constructorLifecycleById['ConstructorFailureFixture::testNeverRuns'];
 checkSame(TestStatus::Failed, $constructorFailureCase->status, 'A constructor assertion failure fails before the method body.');
 checkSame(null, $constructorFailureCase->failureKind, 'A constructor assertion is neither a method-body nor resource assertion.');
 checkSame($trackedReleasedBeforeConstruction + 1, \Kaly\Tests\Smoke\Tracked::$released, 'Resources acquired before a constructor failure are still cleaned up.');
-$constructorSkipCase = $constructorLifecycleById['ConstructorLifecycleTest.php::ConstructorSkipFixture::testNeverRuns'];
+$constructorSkipCase = $constructorLifecycleById['ConstructorSkipFixture::testNeverRuns'];
 checkSame(TestStatus::Error, $constructorSkipCase->status, 'A constructor cannot dynamically skip a test case.');
 check(str_contains($constructorSkipCase->message, 'skip() is not allowed outside the test body'), 'The constructor skip diagnostic is explicit.');
 
@@ -604,7 +604,7 @@ final class FunctionScopedObjectFixture extends TestCase
 PHP, 'FunctionScopedObjectTest.php');
 $functionScopedTests = (new Discovery())->discover([$functionScopedDirectory], $functionScopedDirectory);
 checkSame(1, count($functionScopedTests), 'A function-scoped helper class is excluded from object discovery.');
-checkSame('FunctionScopedObjectTest.php::FunctionScopedObjectFixture::testFunctionScopedHelperIsIgnored', $functionScopedTests[0]->id, 'The concrete object test is still discovered beside a function-scoped helper.');
+checkSame('FunctionScopedObjectFixture::testFunctionScopedHelperIsIgnored', $functionScopedTests[0]->id, 'The concrete object test is still discovered beside a function-scoped helper.');
 
 $conditionalClassDirectory = fixture(<<<'PHP'
 use Kaly\Tests\TestCase;
@@ -631,7 +631,7 @@ if (PHP_VERSION_ID >= 80300) {
 PHP, 'ConditionalObjectTest.php');
 $conditionalClassTests = (new Discovery())->discover([$conditionalClassDirectory], $conditionalClassDirectory);
 checkSame(1, count($conditionalClassTests), 'Alternative conditional declarations of one class are deduplicated.');
-checkSame('ConditionalObjectTest.php::ConditionalObjectFixture::testConditionalClassIsDiscoveredOnce', $conditionalClassTests[0]->id, 'The runtime conditional object test is discovered.');
+checkSame('ConditionalObjectFixture::testConditionalClassIsDiscoveredOnce', $conditionalClassTests[0]->id, 'The runtime conditional object test is discovered.');
 
 $objectCliDirectory = fixture(<<<'PHP'
 use Kaly\Tests\Dataset;
@@ -658,19 +658,33 @@ PHP, 'AliasObjectTest.php');
 
 $objectAliasRun = cli([
     '--tests=' . $objectCliDirectory,
-    '--id=' . $objectCliDirectory . '/AliasObjectTest.php::AliasObjectFixture::named::low',
+    '--id=AliasObjectFixture::named::low',
 ]);
-checkSame(0, $objectAliasRun['exit'], 'An object method alias selects one exact dataset case.');
-check(str_contains($objectAliasRun['stdout'], 'custom object scenario::low'), 'The object alias resolves to the canonical scenario case.');
-check(!str_contains($objectAliasRun['stdout'], 'custom object scenario::high'), 'The object alias does not widen to other dataset cases.');
+checkSame(0, $objectAliasRun['exit'], 'A canonical symbolic identity selects one exact dataset case.');
+check(str_contains($objectAliasRun['stdout'], 'AliasObjectFixture::named::low'), 'The exact identity selects the matching dataset case.');
+check(!str_contains($objectAliasRun['stdout'], 'AliasObjectFixture::named::high'), 'The exact identity does not widen to other dataset cases.');
 
 $objectAliasBaseRun = cli([
     '--tests=' . $objectCliDirectory,
-    '--id=' . $objectCliDirectory . '/AliasObjectTest.php::AliasObjectFixture::named',
+    '--id=AliasObjectFixture::named',
 ]);
-checkSame(0, $objectAliasBaseRun['exit'], 'An object method alias without a case suffix selects its dataset.');
-check(str_contains($objectAliasBaseRun['stdout'], 'custom object scenario::low'), 'The object base alias keeps the first dataset case.');
-check(str_contains($objectAliasBaseRun['stdout'], 'custom object scenario::high'), 'The object base alias keeps every dataset case.');
+checkSame(0, $objectAliasBaseRun['exit'], 'A canonical symbolic identity without a case suffix selects its dataset.');
+check(str_contains($objectAliasBaseRun['stdout'], 'AliasObjectFixture::named::low'), 'The exact base identity keeps the first dataset case.');
+check(str_contains($objectAliasBaseRun['stdout'], 'AliasObjectFixture::named::high'), 'The exact base identity keeps every dataset case.');
+
+$objectLegacyRun = cli([
+    '--tests=' . $objectCliDirectory,
+    '--id=' . $objectCliDirectory . '/AliasObjectTest.php::AliasObjectFixture::named::low',
+]);
+checkSame(2, $objectLegacyRun['exit'], 'A file-prefixed class identity is not an identity anymore.');
+check(str_contains($objectLegacyRun['stderr'], 'Unknown exact test or case identity'), 'The rejected file-prefixed identity is explicit.');
+
+$objectFilterRun = cli([
+    '--tests=' . $objectCliDirectory,
+    '--filter=custom object scenario',
+]);
+checkSame(0, $objectFilterRun['exit'], 'A custom display name still selects its test through --filter.');
+check(str_contains($objectFilterRun['stdout'], 'AliasObjectFixture::named::low'), 'The filter on a display name resolves to the symbolic case identity.');
 
 $lineTarget = null;
 foreach (file($objectCliDirectory . '/AliasObjectTest.php') ?: [] as $lineNumber => $lineContents) {
@@ -686,14 +700,14 @@ $objectLineRun = cli([
 ]);
 checkSame(0, $objectLineRun['exit'], 'A FILE:LINE target selects an object method.');
 check(str_contains($objectLineRun['stdout'], 'AliasObjectFixture::testLineTarget'), 'The object FILE:LINE target executes the containing method.');
-check(!str_contains($objectLineRun['stdout'], 'custom object scenario'), 'The object FILE:LINE target does not widen to other methods.');
+check(!str_contains($objectLineRun['stdout'], 'AliasObjectFixture::named'), 'The object FILE:LINE target does not widen to other methods.');
 
 $objectFileRun = cli([
     '--tests=' . $objectCliDirectory,
     $objectCliDirectory . '/AliasObjectTest.php',
 ]);
 checkSame(0, $objectFileRun['exit'], 'A positional FILE target selects an object test file.');
-check(str_contains($objectFileRun['stdout'], 'custom object scenario::low'), 'The object FILE target includes dataset cases.');
+check(str_contains($objectFileRun['stdout'], 'AliasObjectFixture::named::low'), 'The object FILE target includes dataset cases.');
 check(str_contains($objectFileRun['stdout'], 'AliasObjectFixture::testLineTarget'), 'The object FILE target includes conventional methods.');
 
 $objectCollisionDirectory = fixture(<<<'PHP'
@@ -721,11 +735,11 @@ final class AliasCollisionFixture extends TestCase
 PHP, 'AliasCollisionTest.php');
 $objectCollisionRun = cli([
     '--tests=' . $objectCollisionDirectory,
-    '--id=' . $objectCollisionDirectory . '/AliasCollisionTest.php::AliasCollisionFixture::second::bar',
+    '--id=AliasCollisionFixture::second::bar',
 ]);
-checkSame(2, $objectCollisionRun['exit'], 'An object alias resolving to a colliding canonical identity is rejected.');
-check(str_contains($objectCollisionRun['stderr'], 'Ambiguous exact identity'), 'The colliding object alias diagnostic is explicit.');
-check(!str_contains($objectCollisionRun['stdout'], 'PASSED'), 'The colliding object alias does not execute another method.');
+checkSame(0, $objectCollisionRun['exit'], 'Display names colliding across methods cannot collide identities: methods carry the identity.');
+check(str_contains($objectCollisionRun['stdout'], 'AliasCollisionFixture::second::bar'), 'The colliding display names keep distinct symbolic identities.');
+checkSame(1, substr_count($objectCollisionRun['stdout'], 'PASSED'), 'The exact identity executes only the targeted case.');
 
 $crossFileDirectory = fixture(<<<'PHP'
     use Kaly\Tests\TestCase;
@@ -780,11 +794,11 @@ $crossFileTests = (new Discovery())->discover([$crossFileDirectory], $crossFileD
 checkSame(2, count($crossFileTests), 'Discovery loads concrete tests using one cross-file support contract.');
 checkSame(
     [
-        'MemoryCacheTest.php::CrossFileMemoryCacheTest::testInheritedContract',
-        'RedisCacheTest.php::CrossFileRedisCacheTest::testInheritedContract',
+        'CrossFileMemoryCacheTest::testInheritedContract',
+        'CrossFileRedisCacheTest::testInheritedContract',
     ],
     array_map(static fn($test): string => $test->id, $crossFileTests),
-    'Cross-file inherited methods keep the identity of their implementation files.',
+    'Cross-file inherited methods carry the identity of their concrete executing class.',
 );
 
 $isolatedObjectRun = cli([
@@ -815,7 +829,7 @@ checkSame(2, $crossFileJson['totals']['passed'] ?? null, 'Both cross-file object
 $memoryCase = null;
 
 foreach ($crossFileJson['tests'] ?? [] as $case) {
-    if (str_ends_with($case['id'] ?? '', 'MemoryCacheTest.php::CrossFileMemoryCacheTest::testInheritedContract')) {
+    if (($case['id'] ?? '') === 'CrossFileMemoryCacheTest::testInheritedContract') {
         $memoryCase = $case;
     }
 }

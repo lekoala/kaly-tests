@@ -37,9 +37,10 @@ final class TestDefinition
     /** @var class-string|null */
     private ?string $testClass = null;
 
-    private ?string $testMethod = null;
+    /** @var class-string|null */
+    private ?string $declaringClass = null;
 
-    private ?string $methodIdentity = null;
+    private ?string $testMethod = null;
 
     private ?string $skipReason = null;
 
@@ -76,20 +77,21 @@ final class TestDefinition
      * case is invoked, never during discovery or planning.
      *
      * @param class-string $className
+     * @param class-string $declaringClass
      * @internal
      */
     public static function forMethod(
         string $className,
+        string $declaringClass,
         string $methodName,
         string $name,
-        string $methodIdentity,
         ?string $declarationFile = null,
         ?int $declarationLine = null,
     ): self {
         $definition = new self($name, null, $declarationFile, $declarationLine);
         $definition->testClass = $className;
+        $definition->declaringClass = $declaringClass;
         $definition->testMethod = $methodName;
-        $definition->methodIdentity = $methodIdentity;
 
         return $definition;
     }
@@ -230,29 +232,51 @@ final class TestDefinition
         return $this->testClass;
     }
 
+    /**
+     * The class that declares the test method. It differs from the executed
+     * class for an inherited contract method, and equals it otherwise.
+     *
+     * @internal
+     * @return class-string|null
+     */
+    public function declaringClass(): ?string
+    {
+        return $this->declaringClass;
+    }
+
+    /**
+     * The canonical execution identity of a class-based test: the fully
+     * qualified executed class and method, without any file component.
+     *
+     * @internal
+     */
+    public function canonicalIdentity(): ?string
+    {
+        if (!$this->isMethod()) {
+            return null;
+        }
+
+        return $this->testClass . '::' . $this->testMethod;
+    }
+
     /** @internal */
     public function testMethod(): ?string
     {
         return $this->testMethod;
     }
 
-    /** @internal */
-    public function methodIdentity(): ?string
-    {
-        return $this->methodIdentity;
-    }
-
     /**
      * Machine-readable declaration metadata for JSON reports and catalogs.
      *
      * @internal
-     * @return array{declarationKind: 'closure'|'method', class: class-string|null, method: ?string, name: string}
+     * @return array{declarationKind: 'closure'|'method', class: class-string|null, declaringClass: class-string|null, method: ?string, name: string}
      */
     public function declarationMetadata(): array
     {
         return [
             'declarationKind' => $this->isMethod() ? 'method' : 'closure',
             'class' => $this->testClass,
+            'declaringClass' => $this->declaringClass,
             'method' => $this->testMethod,
             'name' => $this->name,
         ];
