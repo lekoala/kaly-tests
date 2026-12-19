@@ -1,8 +1,9 @@
 # Getting started
 
 Kaly Tests is a PHP library with a Composer binary, not a framework bootstrap.
-A functional test file returns definitions and a class-based file declares test
-methods; dependencies are declared explicitly rather than prepared globally.
+A class-based file declares test
+methods and a functional test file returns definitions; dependencies are
+declared explicitly rather than prepared globally.
 
 ## Installation
 
@@ -33,22 +34,27 @@ includes = ["vendor/lekoala/kaly-tests/**/*.php"]
 
 ## First project
 
-1. Create a `tests/` directory and a file ending in `.test.php`.
-2. Return test definitions using `test()` and assert a result using `expect()`.
+1. Create a `tests/` directory and a file ending in `Test.php`.
+2. Declare an ordinary class whose `#[Test]` methods assert results using
+   `expect()` — no inheritance required:
 
 ```php
 <?php
 
 declare(strict_types=1);
 
-use function Kaly\Tests\expect;
-use function Kaly\Tests\test;
+use Kaly\Tests\Test;
 
-return [
-    test('VAT is included in the total', function (): void {
+use function Kaly\Tests\expect;
+
+final class ExampleTest
+{
+    #[Test]
+    public function vatIsIncludedInTheTotal(): void
+    {
         expect(100 + 21)->toBe(121);
-    }),
-];
+    }
+}
 ```
 
 3. Run the binary from the project root:
@@ -61,7 +67,7 @@ The explicit PHP invocation is portable, particularly useful on Windows where
 a shell proxy is inconvenient.
 
 ```text
-✓ PASSED  tests/Example.test.php::VAT is included in the total
+✓ PASSED  ExampleTest::vatIsIncludedInTheTotal
 
 Tests: 1, passed: 1, failed: 0, errors: 0, skipped: 0, risky: 0, assertions: 1, time: 2.4 ms
 Phases: selection 0.0 ms, discovery 1.1 ms, planning 1.2 ms, execution 2.4 ms (acquisition 0.0 ms, test 1.5 ms, cleanup 0.0 ms)
@@ -71,16 +77,16 @@ Timings vary; the line format is stable enough for humans, not a machine
 contract. Fast cases like this one do not appear in `Slowest cases` because the
 default performance threshold is 100 ms.
 
-The default test directory is `tests`. The runner discovers functional files
-ending in `.test.php` and class-based files ending in `*Test.php`, recursively,
-in sorted order. A functional file may return one `TestDefinition` or a list of
-them.
+The default test directory is `tests`. The runner discovers class-based files
+ending in `*Test.php` and functional files ending in `.test.php`, recursively,
+in sorted order.
 
 ## Choose the declaration style
 
-Functional `.test.php` files are the default. For teams that prefer PHP class
-syntax, a `*Test.php` file can extend `TestCase` while keeping the same
-resource injection, datasets, assertions, selection and reporting:
+The class form is the reference form for durable suites: the test carries a
+native PHP identity, stable across file moves and visible to IDE navigation,
+refactoring and external analysis. Extending `TestCase` is optional — it
+enables the `test*` method convention so methods need no attribute:
 
 ```php
 use Kaly\Tests\Dataset;
@@ -101,14 +107,37 @@ final class IntervalTest extends TestCase
 }
 ```
 
+For small, self-contained scenarios and rapid exploration, a `.test.php` file
+can instead return closure-based definitions:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('VAT is included in the total', function (): void {
+        expect(100 + 21)->toBe(121);
+    }),
+];
+```
+
+A functional file may return one `TestDefinition` or a list of them; its test
+identity is the file plus the label, because a closure is anonymous. Both
+forms share resource injection, datasets, assertions, selection and
+reporting.
+
 The object form is a declaration style, not a PHPUnit compatibility layer.
 There is no assertion API on `TestCase`, no `setUp()` or `tearDown()`, no
 constructor injection and no container access. Keep dependencies on the test
 method signature. PHPUnit also uses the `*Test.php` convention, so keep the
 two runners' inventories in separate directories or pass an explicit
 `--tests=DIR` scope during progressive adoption. Read
-[Writing tests](writing-tests.md#class-based-definitions) for identity,
-inheritance and isolation rules.
+[Writing tests](writing-tests.md#choosing-a-declaration-form) for the
+recommendation table, identity, inheritance and isolation rules.
 
 ## Resource definitions
 
