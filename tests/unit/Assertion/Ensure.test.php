@@ -41,12 +41,16 @@ return [
     }),
 
     test('a failing ensure uses the custom message as its reason', function (): void {
+        $caught = false;
+
         try {
             ensure(false, 'Booking must succeed');
-            expect(false)->toBeTrue();
         } catch (AssertionFailure $failure) {
+            $caught = true;
             expect($failure->reason())->toBe('Booking must succeed');
         }
+
+        expect($caught)->toBeTrue();
     }),
 
     test('an ensure failure points at the calling line', function (): void {

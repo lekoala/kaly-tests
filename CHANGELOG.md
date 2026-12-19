@@ -12,10 +12,6 @@
   `assert()` — including `instanceof`, null exclusion, type functions,
   `isset()`, unions and conjunctions.
 
-## Unreleased
-
-### Added
-
 - Class-based test declarations in files ending in `*Test.php`. A concrete
   `TestCase` subclass can expose public instance methods named `test*` or
   marked with `#[Test]`, use `#[Dataset]` rows and static `#[Skip]` metadata,
