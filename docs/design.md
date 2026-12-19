@@ -95,7 +95,7 @@ incremental validation memory in the correctness model.
 ## Evidence and limits
 
 The implementation is exercised across the supported PHP versions, the
-supported Kaly DI dependency line, the contract suite with assertions enabled
+contract suite with assertions enabled
 and disabled, PostgreSQL integration, examples and clean consuming projects.
 Exact counts and dates belong to maintainer release records, not to this design
 document.

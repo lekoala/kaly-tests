@@ -3,6 +3,25 @@
 Kaly Tests is experimental (`0.x`). This file records breaking changes that
 require action in consuming projects.
 
+## Unreleased — zero mandatory dependencies
+
+The engine no longer requires `lekoala/kaly-di` or `psr/container`. No code
+change is required in consuming projects: the public resource API, factory
+signatures, scopes, lifetimes and error contracts are unchanged.
+
+**If your project relied on the transitive installation of Kaly DI** — for
+example because your own factories compose services with it — add
+`lekoala/kaly-di` to your project's own `composer.json` explicitly. Using
+Kaly DI (or any PSR-11 container) inside factories remains fully supported
+as a consumer-side composition choice; it is simply no longer the engine's
+resolution mechanism.
+
+**Validation order.** Factory signature validation is identical in content
+and messages, but the planner now validates a factory's whole signature
+before recursing into dependencies. If a definition combined multiple
+defects, the reported error precedence can differ; the set of accepted and
+rejected signatures is unchanged.
+
 ## Unreleased — symbolic class-based identities
 
 The identity of class-based tests changed shape one release after their
