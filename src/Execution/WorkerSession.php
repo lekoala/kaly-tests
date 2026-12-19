@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Kaly\Tests\Execution;
 
-use Kaly\Di\Injector;
 use Kaly\Tests\Assertion\AssertionFailure;
 use Kaly\Tests\Assertion\Assertions;
 use Kaly\Tests\Definition\TestSource;
@@ -31,8 +30,6 @@ use function trim;
  */
 final class WorkerSession
 {
-    private readonly Injector $injector;
-
     private readonly ResourceContainer $worker;
 
     private readonly int $workerId;
@@ -46,7 +43,6 @@ final class WorkerSession
         private readonly ResourceDefinitions $resources,
         ?WorkerContext $context = null,
     ) {
-        $this->injector = new Injector(new ForbiddenContainer());
         $this->worker = ResourceContainer::worker($this->resources, $context);
         $resolvedContext = $this->worker->context();
         $this->workerId = $resolvedContext !== null ? $resolvedContext->id : 1;
@@ -162,7 +158,7 @@ final class WorkerSession
         }
 
         $startedAt = hrtime(true);
-        $invocation = new Invocation($this->resources, $case, $this->worker, $this->injector);
+        $invocation = new Invocation($this->resources, $case, $this->worker);
         $status = TestStatus::Passed;
         $message = '';
         $location = null;

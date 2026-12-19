@@ -6,10 +6,11 @@ namespace Kaly\Tests\Planning;
 
 use Kaly\Tests\Definition\DiscoveredTest;
 use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\ResourceException;
 use Kaly\Tests\Resource\RunContext;
 use Kaly\Tests\Resource\Scope;
 use Kaly\Tests\Resource\WorkerContext;
-use Psr\Container\ContainerInterface;
+use Kaly\Tests\Type;
 use ReflectionClass;
 use ReflectionFunction;
 use ReflectionIntersectionType;
@@ -34,10 +35,9 @@ use function strcasecmp;
  *
  * The planner owns the test-specific contract: signature interpretation,
  * dataset/resource split, pre-acquisition validation, transitive resource
- * closure and cycle detection. Kaly DI resolves a single invocation; it cannot
- * express "this parameter is data for every case and that one is a resource".
- * The overlap with kaly-di's argument validation is deliberate and bounded:
- * kaly-di's matcher is @internal, and dataset values must be checked before any
+ * closure and cycle detection. A generic injector resolves a single
+ * invocation; it cannot express "this parameter is data for every case and
+ * that one is a resource", and dataset values must be checked before any
  * factory is acquired.
  *
  * The planner owns the restrictive contract: every callback parameter is
@@ -415,7 +415,7 @@ final class Planner
 
         $className = Type::className($type, $scope);
 
-        if (strcasecmp($className, ContainerInterface::class) === 0) {
+        if (strcasecmp($className, 'Psr\\Container\\ContainerInterface') === 0) {
             throw new PlanningError(sprintf(
                 'Parameter $%s of "%s" requests the container itself. Injecting ContainerInterface is refused.',
                 $name,
@@ -471,29 +471,18 @@ final class Planner
         }
 
         $visiting[$id] = true;
-        $factory = $this->resources->factoryFor($id);
-        $reflection = new ReflectionFunction($factory);
-        $scope = $reflection->getClosureScopeClass();
 
-        foreach ($reflection->getParameters() as $parameter) {
-            if ($parameter->isVariadic()) {
-                throw new PlanningError(sprintf(
-                    'Factory for resource "%s" declares a variadic parameter $%s; variadics are not supported.',
-                    $id,
-                    $parameter->getName(),
-                ));
-            }
+        // Factory signatures are interpreted once, by the resource catalogue
+        // itself: the planner consumes the same dependency list that
+        // acquisition later invokes with. Validation failures keep their
+        // exact messages, only the error type changes.
+        try {
+            $dependencies = $this->resources->factoryDependencies($id);
+        } catch (ResourceException $exception) {
+            throw new PlanningError($exception->getMessage(), 0, $exception);
+        }
 
-            if ($parameter->isPassedByReference()) {
-                throw new PlanningError(sprintf(
-                    'Factory for resource "%s" declares a by-reference parameter $%s; by-reference parameters are not supported.',
-                    $id,
-                    $parameter->getName(),
-                ));
-            }
-
-            $dependency = $this->resourceClassFor($parameter, $scope, 'resource ' . $id);
-
+        foreach ($dependencies as $dependency) {
             if (!$this->isRuntimeContext($dependency)
                 && $this->resources->scopeFor($id) === Scope::Worker
                 && $this->resources->scopeFor($dependency) === Scope::Test

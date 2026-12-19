@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Kaly\Tests\Planning;
+namespace Kaly\Tests;
 
 use ReflectionClass;
 use ReflectionIntersectionType;
@@ -20,10 +20,10 @@ use function is_object;
 use function strtolower;
 
 /**
- * Type compatibility used by the planner.
+ * Type compatibility used by the planner and the resource catalogue.
  *
- * This is engine-owned: kaly-di's matcher is @internal, and the dataset
- * contract must not depend on zend.assertions.
+ * This is engine-owned: the dataset contract must not depend on an external
+ * matcher or on zend.assertions.
  *
  * @internal
  */

@@ -5,10 +5,8 @@ declare(strict_types=1);
 namespace Kaly\Tests;
 
 use Closure;
-use Kaly\Di\Injector;
 use Kaly\Tests\Definition\DiscoveredTest;
 use Kaly\Tests\Definition\TestDefinition;
-use Kaly\Tests\Execution\ForbiddenContainer;
 use Kaly\Tests\Execution\Invocation;
 use Kaly\Tests\Planning\Planner;
 use Kaly\Tests\Planning\PlanningError;
@@ -59,7 +57,6 @@ final class Runtime
             $this->resources,
             $case,
             $worker,
-            new Injector(new ForbiddenContainer()),
         );
 
         $value = null;
