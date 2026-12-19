@@ -3,6 +3,53 @@
 Kaly Tests is experimental (`0.x`). This file records breaking changes that
 require action in consuming projects.
 
+## Unreleased — symbolic class-based identities
+
+The identity of class-based tests changed shape one release after their
+introduction, before the v1 contract freezes.
+
+**Canonical symbolic identity.** A class-based test is now identified by its
+fully qualified executing class and method — `App\Tests\AppointmentTest::testCancellation`
+— with dataset cases appended as before (`::short`, `::#1`). The file is no
+longer part of the identity. If you target tests with `--id`, replace
+file-prefixed forms:
+
+```sh
+# Before (0.15)
+kaly-tests --id=tests/Booking/AppointmentTest.php::AppointmentTest::testCancellation
+
+# Now
+kaly-tests --id=AppointmentTest::testCancellation
+```
+
+File-prefixed class identities are rejected with an explicit error rather
+than aliased. Functional tests are unchanged: their identity stays
+`FILE::NAME` because closures are anonymous. Positional `FILE` and
+`FILE:LINE` selection is unchanged for both forms.
+
+**Custom names are descriptions.** A custom `#[Test('name')]` no longer
+replaces the method identity; it is display metadata. Reports print the
+symbolic case identity, and `--filter` matches the custom text alongside
+case identities, so selecting by scenario text still works:
+
+```sh
+kaly-tests --filter='an appointment cannot end before it starts'
+```
+
+If you consumed run or plan JSON, note that result `id` fields for
+class-based tests are now symbolic; the `class`, `declaringClass` and
+`method` instrumentation fields carry the structured form. Nothing else in
+the JSON contract was removed; `resourceFactories` is additive.
+
+**Inherited methods** keep the identity of the concrete executing class. The
+class that declares the method is available as `declaringClass` metadata for
+tooling that needs the declaration identity rather than the execution one.
+
+**`TestCase` is now optional.** Existing `TestCase` subclasses are unchanged.
+Ordinary classes may now declare tests with `#[Test]` methods alone; review
+your `*Test.php` files for helper classes whose methods coincidentally carry
+a `#[Test]` attribute import, though this is unlikely in practice.
+
 ## 0.15 — class-based declaration discovery
 
 Files ending in `*Test.php` inside the test inventory are now discovery units:

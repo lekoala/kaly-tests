@@ -67,14 +67,19 @@ supporting analyzers narrow the variables used in the condition, like a native
 | `WebForm` | `Kaly\Tests\Web` | `values(): array`, `value(string $name): mixed`, `hasField(string $name): bool`, `isDisabled(string $name): bool`, `attribute(string $name, string $attribute): ?string`, `submit(array $values = [], ?string $submitter = null): WebClient` |
 
 `TestDefinition` is returned by a functional test file or produced by discovery
-for a class-based test method. `TestCase` is deliberately empty: class-based
-tests use the same `expect()` functions, typed resource parameters, planning,
-lifecycle, selection and reporting as functional tests. Public instance methods
-starting with `test` or carrying `#[Test]` are tests. `#[Test('name')]` replaces
-the default `Class::method` display identity; the method form remains an exact
-identity alias. `#[Dataset]` uses the same row shape as `withDataset()` and is
+for a class-based test method. `TestCase` is deliberately empty and optional:
+extending it enables the `test*` method convention, while ordinary classes are
+discovered when their methods carry `#[Test]`. Both forms use the same
+`expect()` functions, typed resource parameters, planning, lifecycle, selection
+and reporting as functional tests. The canonical identity of a class-based test
+is the fully qualified executing `Class::method` without any file component;
+the declaration class of an inherited method is exposed separately as
+`declaringClass` metadata. `#[Test('name')]` replaces the default
+`Class::method` display name; display names are description metadata and never
+part of the identity, while `--filter` matches them alongside case identities.
+`#[Dataset]` uses the same row shape as `withDataset()` and is
 limited to attribute constant expressions. `#[Skip]` marks one method or a
-concrete test class as statically skipped. A fresh `TestCase` instance is
+concrete test class as statically skipped. A fresh test-class instance is
 created for every executed case. Constructor injection is not supported.
 Inherited test methods are supported. A shared parent contract must either be
 kept in the same `*Test.php` file or live in a support file outside that
@@ -200,8 +205,9 @@ One positional `FILE` or `FILE:LINE` argument selects a single `.test.php` or
 callback source range contains the line. It is an error when the line resolves to
 zero or several definitions. `--id=ID` instead selects one exact final identity: a
 test identity selects all its dataset cases, while an exact case identity selects
-only that case. For a class-based test, the file-prefixed `Class::method` form
-is accepted as an alias even when `#[Test]` gives the scenario a custom name.
+only that case. Class-based tests are targeted by their canonical symbolic
+identity `Class::method`; file-prefixed forms are not identities and are
+rejected. Functional tests keep their file-prefixed `FILE::NAME` identities.
 If the final case identity can be produced by several definitions, exact
 selection is ambiguous and exits with `2` rather than choosing one producer.
 With an active catalog, a bare scenario identifier such as `Q04`
@@ -360,9 +366,11 @@ exposes `id`, `status`, `message`, `location`, `failureKind` (`test-assertion`,
 scenario body, `resource-assertion` to resource acquisition, and `null` covers
 non-assertion failures as well as construction-time assertions outside
 resource acquisition and the scenario body. Every result also exposes
-`declarationKind` (`closure` or `method`), `class`, `method` and `name`. For a
-functional definition, `class` and `method` are `null`; for a class-based
-method they are the concrete test class and invoked method, including an
+`declarationKind` (`closure` or `method`), `class`, `declaringClass`, `method`
+and `name`. For a
+functional definition, `class`, `declaringClass` and `method` are `null`; for a
+class-based method, `class` is the concrete executed test class while
+`declaringClass` is the class that declares the method, which differs for an
 inherited method. `name` is the definition name after a custom `#[Test]`
 rename. These fields are instrumentation metadata and never change execution
 identity. When a test catalog is active, each result also exposes `catalog` as
@@ -533,9 +541,9 @@ plan runs nothing.
 `tests` lists each planned definition with its file, declaration line,
 `declarationLocation`, `callbackLocation`, the union of its case
 resources, its tags, its case count and ids, and an optional skip reason. The
-same `declarationKind`, `class`, `method` and `name` instrumentation fields as
-the run report identify whether the definition came from a closure or a
-class-based method.
+same `declarationKind`, `class`, `declaringClass`, `method` and `name`
+instrumentation fields as the run report identify whether the definition came
+from a closure or a class-based method.
 `planningErrors` keeps the per-test `id` and `message`; a plan with errors exits
 with `1` and still writes the document.
 
@@ -544,6 +552,14 @@ to its lifetime (`worker` or `test`), transitive dependencies included. It cover
 the filtered plan, not the whole inventory. A plan with no planned test writes
 `{}`; runtime contexts are provided by the runtime, not by the composition, so
 they are absent from the table.
+
+`resourceFactories` maps every registered resource id to the static provenance
+of its factory: `file` and `line` of the declaration, `kind` (`closure`,
+`function` or `method`), `method` and `declaringClass` when the factory is a
+first-class callable targeting a named method or function, and `dependencies`
+as the ordered list of typed parameter class names. This is reflection over
+already loaded declarations, never invocation: external analysis tools can
+reconstruct the resource dependency graph statically from this table alone.
 
 An empty selection writes a plan document too, with `tests: []`, an
 `emptyReason` and the selection that produced it (`no_workspace_changes`,
@@ -562,8 +578,8 @@ With the `catalog` command, `--json=FILE` writes a distinct document with
 Scenario entries use implementation-inventory statuses (`implemented`,
 `missing` or `unknown` for an invalid inventory), never execution statuses,
 and list implementation ids plus source file and line. Implementations and
-uncataloged entries carry the same `declarationKind`, `class`, `method` and
-`name` instrumentation fields as plan and run JSON. Diagnostics are objects
+uncataloged entries carry the same `declarationKind`, `class`, `declaringClass`,
+`method` and `name` instrumentation fields as plan and run JSON. Diagnostics are objects
 with `type`, `message`, `file` and `line`.
 
 When discovery or planning fails, `inventoryComplete` is `false`,

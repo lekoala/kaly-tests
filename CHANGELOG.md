@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Class-based tests now carry a canonical symbolic identity: the fully
+  qualified executing `Class::method`, without any file component. The file
+  is location metadata only. Three dimensions are explicit: execution
+  identity (the concrete executed class and method), declaration identity
+  (`declaringClass` in the instrumentation metadata, which differs for
+  inherited methods) and source location. Functional tests keep their
+  file-prefixed identities because closures are anonymous. File-prefixed
+  class identities passed to `--id` are rejected instead of silently aliased.
+  See the migration notes in [UPGRADE.md](UPGRADE.md).
+
+- Custom `#[Test]` names are display metadata and no longer participate in
+  the identity of class-based tests. They can no longer collide across
+  methods, and `--filter` now matches display names alongside case
+  identities so scenario text remains selectable.
+
+### Added
+
+- `TestCase` is optional: ordinary classes in `*Test.php` files are
+  discovered when their methods carry `#[Test]`. Extending `TestCase` remains
+  the way to enable the `test*` method convention. Both forms share the same
+  instance-per-scenario, datasets, `#[Skip]`, inheritance and execution
+  model; helper classes without attributed methods stay plain support code.
+
+- Plan JSON now exposes `resourceFactories`: for every registered resource,
+  the static provenance of its factory (declaration file and line, kind,
+  target method and declaring class for first-class callables) and the
+  ordered list of its typed dependencies, so external analysis tools can
+  reconstruct the resource graph without invoking anything.
+
 ## 0.15.0 - 2026-12-19
 
 ### Added

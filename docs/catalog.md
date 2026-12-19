@@ -171,7 +171,7 @@ targets, a scenario target is a restricted run and cannot be combined with
 | The identifier is not in the catalog | `Unknown catalog scenario "Q77"` |
 | The scenario is documented but not implemented | `Catalog scenario "Q05" is documented but has no implementation` |
 | Several definitions implement it | Catalog reference validation fails with each duplicate implementation |
-| No catalog is active (`--no-catalog`, none found) | Refused: pass `--catalog=FILE` or the exact `FILE::NAME` identity |
+| No catalog is active (`--no-catalog`, none found) | Refused: pass `--catalog=FILE` or an exact identity (`CLASS::METHOD` or `FILE::NAME`) |
 
 An identity that contains `::` is always an execution identity, as before.
 

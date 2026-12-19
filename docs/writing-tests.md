@@ -48,12 +48,25 @@ constraint is real: discovery loads every test file into one process, so two
 files declaring the same global class name kill the run with an uncatchable
 fatal error. A namespace, or a single required file, avoids it.
 
-Test identity is the relative file path plus the declared name:
-`tests/Order/Total.test.php::an order totals its lines`. Dataset cases append
-`::<case name>` or `::#<index>`. Renaming a file, a test or a named case changes
-the identity used by targeting, reporting and selection. Class-based tests use
-the same file-prefixed identity model; their method-derived names and aliases
-are described below.
+Test identity depends on the declaration form. Functional tests are anonymous
+closures, so their identity is the relative file path plus the declared name:
+`tests/Order/Total.test.php::an order totals its lines`. Class-based tests are
+named PHP symbols, so their canonical identity is the fully qualified executing
+class and method, without any file component:
+`App\Tests\AppointmentTest::testInvalidDuration`. For both forms, dataset
+cases append `::<case name>` or `::#<index>`. Renaming a file, a functional
+test, a class, a method or a named case changes the identity used by targeting,
+reporting and selection.
+
+Three distinct dimensions are kept separate for class-based tests:
+
+- the *execution identity* is the concrete executed `Class::method`, canonical
+  and unique per case;
+- the *declaration identity* is the class that actually declares the method:
+  for an inherited method it differs from the executing class and is exposed as
+  `declaringClass` in the instrumentation metadata;
+- the *source location* is the file and line where the method is declared. It
+  is navigation metadata, never a component of the identity.
 
 The declaration file and line are retained as navigation metadata, together with
 the callback or method file and line range when reflection can determine them.
@@ -124,15 +137,23 @@ final class AppointmentTest extends TestCase
 }
 ```
 
-The default method-derived name is `Class::method`, so the canonical identity
-is `tests/AppointmentTest.php::AppointmentTest::testInvalidDuration`. A custom
-`#[Test]` name replaces that display identity, while the class-and-method form
-remains accepted as an exact `--id` alias. Dataset cases append their usual
-suffix to either form. This keeps every report file-prefixed and preserves the
-same selection model as functional tests. Plan, run and catalog JSON expose
-`declarationKind`, `class`, `method` and `name` as instrumentation metadata,
-so tooling does not need to parse the textual identity to distinguish a
-closure from a class-based method.
+The display name defaults to `Class::method` and a custom `#[Test]` name
+replaces it. Display names are description metadata: they never participate in
+the identity, so two methods whose display names collide cannot collide in
+identity, and `--filter` matches both case identities and display names so a
+custom scenario text remains selectable. Plan, run and catalog JSON expose
+`declarationKind`, `class`, `declaringClass`, `method` and `name` as
+instrumentation metadata, so tooling does not need to parse the textual
+identity to distinguish a closure from a class-based method, nor resolve the
+inheritance chain itself.
+
+`TestCase` itself is optional. Extending it enables the `test*` method
+convention; ordinary classes without the inheritance contract are discovered
+when their methods carry `#[Test]`, and only those attributed methods become
+definitions. Both forms share everything else: instance per scenario,
+parameterless construction, datasets, `#[Skip]` and the same execution model.
+A class without any `#[Test]` method and without the inheritance contract is
+ordinary support code, never a test class.
 
 Resources are still declared as typed method parameters. There is no container
 injection, constructor injection or hidden application boot:

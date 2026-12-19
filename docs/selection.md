@@ -149,10 +149,12 @@ error when no definition or several definitions match; the runner never widens
 such a miss to the whole file or suite.
 
 `--id` is exact identity matching, not `--filter`: no regular expression, no
-substring expansion and no wildcard. A test identity selects all its dataset
-cases; an exact case identity selects only that case. Unknown or ambiguous
-identities exit with `2` rather than executing another producer of the same
-final case identity. With an active catalog, `--id=Q04` targets the
+substring expansion and no wildcard. Class-based tests use their canonical
+symbolic identity `Class::method` (no file component); functional tests use
+their file-prefixed `FILE::NAME` identity. A test identity selects all its
+dataset cases; an exact case identity selects only that case. Unknown or
+ambiguous identities exit with `2` rather than executing another producer of
+the same final case identity. With an active catalog, `--id=Q04` targets the
 definition that implements scenario `Q04`, wherever it lives
 ([catalog.md](catalog.md#targeting-a-scenario)).
 
