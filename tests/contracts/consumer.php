@@ -38,7 +38,12 @@ putFile($consumer, 'composer.json', json_encode([
     'config' => ['allow-plugins' => false],
 ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) ?: '');
 
-$install = runProcess(['composer', 'install', '--no-interaction', '--quiet'], $consumer);
+// On Windows composer is a batch shim, which proc_open can only resolve
+// through the shell (string command); elsewhere the array form is safer.
+$composerCommand = PHP_OS_FAMILY === 'Windows'
+    ? 'composer install --no-interaction --quiet'
+    : ['composer', 'install', '--no-interaction', '--quiet'];
+$install = runProcess($composerCommand, $consumer);
 checkSame(0, $install['exit'], 'Consumer installation succeeds with a path repository: ' . $install['stderr']);
 
 if ($install['exit'] === 0) {
