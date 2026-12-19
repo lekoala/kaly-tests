@@ -181,7 +181,7 @@ final class ResourceDefinitions
      * named factory methods survives the registration API unchanged.
      *
      * @internal
-     * @return array<string, array{file: string|null, line: int|null, kind: 'closure'|'function'|'method', declaringClass: class-string|null, method: string|null, dependencies: list<string>}>
+     * @return array<string, array{file: string|null, line: int|null, kind: 'closure'|'function'|'method', declaringClass: class-string|null, method: string|null, dependencies: list<string>|null, error: string|null}>
      */
     public function factoryMetadata(): array
     {
