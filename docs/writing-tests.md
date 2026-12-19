@@ -14,6 +14,29 @@ with a Test or Worker lifetime. A **worker** is the sequential runner process,
 one persistent parallel worker process, or one `Runtime` invocation. These
 terms are used consistently in reports and documentation.
 
+## Choosing a declaration form
+
+Both forms share the same execution engine, datasets, resources and reports.
+They differ in identity, not in power. The class form is the reference form
+for durable suites; the functional form is for small, self-contained
+scenarios and rapid exploration.
+
+| Prefer the class form when... | Prefer the functional form when... |
+| --- | --- |
+| Symbolic identity matters (`Class::method` stable across file moves) | The scenario is small and self-contained |
+| Grouping related scenarios in one type helps | You are exploring or prototyping a behavior |
+| Inheritance shares an abstract contract across implementations | The file is disposable or short-lived |
+| IDE navigation, refactoring and static analysis should follow the test | Closure brevity carries the intent best |
+| External analysis tools should reconstruct the test graph | |
+
+The deeper principle generalizes beyond declarations: **name what structures,
+leave anonymous what is local**. A durable test, a reusable factory, a complex
+dataset or cleanup deserve a named PHP symbol; a trivial transformation, an
+exception assertion or a quick probe does not. Anonymous constructions are not
+second-class in the engine — but anonymity should stay a deliberate choice for
+local behavior, not the default for elements that have an identity in the
+architecture.
+
 ## Definitions, not registration side effects
 
 A functional test file returns one `TestDefinition` or a list of them:
@@ -89,8 +112,9 @@ sorts the files.
 
 ## Class-based definitions
 
-Use the object form when a suite benefits from named PHP symbols, shared domain
-helpers or an abstract contract class. A file ending in `*Test.php` declares a
+The object form is the reference form for durable suites: named PHP symbols,
+shared domain helpers, abstract contract classes, IDE navigation and external
+analysability come with it. A file ending in `*Test.php` declares a
 concrete class extending `TestCase`; public instance methods starting with
 `test`, or carrying `#[Test]`, become definitions:
 

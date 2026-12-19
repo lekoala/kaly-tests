@@ -493,8 +493,8 @@ representation. A plan never acquires resources or produces a JUnit report.
     },
     "tests": [
         {
-            "id": "examples/invitations/service.test.php::each scenario starts with an empty invitation store",
-            "file": "examples/invitations/service.test.php",
+            "id": "ServiceTest::testEachScenarioStartsWithAnEmptyInvitationStore",
+            "file": "examples/invitations/ServiceTest.php",
             "resources": [
                 "Kaly\\Tests\\Examples\\InvitationRepository",
                 "Kaly\\Tests\\Examples\\Clock",
@@ -503,23 +503,24 @@ representation. A plan never acquires resources or produces a JUnit report.
             "tags": [],
             "cases": 1,
             "caseIds": [
-                "examples/invitations/service.test.php::each scenario starts with an empty invitation store"
+                "ServiceTest::testEachScenarioStartsWithAnEmptyInvitationStore"
             ],
-            "line": 30,
+            "line": 33,
             "declarationLocation": {
-                "file": "examples/invitations/service.test.php",
-                "line": 30
+                "file": "examples/invitations/ServiceTest.php",
+                "line": 33
             },
             "callbackLocation": {
-                "file": "examples/invitations/service.test.php",
-                "startLine": 30,
-                "endLine": 32
+                "file": "examples/invitations/ServiceTest.php",
+                "startLine": 33,
+                "endLine": 36
             },
             "skip": null,
-            "declarationKind": "closure",
-            "class": null,
-            "method": null,
-            "name": "each scenario starts with an empty invitation store"
+            "declarationKind": "method",
+            "class": "ServiceTest",
+            "declaringClass": "ServiceTest",
+            "method": "testEachScenarioStartsWithAnEmptyInvitationStore",
+            "name": "ServiceTest::testEachScenarioStartsWithAnEmptyInvitationStore"
         }
     ],
     "planningErrors": [],
