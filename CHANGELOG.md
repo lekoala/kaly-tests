@@ -4,6 +4,18 @@
 
 ### Added
 
+- `ensure($condition, $message = '')` guarantees a plain PHP predicate the
+  rest of the test relies on. It counts as one assertion, behaves identically
+  under every `zend.assertions` setting and reports the calling test line.
+  Its `@phpstan-assert true $condition` postcondition lets supporting
+  analyzers narrow the variables used in the condition, like a native
+  `assert()` — including `instanceof`, null exclusion, type functions,
+  `isset()`, unions and conjunctions.
+
+## Unreleased
+
+### Added
+
 - Class-based test declarations in files ending in `*Test.php`. A concrete
   `TestCase` subclass can expose public instance methods named `test*` or
   marked with `#[Test]`, use `#[Dataset]` rows and static `#[Skip]` metadata,
