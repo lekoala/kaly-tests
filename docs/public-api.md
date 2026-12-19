@@ -557,7 +557,13 @@ they are absent from the table.
 of its factory: `file` and `line` of the declaration, `kind` (`closure`,
 `function` or `method`), `method` and `declaringClass` when the factory is a
 first-class callable targeting a named method or function, and `dependencies`
-as the ordered list of typed parameter class names. This is reflection over
+as the ordered list of typed parameter class names. `error` is `null` for a
+valid factory; a factory whose signature fails validation exposes
+`dependencies: null` and the validation message in `error`, so an invalid
+factory can never be mistaken for a valid one with zero dependencies. Note
+that only factories consumed by planned tests are validated during planning:
+a registered but unused invalid factory still produces a plan, which is why
+the metadata carries the distinction. This is reflection over
 already loaded declarations, never invocation: external analysis tools can
 reconstruct the resource dependency graph statically from this table alone.
 

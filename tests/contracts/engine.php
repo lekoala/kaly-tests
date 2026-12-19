@@ -2144,7 +2144,8 @@ use Kaly\Tests\Smoke\Tracked;
 require_once __DIR__ . '/providers.php';
 
 return ResourceDefinitions::create()
-    ->factory(Tracked::class, FccProviders::tracked(...));
+    ->factory(Tracked::class, FccProviders::tracked(...))
+    ->factory(BrokenWorker::class, fn (?Tracked $tracked): BrokenWorker => new BrokenWorker());
 PHP);
 $fccPlanPath = tempnam(sys_get_temp_dir(), 'kaly-fcc-plan-') . '.json';
 $fccPlan = cli(['plan', '--tests=' . $fccDirectory, '--json=' . $fccPlanPath]);
@@ -2155,6 +2156,11 @@ checkSame('method', $trackedFactory['kind'] ?? null, 'A first-class callable fac
 checkSame('tracked', $trackedFactory['method'] ?? null, 'A first-class callable factory exposes its target method name.');
 checkSame('FccProviders', $trackedFactory['declaringClass'] ?? null, 'A first-class callable factory exposes its declaring class.');
 check(str_ends_with(str_replace('\\', '/', (string) ($trackedFactory['file'] ?? '')), '/providers.php'), 'The factory provenance file is the method declaration file.');
+check(is_array($trackedFactory) && array_key_exists('error', $trackedFactory) && $trackedFactory['error'] === null, 'A valid factory exposes a null validation error.');
+checkSame([], $trackedFactory['dependencies'] ?? null, 'A valid zero-dependency factory exposes an empty dependency list.');
+$invalidFactory = $fccPlanJson['resourceFactories'][\BrokenWorker::class] ?? null;
+check(is_array($invalidFactory) && array_key_exists('dependencies', $invalidFactory) && $invalidFactory['dependencies'] === null, 'An invalid factory exposes null dependencies rather than a misleading empty list.');
+check(is_string($invalidFactory['error'] ?? null) && str_contains((string) $invalidFactory['error'], 'nullable'), 'An invalid factory exposes its validation error.');
 if (is_file($fccPlanPath)) {
     unlink($fccPlanPath);
 }
