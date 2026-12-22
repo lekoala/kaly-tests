@@ -758,16 +758,16 @@ $objectAliasRun = cli([
     '--id=AliasObjectFixture::named::low',
 ]);
 checkSame(0, $objectAliasRun['exit'], 'A canonical symbolic identity selects one exact dataset case.');
-check(str_contains($objectAliasRun['stdout'], 'AliasObjectFixture::named::low'), 'The exact identity selects the matching dataset case.');
-check(!str_contains($objectAliasRun['stdout'], 'AliasObjectFixture::named::high'), 'The exact identity does not widen to other dataset cases.');
+check(str_contains($objectAliasRun['stdout'], 'PASSED  named::low'), 'The exact identity selects the matching dataset case.');
+check(!str_contains($objectAliasRun['stdout'], 'PASSED  named::high'), 'The exact identity does not widen to other dataset cases.');
 
 $objectAliasBaseRun = cli([
     '--tests=' . $objectCliDirectory,
     '--id=AliasObjectFixture::named',
 ]);
 checkSame(0, $objectAliasBaseRun['exit'], 'A canonical symbolic identity without a case suffix selects its dataset.');
-check(str_contains($objectAliasBaseRun['stdout'], 'AliasObjectFixture::named::low'), 'The exact base identity keeps the first dataset case.');
-check(str_contains($objectAliasBaseRun['stdout'], 'AliasObjectFixture::named::high'), 'The exact base identity keeps every dataset case.');
+check(str_contains($objectAliasBaseRun['stdout'], 'PASSED  named::low'), 'The exact base identity keeps the first dataset case.');
+check(str_contains($objectAliasBaseRun['stdout'], 'PASSED  named::high'), 'The exact base identity keeps every dataset case.');
 
 $objectLegacyRun = cli([
     '--tests=' . $objectCliDirectory,
@@ -781,7 +781,7 @@ $objectFilterRun = cli([
     '--filter=custom object scenario',
 ]);
 checkSame(0, $objectFilterRun['exit'], 'A custom display name still selects its test through --filter.');
-check(str_contains($objectFilterRun['stdout'], 'AliasObjectFixture::named::low'), 'The filter on a display name resolves to the symbolic case identity.');
+check(str_contains($objectFilterRun['stdout'], 'PASSED  named::low'), 'The filter on a display name resolves to the symbolic case identity.');
 
 $lineTarget = null;
 foreach (file($objectCliDirectory . '/AliasObjectTest.php') ?: [] as $lineNumber => $lineContents) {
@@ -796,16 +796,16 @@ $objectLineRun = cli([
     $objectCliDirectory . '/AliasObjectTest.php:' . $lineTarget,
 ]);
 checkSame(0, $objectLineRun['exit'], 'A FILE:LINE target selects an object method.');
-check(str_contains($objectLineRun['stdout'], 'AliasObjectFixture::testLineTarget'), 'The object FILE:LINE target executes the containing method.');
-check(!str_contains($objectLineRun['stdout'], 'AliasObjectFixture::named'), 'The object FILE:LINE target does not widen to other methods.');
+check(str_contains($objectLineRun['stdout'], 'PASSED  LineTarget'), 'The object FILE:LINE target executes the containing method.');
+check(!str_contains($objectLineRun['stdout'], 'PASSED  named::'), 'The object FILE:LINE target does not widen to other methods.');
 
 $objectFileRun = cli([
     '--tests=' . $objectCliDirectory,
     $objectCliDirectory . '/AliasObjectTest.php',
 ]);
 checkSame(0, $objectFileRun['exit'], 'A positional FILE target selects an object test file.');
-check(str_contains($objectFileRun['stdout'], 'AliasObjectFixture::named::low'), 'The object FILE target includes dataset cases.');
-check(str_contains($objectFileRun['stdout'], 'AliasObjectFixture::testLineTarget'), 'The object FILE target includes conventional methods.');
+check(str_contains($objectFileRun['stdout'], 'PASSED  named::low'), 'The object FILE target includes dataset cases.');
+check(str_contains($objectFileRun['stdout'], 'PASSED  LineTarget'), 'The object FILE target includes conventional methods.');
 
 $objectCollisionDirectory = fixture(<<<'PHP'
 use Kaly\Tests\Dataset;
@@ -835,7 +835,7 @@ $objectCollisionRun = cli([
     '--id=AliasCollisionFixture::second::bar',
 ]);
 checkSame(0, $objectCollisionRun['exit'], 'Display names colliding across methods cannot collide identities: methods carry the identity.');
-check(str_contains($objectCollisionRun['stdout'], 'AliasCollisionFixture::second::bar'), 'The colliding display names keep distinct symbolic identities.');
+check(str_contains($objectCollisionRun['stdout'], 'PASSED  second::bar'), 'The colliding display names keep distinct symbolic identities.');
 checkSame(1, substr_count($objectCollisionRun['stdout'], 'PASSED'), 'The exact identity executes only the targeted case.');
 
 $crossFileDirectory = fixture(<<<'PHP'
@@ -904,11 +904,11 @@ $isolatedObjectRun = cli([
 ]);
 checkSame(0, $isolatedObjectRun['exit'], 'An isolated object test explicitly loads its cross-file parent.');
 check(
-    str_contains($isolatedObjectRun['stdout'], 'CrossFileMemoryCacheTest::testInheritedContract'),
+    str_contains($isolatedObjectRun['stdout'], 'PASSED  InheritedContract'),
     'The isolated child executes the inherited contract.',
 );
 check(
-    !str_contains($isolatedObjectRun['stdout'], 'CrossFileRedisCacheTest::testInheritedContract'),
+    substr_count($isolatedObjectRun['stdout'], 'PASSED  InheritedContract') === 1,
     'The isolated child does not load the sibling implementation.',
 );
 
@@ -1021,7 +1021,7 @@ checkSame(
     'An isolated object test resolves a parent already loaded through the project autoloader.',
 );
 check(
-    str_contains($autoloadedContractRun['stdout'], 'AutoloadedMemoryCacheTest::testAutoloadedContract'),
+    str_contains($autoloadedContractRun['stdout'], 'PASSED  AutoloadedContract'),
     'The autoloaded parent contract executes through its concrete child.',
 );
 
@@ -1338,6 +1338,38 @@ checkContains("\u{2717} FAILED  test.test.php::context", $surfaceText, 'Failing 
 $coloredSurfaceText = (new TextReporter(color: true))->report($surfaceResult);
 checkContains("\033[32m\u{2713} PASSED ", $coloredSurfaceText, 'TTY-enabled output colors passing statuses green.');
 checkContains("\033[31m\u{2717} FAILED ", $coloredSurfaceText, 'TTY-enabled output colors failing statuses red.');
+
+$groupedOutputResult = new RunResult(
+    [
+        new TestResult('GroupedOutputTest::testFirst', TestStatus::Passed),
+        new TestResult('functional.test.php::between', TestStatus::Passed),
+        new TestResult('GroupedOutputTest::testSecond::low', TestStatus::Passed),
+    ],
+    planningErrors: [],
+    durationMs: 0.0,
+);
+$groupedOutputText = (new TextReporter())->report($groupedOutputResult);
+checkContains(
+    "GroupedOutputTest\n\u{2713} PASSED  First\n\u{2713} PASSED  Second::low\n\u{2713} PASSED  functional.test.php::between",
+    $groupedOutputText,
+    'Class-based cases are grouped once under their class, with the conventional camel-case test prefix hidden.',
+);
+checkSame(1, substr_count($groupedOutputText, 'GroupedOutputTest'), 'Interleaved parallel results do not repeat a class heading.');
+
+$ambiguousOutputResult = new RunResult(
+    [
+        new TestResult('AmbiguousOutputTest::testFoo', TestStatus::Passed),
+        new TestResult('AmbiguousOutputTest::Foo', TestStatus::Passed),
+    ],
+    planningErrors: [],
+    durationMs: 0.0,
+);
+$ambiguousOutputText = (new TextReporter())->report($ambiguousOutputResult);
+checkContains(
+    "AmbiguousOutputTest\n\u{2713} PASSED  testFoo\n\u{2713} PASSED  Foo",
+    $ambiguousOutputText,
+    'Display-prefix normalization falls back to exact method labels when it would merge distinct methods.',
+);
 
 $diagnosticResult = new RunResult(
     results: [],

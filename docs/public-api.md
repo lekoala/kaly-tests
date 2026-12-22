@@ -277,7 +277,13 @@ The CLI writes the final report, the plan and an empty-selection outcome to
 stdout. Selection diagnostics, warnings and configuration
 errors go to stderr. No diagnostic is printed to stdout before the tests run.
 Final human-readable case lines use symbolic status prefixes (`✓`, `✗`, `-` or
-`!`) while preserving the textual status. Planning, runtime and missing-result
+`!`) while preserving the textual status. Class-based cases are grouped once
+under their executing class. A method label keeps dataset suffixes and hides a
+camel-case `test` prefix only when another uppercase letter follows it; if that
+normalization would merge distinct methods, the exact method spellings are kept.
+Functional cases keep their file-prefixed identity on the case line. This is a
+display transformation only: exact identities still govern selection,
+machine-readable reports and events. Planning, runtime and missing-result
 diagnostics are red when color is enabled. ANSI colors are emitted when stdout
 is a terminal or when `FORCE_COLOR` has a truthy value such as `1`; `NO_COLOR`
 takes precedence. Redirected output remains uncolored by default. The explicit

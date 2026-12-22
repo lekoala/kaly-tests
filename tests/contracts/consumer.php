@@ -136,7 +136,7 @@ if ($install['exit'] === 0) {
     $run = runProcess([PHP_BINARY, 'vendor/bin/kaly-tests', '--tests=tests'], $consumer);
     checkSame(0, $run['exit'], 'A dependency-free consumer run passes: ' . $run['stderr'] . $run['stdout']);
     check(str_contains($run['stdout'], 'functional.test.php::a chained factory resolves transitively'), 'The consumer executes a functional test with chained factories.');
-    check(str_contains($run['stdout'], 'ConsumerObjectTest::attributedMethodRuns'), 'The consumer executes an attribute-only class test.');
+    check(str_contains($run['stdout'], "ConsumerObjectTest\n✓ PASSED  attributedMethodRuns"), 'The consumer executes an attribute-only class test.');
 
     $acquisitions = is_file($acquisitionsFile) ? count(array_filter(explode("\n", (string) file_get_contents($acquisitionsFile)))) : 0;
     checkSame(1, $acquisitions, 'Two worker-state-consuming cases share exactly one acquisition in the single worker.');

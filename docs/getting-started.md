@@ -67,15 +67,18 @@ The explicit PHP invocation is portable, particularly useful on Windows where
 a shell proxy is inconvenient.
 
 ```text
-✓ PASSED  ExampleTest::vatIsIncludedInTheTotal
+ExampleTest
+✓ PASSED  vatIsIncludedInTheTotal
 
 Tests: 1, passed: 1, failed: 0, errors: 0, skipped: 0, risky: 0, assertions: 1, time: 2.4 ms
 Phases: selection 0.0 ms, discovery 1.1 ms, planning 1.2 ms, execution 2.4 ms (acquisition 0.0 ms, test 1.5 ms, cleanup 0.0 ms)
 ```
 
 Timings vary; the line format is stable enough for humans, not a machine
-contract. Fast cases like this one do not appear in `Slowest cases` because the
-default performance threshold is 100 ms.
+contract. Class-based cases are grouped under their class name; when a method
+follows the camel-case `test*` convention, that prefix is hidden in this
+display only. Fast cases like this one do not appear in `Slowest cases`
+because the default performance threshold is 100 ms.
 
 The default test directory is `tests`. The runner discovers class-based files
 ending in `*Test.php` and functional files ending in `.test.php`, recursively,

@@ -54,6 +54,11 @@ final class ExampleTest extends TestCase
     {
         expect(100 + 21)->toBe(121);
     }
+
+    public function testZeroRatedItemsKeepTheirPrice(): void
+    {
+        expect(100 + 0)->toBe(100);
+    }
 }
 ```
 
@@ -64,20 +69,25 @@ php vendor/bin/kaly-tests
 ```
 
 ```text
-✓ PASSED  ExampleTest::testVatIsIncludedInTheTotal
+ExampleTest
+✓ PASSED  VatIsIncludedInTheTotal
+✓ PASSED  ZeroRatedItemsKeepTheirPrice
 
-Tests: 1, passed: 1, failed: 0, errors: 0, skipped: 0, risky: 0, assertions: 1, time: 1.7 ms
+Tests: 2, passed: 2, failed: 0, errors: 0, skipped: 0, risky: 0, assertions: 2, time: 1.7 ms
 Phases: selection 0.0 ms, discovery 0.5 ms, planning 0.5 ms, execution 1.9 ms (acquisition 0.0 ms, test 0.8 ms, cleanup 0.0 ms)
 ```
 
 The class form is the reference form for durable suites: the test carries a
 native PHP identity (`ExampleTest::testVatIsIncludedInTheTotal`), stable across
 file moves and visible to IDE navigation, refactoring and external analysis.
-The planner sees the original method signature, so typed resources are
-injected per method, and a fresh instance is created for every case. There is
-no PHPUnit compatibility layer, constructor injection, setup hook or assertion
-API on `TestCase` — which is itself optional: a plain class whose methods
-carry `#[Test]` works without any inheritance. See
+The final report groups cases from one class under a single heading and hides
+the conventional camel-case `test` prefix, while exact identities remain
+unchanged for targeting and machine-readable reports. The planner sees the
+original method signature, so typed resources are injected per method, and a
+fresh instance is created for every case. There is no PHPUnit compatibility
+layer, constructor injection, setup hook or assertion API on `TestCase` —
+which is itself optional: a plain class whose methods carry `#[Test]` works
+without any inheritance. See
 [Class-based definitions](docs/writing-tests.md#class-based-definitions).
 
 ## Use the functional form for small explorations

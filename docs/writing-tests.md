@@ -79,7 +79,9 @@ class and method, without any file component:
 `App\Tests\AppointmentTest::testInvalidDuration`. For both forms, dataset
 cases append `::<case name>` or `::#<index>`. Renaming a file, a functional
 test, a class, a method or a named case changes the identity used by targeting,
-reporting and selection.
+reporting and selection. The final text report groups class-based cases under
+the executing class and hides a conventional camel-case `test` prefix in method
+labels; this is display formatting only and never changes those identities.
 
 Three distinct dimensions are kept separate for class-based tests:
 

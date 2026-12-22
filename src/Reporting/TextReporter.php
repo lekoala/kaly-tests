@@ -12,10 +12,14 @@ use function array_slice;
 use function count;
 use function explode;
 use function implode;
+use function preg_match;
 use function sprintf;
+use function str_ends_with;
 use function str_pad;
 use function strcmp;
+use function strpos;
 use function strtoupper;
+use function substr;
 use function usort;
 
 use const STR_PAD_RIGHT;
@@ -39,6 +43,7 @@ final class TextReporter
         int $slowestMs = self::DEFAULT_SLOWEST_MS,
     ): string
     {
+        /** @var list<string> $lines */
         $lines = [];
 
         foreach ($result->planningErrors as $error) {
@@ -53,19 +58,54 @@ final class TextReporter
             $lines[] = $this->paint(sprintf('MISSING %s: planned case produced no result', VisibleText::of($id)), '31');
         }
 
-        foreach ($result->results as $case) {
-            $catalog = $catalogMetadata[$case->id] ?? null;
-            $lines[] = sprintf('%s %s%s', $this->statusPrefix($case->status), VisibleText::of($case->id), $catalog === null ? '' : ' — ' . VisibleText::of($catalog['title']));
+        /** @var list<array{class: ?string, label: string, rawLabel: string}> $displayCases */
+        $displayCases = [];
+        /** @var array<string, list<int>> $classGroups */
+        $classGroups = [];
+        /** @var array<string, array<string, int>> $labelCounts */
+        $labelCounts = [];
 
-            if ($case->message !== '') {
-                // Failure line feeds are report layout; controls inside each line stay visible.
-                foreach (explode("\n", $case->message) as $messageLine) {
-                    $lines[] = '        ' . VisibleText::of($messageLine);
-                }
+        foreach ($result->results as $index => $case) {
+            [$class, $label, $rawLabel] = $this->classDisplayParts($case->id);
+            $displayCases[$index] = ['class' => $class, 'label' => $label, 'rawLabel' => $rawLabel];
+
+            if ($class === null) {
+                continue;
             }
 
-            if ($case->location !== null) {
-                $lines[] = '        at ' . VisibleText::of($case->location);
+            $classGroups[$class][] = $index;
+            $labelCounts[$class][$label] = ($labelCounts[$class][$label] ?? 0) + 1;
+        }
+
+        /** @var array<string, true> $emittedClasses */
+        $emittedClasses = [];
+
+        foreach ($result->results as $index => $case) {
+            $display = $displayCases[$index];
+
+            if ($display['class'] === null) {
+                $this->appendCaseLines($lines, $case, VisibleText::of($case->id), $catalogMetadata);
+                continue;
+            }
+
+            if (isset($emittedClasses[$display['class']])) {
+                continue;
+            }
+
+            $emittedClasses[$display['class']] = true;
+            $lines[] = VisibleText::of($display['class']);
+
+            foreach ($classGroups[$display['class']] as $groupIndex) {
+                $groupCase = $result->results[$groupIndex];
+                $groupDisplay = $displayCases[$groupIndex];
+                $label = $groupDisplay['label'];
+
+                // Display normalization must never merge two distinct methods.
+                if (($labelCounts[$display['class']][$label] ?? 0) > 1) {
+                    $label = $groupDisplay['rawLabel'];
+                }
+
+                $this->appendCaseLines($lines, $groupCase, VisibleText::of($label), $catalogMetadata);
             }
         }
 
@@ -190,6 +230,52 @@ final class TextReporter
         }
 
         return $lines;
+    }
+
+    /**
+     * @param list<string> $lines
+     * @param array<string, array{id: string, title: string}|null>|null $catalogMetadata
+     */
+    private function appendCaseLines(array &$lines, TestResult $case, string $label, ?array $catalogMetadata): void
+    {
+        $catalog = $catalogMetadata[$case->id] ?? null;
+        $lines[] = sprintf('%s %s%s', $this->statusPrefix($case->status), $label, $catalog === null ? '' : ' — ' . VisibleText::of($catalog['title']));
+
+        if ($case->message !== '') {
+            // Failure line feeds are report layout; controls inside each line stay visible.
+            foreach (explode("\n", $case->message) as $messageLine) {
+                $lines[] = '        ' . VisibleText::of($messageLine);
+            }
+        }
+
+        if ($case->location !== null) {
+            $lines[] = '        at ' . VisibleText::of($case->location);
+        }
+    }
+
+    /** @return array{?string, string, string} */
+    private function classDisplayParts(string $id): array
+    {
+        $separator = strpos($id, '::');
+
+        if ($separator === false) {
+            return [null, $id, $id];
+        }
+
+        $class = substr($id, 0, $separator);
+
+        if (str_ends_with($class, '.php')) {
+            return [null, $id, $id];
+        }
+
+        $rawLabel = substr($id, $separator + 2);
+        $label = $rawLabel;
+
+        if (preg_match('/^test(?=\p{Lu})/u', $label) === 1) {
+            $label = substr($label, 4);
+        }
+
+        return [$class, $label, $rawLabel];
     }
 
     private function statusPrefix(TestStatus $status): string
