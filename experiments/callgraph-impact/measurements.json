@@ -1,0 +1,1726 @@
+{
+  "harness": "experiments/callgraph-impact/probe.py",
+  "fixtureFiles": 25,
+  "scenarios": [
+    "service_method",
+    "repository_method",
+    "constructor_contract",
+    "dynamic_dispatch",
+    "syntax_error",
+    "deep_chain"
+  ],
+  "versions": {
+    "1.8.0": {
+      "scenarios": {
+        "service_method": {
+          "impact": {
+            "elapsedMs": 9.0,
+            "summary": {
+              "symbols": 1,
+              "files": 1,
+              "callers": 0,
+              "routes": 0,
+              "pages": 0,
+              "testFiles": 3
+            },
+            "traversal": null,
+            "unanalyzed": null,
+            "unmapped": null,
+            "testFiles": [
+              "tests/AppointmentTest.php",
+              "tests/BookingContract.php",
+              "tests/booking.test.php"
+            ],
+            "symbols": [
+              {
+                "file": "src/Booking/AppointmentService.php",
+                "kind": "method",
+                "container": "AppointmentService",
+                "name": "cancel",
+                "fqn": null,
+                "id": null,
+                "changed": [
+                  [
+                    22,
+                    22
+                  ]
+                ],
+                "traversal": null,
+                "uncertainEdges": null,
+                "callers": [],
+                "tests": [
+                  {
+                    "level": 1,
+                    "file": "tests/AppointmentTest.php",
+                    "container": "AppointmentTest",
+                    "caller": "cancellation",
+                    "line": 19,
+                    "uncertain": false
+                  },
+                  {
+                    "level": 1,
+                    "file": "tests/BookingContract.php",
+                    "container": "BookingContract",
+                    "caller": "cancellationContract",
+                    "line": 19,
+                    "uncertain": false
+                  },
+                  {
+                    "level": 1,
+                    "file": "tests/booking.test.php",
+                    "container": null,
+                    "caller": "__top__",
+                    "line": 13,
+                    "uncertain": false
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "repository_method": {
+          "impact": {
+            "elapsedMs": 9.1,
+            "summary": {
+              "symbols": 1,
+              "files": 1,
+              "callers": 1,
+              "routes": 0,
+              "pages": 0,
+              "testFiles": 1
+            },
+            "traversal": null,
+            "unanalyzed": null,
+            "unmapped": null,
+            "testFiles": [
+              "tests/booking.test.php"
+            ],
+            "symbols": [
+              {
+                "file": "src/Booking/AppointmentRepository.php",
+                "kind": "method",
+                "container": "AppointmentRepository",
+                "name": "find",
+                "fqn": null,
+                "id": null,
+                "changed": [
+                  [
+                    12,
+                    12
+                  ]
+                ],
+                "traversal": null,
+                "uncertainEdges": null,
+                "callers": [
+                  {
+                    "level": 1,
+                    "file": "src/Booking/AppointmentService.php",
+                    "container": "AppointmentService",
+                    "caller": "cancel",
+                    "line": 17,
+                    "uncertain": false
+                  }
+                ],
+                "tests": [
+                  {
+                    "level": 2,
+                    "file": "tests/booking.test.php",
+                    "container": null,
+                    "caller": "__top__",
+                    "line": 12,
+                    "uncertain": false
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "constructor_contract": {
+          "impact": {
+            "elapsedMs": 8.9,
+            "summary": {
+              "symbols": 1,
+              "files": 1,
+              "callers": 2,
+              "routes": 0,
+              "pages": 0,
+              "testFiles": 0
+            },
+            "traversal": null,
+            "unanalyzed": null,
+            "unmapped": null,
+            "testFiles": [],
+            "symbols": [
+              {
+                "file": "src/Booking/AppointmentService.php",
+                "kind": "method",
+                "container": "AppointmentService",
+                "name": "__construct",
+                "fqn": null,
+                "id": null,
+                "changed": [
+                  [
+                    12,
+                    12
+                  ]
+                ],
+                "traversal": null,
+                "uncertainEdges": null,
+                "callers": [
+                  {
+                    "level": 1,
+                    "file": "resources.php",
+                    "container": null,
+                    "caller": "__top__",
+                    "line": 23,
+                    "uncertain": false
+                  },
+                  {
+                    "level": 1,
+                    "file": "src/Booking/BookingResources.php",
+                    "container": "BookingResources",
+                    "caller": "appointmentService",
+                    "line": 13,
+                    "uncertain": false
+                  }
+                ],
+                "tests": []
+              }
+            ]
+          }
+        },
+        "dynamic_dispatch": {
+          "impact": {
+            "elapsedMs": 8.8,
+            "summary": {
+              "symbols": 1,
+              "files": 1,
+              "callers": 0,
+              "routes": 0,
+              "pages": 0,
+              "testFiles": 3
+            },
+            "traversal": null,
+            "unanalyzed": null,
+            "unmapped": null,
+            "testFiles": [
+              "tests/AppointmentTest.php",
+              "tests/BookingContract.php",
+              "tests/booking.test.php"
+            ],
+            "symbols": [
+              {
+                "file": "src/Booking/AppointmentService.php",
+                "kind": "method",
+                "container": "AppointmentService",
+                "name": "cancel",
+                "fqn": null,
+                "id": null,
+                "changed": [
+                  [
+                    22,
+                    22
+                  ]
+                ],
+                "traversal": null,
+                "uncertainEdges": null,
+                "callers": [],
+                "tests": [
+                  {
+                    "level": 1,
+                    "file": "tests/AppointmentTest.php",
+                    "container": "AppointmentTest",
+                    "caller": "cancellation",
+                    "line": 19,
+                    "uncertain": false
+                  },
+                  {
+                    "level": 1,
+                    "file": "tests/BookingContract.php",
+                    "container": "BookingContract",
+                    "caller": "cancellationContract",
+                    "line": 19,
+                    "uncertain": false
+                  },
+                  {
+                    "level": 1,
+                    "file": "tests/booking.test.php",
+                    "container": null,
+                    "caller": "__top__",
+                    "line": 13,
+                    "uncertain": false
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "syntax_error": {
+          "impact": {
+            "elapsedMs": 9.5,
+            "summary": {
+              "symbols": 1,
+              "files": 2,
+              "callers": 0,
+              "routes": 0,
+              "pages": 0,
+              "testFiles": 3
+            },
+            "traversal": null,
+            "unanalyzed": null,
+            "unmapped": null,
+            "testFiles": [
+              "tests/AppointmentTest.php",
+              "tests/BookingContract.php",
+              "tests/booking.test.php"
+            ],
+            "symbols": [
+              {
+                "file": "src/Booking/AppointmentService.php",
+                "kind": "method",
+                "container": "AppointmentService",
+                "name": "cancel",
+                "fqn": null,
+                "id": null,
+                "changed": [
+                  [
+                    22,
+                    22
+                  ]
+                ],
+                "traversal": null,
+                "uncertainEdges": null,
+                "callers": [],
+                "tests": [
+                  {
+                    "level": 1,
+                    "file": "tests/AppointmentTest.php",
+                    "container": "AppointmentTest",
+                    "caller": "cancellation",
+                    "line": 19,
+                    "uncertain": false
+                  },
+                  {
+                    "level": 1,
+                    "file": "tests/BookingContract.php",
+                    "container": "BookingContract",
+                    "caller": "cancellationContract",
+                    "line": 19,
+                    "uncertain": false
+                  },
+                  {
+                    "level": 1,
+                    "file": "tests/booking.test.php",
+                    "container": null,
+                    "caller": "__top__",
+                    "line": 13,
+                    "uncertain": false
+                  }
+                ]
+              },
+              {
+                "file": "tests/broken.test.php",
+                "kind": "file",
+                "container": null,
+                "name": "",
+                "fqn": null,
+                "id": null,
+                "changed": [
+                  [
+                    1,
+                    6
+                  ]
+                ],
+                "traversal": null,
+                "uncertainEdges": null,
+                "callers": [],
+                "tests": []
+              }
+            ]
+          }
+        },
+        "deep_chain": {
+          "impact": {
+            "elapsedMs": 10.6,
+            "summary": {
+              "symbols": 1,
+              "files": 1,
+              "callers": 1,
+              "routes": 0,
+              "pages": 0,
+              "testFiles": 0
+            },
+            "traversal": null,
+            "unanalyzed": null,
+            "unmapped": null,
+            "testFiles": [],
+            "symbols": [
+              {
+                "file": "src/Deep/Level0.php",
+                "kind": "method",
+                "container": "Level0",
+                "name": "run",
+                "fqn": null,
+                "id": null,
+                "changed": [
+                  [
+                    11,
+                    11
+                  ]
+                ],
+                "traversal": null,
+                "uncertainEdges": null,
+                "callers": [
+                  {
+                    "level": 1,
+                    "file": "src/Deep/Level1.php",
+                    "container": "Level1",
+                    "caller": "run",
+                    "line": 15,
+                    "uncertain": false
+                  }
+                ],
+                "tests": []
+              }
+            ]
+          }
+        }
+      },
+      "realRepositorySmoke": {
+        "elapsedMs": 100.0,
+        "summary": {
+          "symbols": 1,
+          "files": 1,
+          "callers": 2,
+          "routes": 0,
+          "pages": 0,
+          "testFiles": 2
+        },
+        "traversal": null,
+        "unanalyzed": null,
+        "unmapped": null,
+        "testFiles": [
+          "tests/contracts/engine.php",
+          "tests/contracts/parallel.php"
+        ],
+        "symbols": [
+          {
+            "file": "src/Runtime.php",
+            "kind": "method",
+            "container": "Runtime",
+            "name": "invoke",
+            "fqn": null,
+            "id": null,
+            "changed": [
+              [
+                38,
+                38
+              ]
+            ],
+            "traversal": null,
+            "uncertainEdges": null,
+            "callers": [
+              {
+                "level": 1,
+                "file": "examples/exploration/invitations.php",
+                "container": null,
+                "caller": "__top__",
+                "line": 17,
+                "uncertain": false
+              },
+              {
+                "level": 1,
+                "file": "examples/exploration/runtime.php",
+                "container": null,
+                "caller": "__top__",
+                "line": 18,
+                "uncertain": false
+              }
+            ],
+            "tests": [
+              {
+                "level": 1,
+                "file": "tests/contracts/engine.php",
+                "container": null,
+                "caller": "__top__",
+                "line": 1948,
+                "uncertain": false
+              },
+              {
+                "level": 1,
+                "file": "tests/contracts/parallel.php",
+                "container": null,
+                "caller": "__top__",
+                "line": 284,
+                "uncertain": false
+              }
+            ]
+          }
+        ],
+        "warmElapsedMs": 50.0
+      },
+      "outlines": {
+        "functionalTest": {
+          "imports": {
+            "AppointmentService": "Probe\\Booking\\AppointmentService",
+            "expect": "Kaly\\Tests\\expect",
+            "test": "Kaly\\Tests\\test"
+          },
+          "closures": [],
+          "cancelCalls": [
+            {
+              "caller": "__top__",
+              "target": "cancel",
+              "resolved": "Probe\\Booking\\AppointmentService::cancel",
+              "type": "method_call",
+              "category": "external_call"
+            }
+          ]
+        },
+        "resources": {
+          "imports": {
+            "AppointmentRepository": "Probe\\Booking\\AppointmentRepository",
+            "AppointmentService": "Probe\\Booking\\AppointmentService",
+            "BookingResources": "Probe\\Booking\\BookingResources",
+            "ClockInterface": "Probe\\Booking\\ClockInterface",
+            "FixedClock": "Probe\\Booking\\FixedClock"
+          },
+          "closures": [],
+          "factoryReferences": [],
+          "serviceInstantiations": [
+            {
+              "caller": "__top__",
+              "type": "new",
+              "target": "AppointmentService",
+              "resolved": "Probe\\Booking\\AppointmentService",
+              "category": "instantiation"
+            }
+          ]
+        },
+        "attributedClassTest": {
+          "containers": [
+            {
+              "type": "class",
+              "name": "AppointmentTest",
+              "line": 13,
+              "endLine": 21,
+              "abstract": false,
+              "final": true,
+              "extends": [],
+              "implements": [],
+              "traits": [],
+              "doc": null
+            }
+          ],
+          "methods": [
+            {
+              "container": "AppointmentTest",
+              "name": "cancellation",
+              "params": [
+                "AppointmentService $service"
+              ],
+              "returnType": "void"
+            }
+          ]
+        },
+        "inheritance": {
+          "contractContainers": [
+            {
+              "type": "class",
+              "name": "BookingContract",
+              "line": 13,
+              "endLine": 21,
+              "abstract": true,
+              "final": false,
+              "extends": [],
+              "implements": [],
+              "traits": [],
+              "doc": null
+            }
+          ],
+          "contractMethods": [
+            {
+              "container": "BookingContract",
+              "name": "cancellationContract",
+              "params": [
+                "AppointmentService $service"
+              ]
+            }
+          ],
+          "childContainers": [
+            {
+              "type": "class",
+              "name": "InheritedAppointmentTest",
+              "line": 7,
+              "endLine": 9,
+              "abstract": false,
+              "final": true,
+              "extends": [
+                "Probe\\Tests\\BookingContract"
+              ],
+              "implements": [],
+              "traits": [],
+              "doc": null
+            }
+          ]
+        },
+        "dynamicDispatch": {
+          "methods": [
+            {
+              "container": "DynamicCancellation",
+              "name": "cancel",
+              "line": 9,
+              "endLine": 12,
+              "visibility": "public",
+              "static": false,
+              "abstract": false,
+              "params": [
+                "AppointmentService $service",
+                "string $method"
+              ],
+              "returnType": "bool",
+              "doc": null,
+              "body": "        return $service->{$method}(42);"
+            }
+          ],
+          "dynamicCalls": [
+            {
+              "caller": "cancel",
+              "type": "dynamic",
+              "target": "$service->{$method}",
+              "category": "dynamic_call"
+            }
+          ]
+        }
+      },
+      "capabilities": {
+        "functionalClosureIdentity": false,
+        "functionalClosureTypedDependencies": false,
+        "anonymousFactoryNodes": false,
+        "anonymousFactoryTypedDependencies": false,
+        "firstClassCallableReference": false,
+        "constructorFactoryCallers": [
+          "__top__",
+          "appointmentService"
+        ],
+        "constructorTestsSelected": [],
+        "attributeArguments": false,
+        "canonicalFqn": false,
+        "inheritedDeclarationReported": true,
+        "inheritedConcreteClassReported": false,
+        "indirectClassTestsInRepositoryScenario": [],
+        "dynamicCallsVisibleInOutline": 1,
+        "dynamicImpactUncertainty": null,
+        "realRepositoryContractHarnessesReportedAsTests": [
+          "tests/contracts/engine.php",
+          "tests/contracts/parallel.php"
+        ],
+        "realRepositorySmokeElapsedMs": 100.0,
+        "realRepositorySmokeWarmElapsedMs": 50.0,
+        "syntaxUnanalyzed": null,
+        "syntaxUnmapped": null,
+        "deepTraversal": null,
+        "deepTestsSelected": []
+      }
+    },
+    "1.9.1": {
+      "scenarios": {
+        "service_method": {
+          "impact": {
+            "elapsedMs": 9.6,
+            "summary": {
+              "symbols": 1,
+              "files": 1,
+              "callers": 0,
+              "routes": 0,
+              "pages": 0,
+              "testFiles": 3
+            },
+            "traversal": {
+              "complete": true,
+              "truncated": false,
+              "reasons": [],
+              "visited": 4,
+              "maxHops": 8,
+              "uncertainEdges": 0
+            },
+            "unanalyzed": [],
+            "unmapped": [],
+            "testFiles": [
+              "tests/AppointmentTest.php",
+              "tests/BookingContract.php",
+              "tests/booking.test.php"
+            ],
+            "symbols": [
+              {
+                "file": "src/Booking/AppointmentService.php",
+                "kind": "method",
+                "container": "AppointmentService",
+                "name": "cancel",
+                "fqn": "Probe\\Booking\\AppointmentService::cancel",
+                "id": "src/Booking/AppointmentService.php#Probe\\Booking\\AppointmentService::cancel",
+                "changed": [
+                  [
+                    22,
+                    22
+                  ]
+                ],
+                "traversal": {
+                  "complete": true,
+                  "truncated": false,
+                  "reasons": [],
+                  "visited": 4,
+                  "maxHops": 8,
+                  "uncertainEdges": 0
+                },
+                "uncertainEdges": 0,
+                "callers": [],
+                "tests": [
+                  {
+                    "level": 1,
+                    "file": "tests/AppointmentTest.php",
+                    "container": "AppointmentTest",
+                    "caller": "cancellation",
+                    "line": 19,
+                    "uncertain": false,
+                    "fqn": "Probe\\Tests\\AppointmentTest::cancellation",
+                    "id": "tests/AppointmentTest.php#Probe\\Tests\\AppointmentTest::cancellation",
+                    "attributes": [
+                      {
+                        "name": "Test",
+                        "fqn": "Kaly\\Tests\\Test",
+                        "line": 15
+                      },
+                      {
+                        "name": "Dataset",
+                        "fqn": "Kaly\\Tests\\Dataset",
+                        "args": [
+                          {
+                            "name": "cases",
+                            "value": "'existing appointment'"
+                          }
+                        ],
+                        "line": 16
+                      }
+                    ]
+                  },
+                  {
+                    "level": 1,
+                    "file": "tests/BookingContract.php",
+                    "container": "BookingContract",
+                    "caller": "cancellationContract",
+                    "line": 19,
+                    "uncertain": false,
+                    "fqn": "Probe\\Tests\\BookingContract::cancellationContract",
+                    "id": "tests/BookingContract.php#Probe\\Tests\\BookingContract::cancellationContract",
+                    "attributes": [
+                      {
+                        "name": "Test",
+                        "fqn": "Kaly\\Tests\\Test",
+                        "line": 15
+                      },
+                      {
+                        "name": "Dataset",
+                        "fqn": "Kaly\\Tests\\Dataset",
+                        "args": [
+                          {
+                            "name": "cases",
+                            "value": "'inherited appointment'"
+                          }
+                        ],
+                        "line": 16
+                      }
+                    ]
+                  },
+                  {
+                    "level": 1,
+                    "file": "tests/booking.test.php",
+                    "container": null,
+                    "caller": "{closure@12}",
+                    "line": 13,
+                    "uncertain": false,
+                    "fqn": "Probe\\Tests\\{closure@12}",
+                    "id": "tests/booking.test.php#Probe\\Tests\\{closure@12}",
+                    "label": "test('functional cancellation')"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "repository_method": {
+          "impact": {
+            "elapsedMs": 8.7,
+            "summary": {
+              "symbols": 1,
+              "files": 1,
+              "callers": 1,
+              "routes": 0,
+              "pages": 0,
+              "testFiles": 3
+            },
+            "traversal": {
+              "complete": true,
+              "truncated": false,
+              "reasons": [],
+              "visited": 5,
+              "maxHops": 8,
+              "uncertainEdges": 0
+            },
+            "unanalyzed": [],
+            "unmapped": [],
+            "testFiles": [
+              "tests/AppointmentTest.php",
+              "tests/BookingContract.php",
+              "tests/booking.test.php"
+            ],
+            "symbols": [
+              {
+                "file": "src/Booking/AppointmentRepository.php",
+                "kind": "method",
+                "container": "AppointmentRepository",
+                "name": "find",
+                "fqn": "Probe\\Booking\\AppointmentRepository::find",
+                "id": "src/Booking/AppointmentRepository.php#Probe\\Booking\\AppointmentRepository::find",
+                "changed": [
+                  [
+                    12,
+                    12
+                  ]
+                ],
+                "traversal": {
+                  "complete": true,
+                  "truncated": false,
+                  "reasons": [],
+                  "visited": 5,
+                  "maxHops": 8,
+                  "uncertainEdges": 0
+                },
+                "uncertainEdges": 0,
+                "callers": [
+                  {
+                    "level": 1,
+                    "file": "src/Booking/AppointmentService.php",
+                    "container": "AppointmentService",
+                    "caller": "cancel",
+                    "line": 17,
+                    "uncertain": false,
+                    "fqn": "Probe\\Booking\\AppointmentService::cancel",
+                    "id": "src/Booking/AppointmentService.php#Probe\\Booking\\AppointmentService::cancel"
+                  }
+                ],
+                "tests": [
+                  {
+                    "level": 2,
+                    "file": "tests/AppointmentTest.php",
+                    "container": "AppointmentTest",
+                    "caller": "cancellation",
+                    "line": 15,
+                    "uncertain": false,
+                    "fqn": "Probe\\Tests\\AppointmentTest::cancellation",
+                    "id": "tests/AppointmentTest.php#Probe\\Tests\\AppointmentTest::cancellation",
+                    "attributes": [
+                      {
+                        "name": "Test",
+                        "fqn": "Kaly\\Tests\\Test",
+                        "line": 15
+                      },
+                      {
+                        "name": "Dataset",
+                        "fqn": "Kaly\\Tests\\Dataset",
+                        "args": [
+                          {
+                            "name": "cases",
+                            "value": "'existing appointment'"
+                          }
+                        ],
+                        "line": 16
+                      }
+                    ]
+                  },
+                  {
+                    "level": 2,
+                    "file": "tests/BookingContract.php",
+                    "container": "BookingContract",
+                    "caller": "cancellationContract",
+                    "line": 15,
+                    "uncertain": false,
+                    "fqn": "Probe\\Tests\\BookingContract::cancellationContract",
+                    "id": "tests/BookingContract.php#Probe\\Tests\\BookingContract::cancellationContract",
+                    "attributes": [
+                      {
+                        "name": "Test",
+                        "fqn": "Kaly\\Tests\\Test",
+                        "line": 15
+                      },
+                      {
+                        "name": "Dataset",
+                        "fqn": "Kaly\\Tests\\Dataset",
+                        "args": [
+                          {
+                            "name": "cases",
+                            "value": "'inherited appointment'"
+                          }
+                        ],
+                        "line": 16
+                      }
+                    ]
+                  },
+                  {
+                    "level": 2,
+                    "file": "tests/booking.test.php",
+                    "container": null,
+                    "caller": "{closure@12}",
+                    "line": 12,
+                    "uncertain": false,
+                    "fqn": "Probe\\Tests\\{closure@12}",
+                    "id": "tests/booking.test.php#Probe\\Tests\\{closure@12}",
+                    "label": "test('functional cancellation')"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "constructor_contract": {
+          "impact": {
+            "elapsedMs": 8.5,
+            "summary": {
+              "symbols": 1,
+              "files": 1,
+              "callers": 3,
+              "routes": 0,
+              "pages": 0,
+              "testFiles": 0
+            },
+            "traversal": {
+              "complete": true,
+              "truncated": false,
+              "reasons": [],
+              "visited": 1,
+              "maxHops": 8,
+              "uncertainEdges": 0
+            },
+            "unanalyzed": [],
+            "unmapped": [],
+            "testFiles": [],
+            "symbols": [
+              {
+                "file": "src/Booking/AppointmentService.php",
+                "kind": "method",
+                "container": "AppointmentService",
+                "name": "__construct",
+                "fqn": "Probe\\Booking\\AppointmentService::__construct",
+                "id": "src/Booking/AppointmentService.php#Probe\\Booking\\AppointmentService::__construct",
+                "changed": [
+                  [
+                    12,
+                    12
+                  ]
+                ],
+                "traversal": {
+                  "complete": true,
+                  "truncated": false,
+                  "reasons": [],
+                  "visited": 1,
+                  "maxHops": 8,
+                  "uncertainEdges": 0
+                },
+                "uncertainEdges": 0,
+                "callers": [
+                  {
+                    "level": 1,
+                    "file": "resources.php",
+                    "container": null,
+                    "caller": "__top__",
+                    "line": 23,
+                    "uncertain": false,
+                    "via": "reference",
+                    "fqn": "resources.php",
+                    "id": "resources.php"
+                  },
+                  {
+                    "level": 1,
+                    "file": "resources.php",
+                    "container": null,
+                    "caller": "{closure@24}",
+                    "line": 27,
+                    "uncertain": false,
+                    "fqn": "{closure@24}",
+                    "id": "resources.php#{closure@24}"
+                  },
+                  {
+                    "level": 1,
+                    "file": "src/Booking/BookingResources.php",
+                    "container": "BookingResources",
+                    "caller": "appointmentService",
+                    "line": 13,
+                    "uncertain": false,
+                    "fqn": "Probe\\Booking\\BookingResources::appointmentService",
+                    "id": "src/Booking/BookingResources.php#Probe\\Booking\\BookingResources::appointmentService"
+                  }
+                ],
+                "tests": []
+              }
+            ]
+          }
+        },
+        "dynamic_dispatch": {
+          "impact": {
+            "elapsedMs": 9.1,
+            "summary": {
+              "symbols": 1,
+              "files": 1,
+              "callers": 0,
+              "routes": 0,
+              "pages": 0,
+              "testFiles": 3
+            },
+            "traversal": {
+              "complete": true,
+              "truncated": false,
+              "reasons": [],
+              "visited": 4,
+              "maxHops": 8,
+              "uncertainEdges": 0
+            },
+            "unanalyzed": [],
+            "unmapped": [],
+            "testFiles": [
+              "tests/AppointmentTest.php",
+              "tests/BookingContract.php",
+              "tests/booking.test.php"
+            ],
+            "symbols": [
+              {
+                "file": "src/Booking/AppointmentService.php",
+                "kind": "method",
+                "container": "AppointmentService",
+                "name": "cancel",
+                "fqn": "Probe\\Booking\\AppointmentService::cancel",
+                "id": "src/Booking/AppointmentService.php#Probe\\Booking\\AppointmentService::cancel",
+                "changed": [
+                  [
+                    22,
+                    22
+                  ]
+                ],
+                "traversal": {
+                  "complete": true,
+                  "truncated": false,
+                  "reasons": [],
+                  "visited": 4,
+                  "maxHops": 8,
+                  "uncertainEdges": 0
+                },
+                "uncertainEdges": 0,
+                "callers": [],
+                "tests": [
+                  {
+                    "level": 1,
+                    "file": "tests/AppointmentTest.php",
+                    "container": "AppointmentTest",
+                    "caller": "cancellation",
+                    "line": 19,
+                    "uncertain": false,
+                    "fqn": "Probe\\Tests\\AppointmentTest::cancellation",
+                    "id": "tests/AppointmentTest.php#Probe\\Tests\\AppointmentTest::cancellation",
+                    "attributes": [
+                      {
+                        "name": "Test",
+                        "fqn": "Kaly\\Tests\\Test",
+                        "line": 15
+                      },
+                      {
+                        "name": "Dataset",
+                        "fqn": "Kaly\\Tests\\Dataset",
+                        "args": [
+                          {
+                            "name": "cases",
+                            "value": "'existing appointment'"
+                          }
+                        ],
+                        "line": 16
+                      }
+                    ]
+                  },
+                  {
+                    "level": 1,
+                    "file": "tests/BookingContract.php",
+                    "container": "BookingContract",
+                    "caller": "cancellationContract",
+                    "line": 19,
+                    "uncertain": false,
+                    "fqn": "Probe\\Tests\\BookingContract::cancellationContract",
+                    "id": "tests/BookingContract.php#Probe\\Tests\\BookingContract::cancellationContract",
+                    "attributes": [
+                      {
+                        "name": "Test",
+                        "fqn": "Kaly\\Tests\\Test",
+                        "line": 15
+                      },
+                      {
+                        "name": "Dataset",
+                        "fqn": "Kaly\\Tests\\Dataset",
+                        "args": [
+                          {
+                            "name": "cases",
+                            "value": "'inherited appointment'"
+                          }
+                        ],
+                        "line": 16
+                      }
+                    ]
+                  },
+                  {
+                    "level": 1,
+                    "file": "tests/booking.test.php",
+                    "container": null,
+                    "caller": "{closure@12}",
+                    "line": 13,
+                    "uncertain": false,
+                    "fqn": "Probe\\Tests\\{closure@12}",
+                    "id": "tests/booking.test.php#Probe\\Tests\\{closure@12}",
+                    "label": "test('functional cancellation')"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "syntax_error": {
+          "impact": {
+            "elapsedMs": 9.0,
+            "summary": {
+              "symbols": 1,
+              "files": 2,
+              "callers": 0,
+              "routes": 0,
+              "pages": 0,
+              "testFiles": 3
+            },
+            "traversal": {
+              "complete": true,
+              "truncated": false,
+              "reasons": [],
+              "visited": 4,
+              "maxHops": 8,
+              "uncertainEdges": 0
+            },
+            "unanalyzed": [
+              {
+                "file": "tests/broken.test.php",
+                "reason": "syntax_error",
+                "line": 6
+              }
+            ],
+            "unmapped": [
+              {
+                "file": "tests/broken.test.php",
+                "changed": [
+                  [
+                    1,
+                    6
+                  ]
+                ],
+                "removedAfter": []
+              }
+            ],
+            "testFiles": [
+              "tests/AppointmentTest.php",
+              "tests/BookingContract.php",
+              "tests/booking.test.php"
+            ],
+            "symbols": [
+              {
+                "file": "src/Booking/AppointmentService.php",
+                "kind": "method",
+                "container": "AppointmentService",
+                "name": "cancel",
+                "fqn": "Probe\\Booking\\AppointmentService::cancel",
+                "id": "src/Booking/AppointmentService.php#Probe\\Booking\\AppointmentService::cancel",
+                "changed": [
+                  [
+                    22,
+                    22
+                  ]
+                ],
+                "traversal": {
+                  "complete": true,
+                  "truncated": false,
+                  "reasons": [],
+                  "visited": 4,
+                  "maxHops": 8,
+                  "uncertainEdges": 0
+                },
+                "uncertainEdges": 0,
+                "callers": [],
+                "tests": [
+                  {
+                    "level": 1,
+                    "file": "tests/AppointmentTest.php",
+                    "container": "AppointmentTest",
+                    "caller": "cancellation",
+                    "line": 19,
+                    "uncertain": false,
+                    "fqn": "Probe\\Tests\\AppointmentTest::cancellation",
+                    "id": "tests/AppointmentTest.php#Probe\\Tests\\AppointmentTest::cancellation",
+                    "attributes": [
+                      {
+                        "name": "Test",
+                        "fqn": "Kaly\\Tests\\Test",
+                        "line": 15
+                      },
+                      {
+                        "name": "Dataset",
+                        "fqn": "Kaly\\Tests\\Dataset",
+                        "args": [
+                          {
+                            "name": "cases",
+                            "value": "'existing appointment'"
+                          }
+                        ],
+                        "line": 16
+                      }
+                    ]
+                  },
+                  {
+                    "level": 1,
+                    "file": "tests/BookingContract.php",
+                    "container": "BookingContract",
+                    "caller": "cancellationContract",
+                    "line": 19,
+                    "uncertain": false,
+                    "fqn": "Probe\\Tests\\BookingContract::cancellationContract",
+                    "id": "tests/BookingContract.php#Probe\\Tests\\BookingContract::cancellationContract",
+                    "attributes": [
+                      {
+                        "name": "Test",
+                        "fqn": "Kaly\\Tests\\Test",
+                        "line": 15
+                      },
+                      {
+                        "name": "Dataset",
+                        "fqn": "Kaly\\Tests\\Dataset",
+                        "args": [
+                          {
+                            "name": "cases",
+                            "value": "'inherited appointment'"
+                          }
+                        ],
+                        "line": 16
+                      }
+                    ]
+                  },
+                  {
+                    "level": 1,
+                    "file": "tests/booking.test.php",
+                    "container": null,
+                    "caller": "{closure@12}",
+                    "line": 13,
+                    "uncertain": false,
+                    "fqn": "Probe\\Tests\\{closure@12}",
+                    "id": "tests/booking.test.php#Probe\\Tests\\{closure@12}",
+                    "label": "test('functional cancellation')"
+                  }
+                ]
+              },
+              {
+                "file": "tests/broken.test.php",
+                "kind": "file",
+                "container": null,
+                "name": "",
+                "fqn": "tests/broken.test.php",
+                "id": "tests/broken.test.php",
+                "changed": [
+                  [
+                    1,
+                    6
+                  ]
+                ],
+                "traversal": {
+                  "complete": true,
+                  "truncated": false,
+                  "reasons": [],
+                  "visited": 0,
+                  "maxHops": 8,
+                  "uncertainEdges": 0
+                },
+                "uncertainEdges": 0,
+                "callers": [],
+                "tests": []
+              }
+            ]
+          }
+        },
+        "deep_chain": {
+          "impact": {
+            "elapsedMs": 8.6,
+            "summary": {
+              "symbols": 1,
+              "files": 1,
+              "callers": 1,
+              "routes": 0,
+              "pages": 0,
+              "testFiles": 0
+            },
+            "traversal": {
+              "complete": false,
+              "truncated": true,
+              "reasons": [
+                "max_hops"
+              ],
+              "visited": 9,
+              "maxHops": 8,
+              "uncertainEdges": 0
+            },
+            "unanalyzed": [],
+            "unmapped": [],
+            "testFiles": [],
+            "symbols": [
+              {
+                "file": "src/Deep/Level0.php",
+                "kind": "method",
+                "container": "Level0",
+                "name": "run",
+                "fqn": "Probe\\Deep\\Level0::run",
+                "id": "src/Deep/Level0.php#Probe\\Deep\\Level0::run",
+                "changed": [
+                  [
+                    11,
+                    11
+                  ]
+                ],
+                "traversal": {
+                  "complete": false,
+                  "truncated": true,
+                  "reasons": [
+                    "max_hops"
+                  ],
+                  "visited": 9,
+                  "maxHops": 8,
+                  "uncertainEdges": 0
+                },
+                "uncertainEdges": 0,
+                "callers": [
+                  {
+                    "level": 1,
+                    "file": "src/Deep/Level1.php",
+                    "container": "Level1",
+                    "caller": "run",
+                    "line": 15,
+                    "uncertain": false,
+                    "fqn": "Probe\\Deep\\Level1::run",
+                    "id": "src/Deep/Level1.php#Probe\\Deep\\Level1::run"
+                  }
+                ],
+                "tests": []
+              }
+            ]
+          }
+        }
+      },
+      "realRepositorySmoke": {
+        "elapsedMs": 90.6,
+        "summary": {
+          "symbols": 1,
+          "files": 1,
+          "callers": 2,
+          "routes": 0,
+          "pages": 0,
+          "testFiles": 2
+        },
+        "traversal": {
+          "complete": true,
+          "truncated": false,
+          "reasons": [],
+          "visited": 5,
+          "maxHops": 8,
+          "uncertainEdges": 0
+        },
+        "unanalyzed": [],
+        "unmapped": [],
+        "testFiles": [
+          "tests/contracts/engine.php",
+          "tests/contracts/parallel.php"
+        ],
+        "symbols": [
+          {
+            "file": "src/Runtime.php",
+            "kind": "method",
+            "container": "Runtime",
+            "name": "invoke",
+            "fqn": "Kaly\\Tests\\Runtime::invoke",
+            "id": "src/Runtime.php#Kaly\\Tests\\Runtime::invoke",
+            "changed": [
+              [
+                38,
+                38
+              ]
+            ],
+            "traversal": {
+              "complete": true,
+              "truncated": false,
+              "reasons": [],
+              "visited": 5,
+              "maxHops": 8,
+              "uncertainEdges": 0
+            },
+            "uncertainEdges": 0,
+            "callers": [
+              {
+                "level": 1,
+                "file": "examples/exploration/invitations.php",
+                "container": null,
+                "caller": "__top__",
+                "line": 17,
+                "uncertain": false,
+                "fqn": "examples/exploration/invitations.php",
+                "id": "examples/exploration/invitations.php"
+              },
+              {
+                "level": 1,
+                "file": "examples/exploration/runtime.php",
+                "container": null,
+                "caller": "__top__",
+                "line": 18,
+                "uncertain": false,
+                "fqn": "examples/exploration/runtime.php",
+                "id": "examples/exploration/runtime.php"
+              }
+            ],
+            "tests": [
+              {
+                "level": 1,
+                "file": "tests/contracts/engine.php",
+                "container": null,
+                "caller": "__top__",
+                "line": 1948,
+                "uncertain": false,
+                "fqn": "tests/contracts/engine.php",
+                "id": "tests/contracts/engine.php"
+              },
+              {
+                "level": 1,
+                "file": "tests/contracts/parallel.php",
+                "container": null,
+                "caller": "__top__",
+                "line": 284,
+                "uncertain": false,
+                "fqn": "tests/contracts/parallel.php",
+                "id": "tests/contracts/parallel.php"
+              }
+            ]
+          }
+        ],
+        "warmElapsedMs": 49.9
+      },
+      "outlines": {
+        "functionalTest": {
+          "imports": {
+            "AppointmentService": "Probe\\Booking\\AppointmentService",
+            "expect": "Kaly\\Tests\\expect",
+            "test": "Kaly\\Tests\\test"
+          },
+          "closures": [
+            {
+              "id": "tests/booking.test.php#Probe\\Tests\\{closure@12}",
+              "fqn": "Probe\\Tests\\{closure@12}",
+              "name": "{closure@12}",
+              "container": null,
+              "enclosing": "__top__",
+              "line": 12,
+              "endLine": 14,
+              "column": 33,
+              "static": false,
+              "arrow": false,
+              "params": [
+                "AppointmentService $service"
+              ],
+              "returnType": "void",
+              "label": "test('functional cancellation')",
+              "role": "test"
+            }
+          ],
+          "cancelCalls": [
+            {
+              "caller": "{closure@12}",
+              "target": "cancel",
+              "resolved": "Probe\\Booking\\AppointmentService::cancel",
+              "type": "method_call",
+              "category": "external_call"
+            }
+          ]
+        },
+        "resources": {
+          "imports": {
+            "AppointmentRepository": "Probe\\Booking\\AppointmentRepository",
+            "AppointmentService": "Probe\\Booking\\AppointmentService",
+            "BookingResources": "Probe\\Booking\\BookingResources",
+            "ClockInterface": "Probe\\Booking\\ClockInterface",
+            "FixedClock": "Probe\\Booking\\FixedClock"
+          },
+          "closures": [
+            {
+              "id": "resources.php#{closure@20}",
+              "fqn": "{closure@20}",
+              "name": "{closure@20}",
+              "container": null,
+              "enclosing": "__top__",
+              "line": 20,
+              "endLine": 20,
+              "column": 44,
+              "static": true,
+              "arrow": true,
+              "params": [],
+              "returnType": "ClockInterface",
+              "label": "factory(ClockInterface::class)"
+            },
+            {
+              "id": "resources.php#{closure@21}",
+              "fqn": "{closure@21}",
+              "name": "{closure@21}",
+              "container": null,
+              "enclosing": "__top__",
+              "line": 21,
+              "endLine": 21,
+              "column": 51,
+              "static": true,
+              "arrow": true,
+              "params": [],
+              "returnType": "AppointmentRepository",
+              "label": "factory(AppointmentRepository::class)"
+            },
+            {
+              "id": "resources.php#{closure@24}",
+              "fqn": "{closure@24}",
+              "name": "{closure@24}",
+              "container": null,
+              "enclosing": "__top__",
+              "line": 24,
+              "endLine": 27,
+              "column": 5,
+              "static": true,
+              "arrow": true,
+              "params": [
+                "AppointmentRepository $repository",
+                "ClockInterface $clock"
+              ],
+              "returnType": "AppointmentService",
+              "label": "factory(AppointmentService::class)"
+            }
+          ],
+          "factoryReferences": [
+            {
+              "caller": "__top__",
+              "type": "static_call",
+              "target": "BookingResources::appointmentService",
+              "resolved": "Probe\\Booking\\BookingResources::appointmentService",
+              "category": "static_call",
+              "handler": true
+            }
+          ],
+          "serviceInstantiations": [
+            {
+              "caller": "{closure@24}",
+              "type": "new",
+              "target": "AppointmentService",
+              "resolved": "Probe\\Booking\\AppointmentService",
+              "category": "instantiation"
+            }
+          ]
+        },
+        "attributedClassTest": {
+          "containers": [
+            {
+              "type": "class",
+              "name": "AppointmentTest",
+              "line": 13,
+              "endLine": 21,
+              "abstract": false,
+              "final": true,
+              "extends": [],
+              "implements": [],
+              "traits": [],
+              "doc": null
+            }
+          ],
+          "methods": [
+            {
+              "container": "AppointmentTest",
+              "name": "cancellation",
+              "params": [
+                "AppointmentService $service"
+              ],
+              "returnType": "void",
+              "attributes": [
+                {
+                  "name": "Test",
+                  "fqn": "Kaly\\Tests\\Test",
+                  "line": 15
+                },
+                {
+                  "name": "Dataset",
+                  "fqn": "Kaly\\Tests\\Dataset",
+                  "args": [
+                    {
+                      "name": "cases",
+                      "value": "'existing appointment'"
+                    }
+                  ],
+                  "line": 16
+                }
+              ]
+            }
+          ]
+        },
+        "inheritance": {
+          "contractContainers": [
+            {
+              "type": "class",
+              "name": "BookingContract",
+              "line": 13,
+              "endLine": 21,
+              "abstract": true,
+              "final": false,
+              "extends": [],
+              "implements": [],
+              "traits": [],
+              "doc": null
+            }
+          ],
+          "contractMethods": [
+            {
+              "container": "BookingContract",
+              "name": "cancellationContract",
+              "params": [
+                "AppointmentService $service"
+              ],
+              "attributes": [
+                {
+                  "name": "Test",
+                  "fqn": "Kaly\\Tests\\Test",
+                  "line": 15
+                },
+                {
+                  "name": "Dataset",
+                  "fqn": "Kaly\\Tests\\Dataset",
+                  "args": [
+                    {
+                      "name": "cases",
+                      "value": "'inherited appointment'"
+                    }
+                  ],
+                  "line": 16
+                }
+              ]
+            }
+          ],
+          "childContainers": [
+            {
+              "type": "class",
+              "name": "InheritedAppointmentTest",
+              "line": 7,
+              "endLine": 9,
+              "abstract": false,
+              "final": true,
+              "extends": [
+                "Probe\\Tests\\BookingContract"
+              ],
+              "implements": [],
+              "traits": [],
+              "doc": null
+            }
+          ]
+        },
+        "dynamicDispatch": {
+          "methods": [
+            {
+              "container": "DynamicCancellation",
+              "name": "cancel",
+              "line": 9,
+              "endLine": 12,
+              "visibility": "public",
+              "static": false,
+              "abstract": false,
+              "params": [
+                "AppointmentService $service",
+                "string $method"
+              ],
+              "returnType": "bool",
+              "doc": null,
+              "body": "        return $service->{$method}(42);"
+            }
+          ],
+          "dynamicCalls": [
+            {
+              "caller": "cancel",
+              "type": "dynamic",
+              "target": "$service->{$method}",
+              "category": "dynamic_call"
+            }
+          ]
+        }
+      },
+      "capabilities": {
+        "functionalClosureIdentity": true,
+        "functionalClosureTypedDependencies": true,
+        "anonymousFactoryNodes": true,
+        "anonymousFactoryTypedDependencies": true,
+        "firstClassCallableReference": true,
+        "constructorFactoryCallers": [
+          "__top__",
+          "appointmentService",
+          "{closure@24}"
+        ],
+        "constructorTestsSelected": [],
+        "attributeArguments": true,
+        "canonicalFqn": true,
+        "inheritedDeclarationReported": true,
+        "inheritedConcreteClassReported": false,
+        "indirectClassTestsInRepositoryScenario": [
+          "tests/AppointmentTest.php",
+          "tests/BookingContract.php"
+        ],
+        "dynamicCallsVisibleInOutline": 1,
+        "dynamicImpactUncertainty": 0,
+        "realRepositoryContractHarnessesReportedAsTests": [
+          "tests/contracts/engine.php",
+          "tests/contracts/parallel.php"
+        ],
+        "realRepositorySmokeElapsedMs": 90.6,
+        "realRepositorySmokeWarmElapsedMs": 49.9,
+        "syntaxUnanalyzed": [
+          {
+            "file": "tests/broken.test.php",
+            "reason": "syntax_error",
+            "line": 6
+          }
+        ],
+        "syntaxUnmapped": [
+          {
+            "file": "tests/broken.test.php",
+            "changed": [
+              [
+                1,
+                6
+              ]
+            ],
+            "removedAfter": []
+          }
+        ],
+        "deepTraversal": {
+          "complete": false,
+          "truncated": true,
+          "reasons": [
+            "max_hops"
+          ],
+          "visited": 9,
+          "maxHops": 8,
+          "uncertainEdges": 0
+        },
+        "deepTestsSelected": []
+      }
+    }
+  }
+}
