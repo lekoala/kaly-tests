@@ -107,6 +107,30 @@ final class OutputPathGuard
     }
 
     /**
+     * Validates a report that must never replace a test definition file.
+     *
+     * Mutation JSON is not executable PHP, so an existing test-convention path
+     * is unsafe even when custom selection kept it out of the lexical inventory.
+     *
+     * @param array<string, string> $protectedInputs Input label => path
+     */
+    public function validateNonTestOutput(string $path, string $option, array $protectedInputs = []): string
+    {
+        $absolute = $this->validate($path, $option, $protectedInputs);
+        $canonicalOutputPath = $this->canonicalExistingPath($absolute);
+
+        if (is_file($canonicalOutputPath) && TestFile::isTest($canonicalOutputPath)) {
+            throw new InvalidArgumentException(sprintf(
+                '%s would overwrite the test file %s. Choose another report path.',
+                $option,
+                $canonicalOutputPath,
+            ));
+        }
+
+        return $absolute;
+    }
+
+    /**
      * Writes a final report through an exclusively created temporary file.
      *
      * Progressive outputs such as NDJSON event streams must not use this

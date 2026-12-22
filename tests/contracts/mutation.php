@@ -781,6 +781,74 @@ $overwriteFilteredTest = mutationCli($targetSafetyRoot, [
     '--json=tests/price.test.php',
 ]);
 
+[$classSelectionRoot] = mutationProject('kaly-mutation-class-report-', true);
+putFile($classSelectionRoot, 'selection.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    use Kaly\Tests\Selection\SelectionConfig;
+
+    return SelectionConfig::create()->tests('spec');
+    PHP);
+putFile($classSelectionRoot, 'spec/ServiceTest.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    use Kaly\Tests\TestCase;
+
+    use function Kaly\Tests\expect;
+
+    require_once dirname(__DIR__) . '/src/Price.php';
+
+    final class ServiceTest extends TestCase
+    {
+        public function testOk(): void
+        {
+            expect(isPremium(100))->toBeTrue();
+            expect(isPremium(99))->toBeFalse();
+        }
+    }
+    PHP);
+$classTestBefore = file_get_contents($classSelectionRoot . '/spec/ServiceTest.php');
+$overwriteClassIdentityTest = mutationCli($classSelectionRoot, [
+    'mutate', 'src/Price.php:7',
+    '--id=ServiceTest::testOk',
+    '--json=spec/ServiceTest.php',
+]);
+
+[$sharedCallbackRoot] = mutationProject('kaly-mutation-callback-report-', true);
+putFile($sharedCallbackRoot, 'tests/shared-callback.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    use function Kaly\Tests\expect;
+
+    require_once dirname(__DIR__) . '/src/Price.php';
+
+    return static function (): void {
+        expect(isPremium(100))->toBeTrue();
+        expect(isPremium(99))->toBeFalse();
+    };
+    PHP);
+putFile($sharedCallbackRoot, 'tests/price.test.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    use function Kaly\Tests\test;
+
+    return test('boundary', require __DIR__ . '/shared-callback.php');
+    PHP);
+$sharedCallbackBefore = file_get_contents($sharedCallbackRoot . '/tests/shared-callback.php');
+$overwriteSharedCallback = mutationCli($sharedCallbackRoot, [
+    'mutate', 'src/Price.php:7',
+    '--id=tests/price.test.php::boundary',
+    '--json=tests/shared-callback.php',
+]);
+
 checkSame(2, $overwriteTarget['exit'], 'The mutation report cannot overwrite the mutation target.');
 checkContains('mutation target', $overwriteTarget['stderr'], 'The mutation target report collision is explicit.');
 checkSame(2, $overwriteSelectedTest['exit'], 'The mutation report cannot overwrite the selected test file.');
@@ -789,6 +857,12 @@ checkSame(2, $overwriteIdentityTest['exit'], 'The mutation report cannot overwri
 checkContains('test input file', $overwriteIdentityTest['stderr'], 'The identity input collision is explicit.');
 checkSame(2, $overwriteFilteredTest['exit'], 'The mutation report cannot overwrite a test resolved through --filter.');
 checkContains('test input file', $overwriteFilteredTest['stderr'], 'The filtered input collision is explicit.');
+checkSame(2, $overwriteClassIdentityTest['exit'], 'The mutation report cannot overwrite a class-based test resolved through --id.');
+checkContains('test file', $overwriteClassIdentityTest['stderr'], 'The class identity report collision is explicit.');
+checkSame($classTestBefore, file_get_contents($classSelectionRoot . '/spec/ServiceTest.php'), 'A rejected mutation report leaves the class-based test unchanged.');
+checkSame(2, $overwriteSharedCallback['exit'], 'The mutation report cannot overwrite an executed shared callback file.');
+checkContains('executed test source file', $overwriteSharedCallback['stderr'], 'The executed source collision is explicit.');
+checkSame($sharedCallbackBefore, file_get_contents($sharedCallbackRoot . '/tests/shared-callback.php'), 'A rejected mutation report leaves the shared callback unchanged.');
 checkSame($mutationTargetBefore, file_get_contents($targetSafetyRoot . '/src/Price.php'), 'A rejected mutation report leaves the target unchanged.');
 checkSame($mutationTestBefore, file_get_contents($targetSafetyRoot . '/tests/price.test.php'), 'A rejected mutation report leaves the selected test unchanged.');
 

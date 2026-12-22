@@ -12,7 +12,6 @@ use Throwable;
 
 use function array_map;
 use function dirname;
-use function explode;
 use function fwrite;
 use function implode;
 use function in_array;
@@ -98,12 +97,8 @@ final class MutationCommand
             if ($jsonPath !== null) {
                 $executedInputs = [];
 
-                foreach ($report->baseline->caseStatuses as $id => $_status) {
-                    $testFile = explode('::', $id, 2)[0];
-
-                    if (TestFile::isTest($testFile)) {
-                        $executedInputs['the executed test file ' . $testFile] = $this->absolute($testFile);
-                    }
+                foreach ($report->baseline->executedFiles as $testFile) {
+                    $executedInputs['the executed test source file ' . $testFile] = $this->absolute($testFile);
                 }
 
                 $this->assertSafeReportPath($jsonPath, $file, $runnerArgs, $executedInputs);
@@ -464,13 +459,13 @@ final class MutationCommand
 
         // Exact identities and filters do not name their files lexically. Scan
         // the explicit or conventional inventory without loading user code; the
-        // post-run validation below additionally uses the executed identities,
-        // which covers custom selection inventories before the report is opened.
+        // post-run validation below additionally uses the executed source
+        // locations before the report is opened.
         foreach ($this->outputPathGuard->testInputFiles($inventoryPaths === [] ? ['tests'] : $inventoryPaths) as $testInputFile) {
             $protectedInputs['the test input file ' . $testInputFile] = $testInputFile;
         }
 
-        $this->outputPathGuard->validate($path, '--json', $protectedInputs);
+        $this->outputPathGuard->validateNonTestOutput($path, '--json', $protectedInputs);
     }
 
     private function withinPath(string $path, string $directory): bool

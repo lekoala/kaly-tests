@@ -142,7 +142,11 @@ fixed backup hash before replacing anything. An invalid journal, missing or
 corrupted backup, or unexpected current content stops recovery with a manual
 intervention diagnostic. Mutation targets must be workspace files; test
 definitions, runner internals, proof state and report paths that would
-overwrite protected files are rejected.
+overwrite protected files are rejected. Report paths are validated before the
+baseline and again before writing: an existing file using a test definition
+convention is refused even when custom selection hides it from the lexical
+inventory, and baseline `definitionLocation`/`callbackLocation` metadata
+protects the concrete source files that participated in the evidence.
 
 If the current file changed concurrently and matches neither hash, Kaly Tests
 refuses to overwrite it silently. The conflicting file is left untouched and

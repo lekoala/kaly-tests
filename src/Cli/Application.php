@@ -500,6 +500,7 @@ final class Application
                     $catalog,
                     $catalogIndex,
                     [],
+                    $tests,
                     $inventoryDiagnostics,
                     $options['json'],
                     $options['requireComplete'],
@@ -572,6 +573,7 @@ final class Application
                 $catalog,
                 $catalogIndex,
                 $effectiveErrors,
+                $tests,
                 $inventoryDiagnostics,
                 $options['json'],
                 $options['requireComplete'],
@@ -1341,7 +1343,15 @@ final class Application
         }
 
         if ($options['id'] !== null) {
-            return dirname(TestSource::canonicalPath($this->absolute($this->identityFile($options['id']))));
+            $identityFile = $this->identityFile($options['id']);
+
+            if (!$this->isFileBasedIdentity($options['id'])) {
+                // Symbolic class identities have no file component. Their composition
+                // starts at the conventional or explicit test root, exactly like a full run.
+                return $options['tests'];
+            }
+
+            return dirname(TestSource::canonicalPath($this->absolute($identityFile)));
         }
 
         return $options['tests'];
@@ -2062,24 +2072,31 @@ final class Application
      * catalog consistency errors remain configuration errors.
      *
      * @param list<array{id: string, message: string}> $planningErrors
+     * @param list<DiscoveredTest> $tests
      * @param list<CatalogDiagnostic> $inventoryDiagnostics
      */
     private function finishCatalogInspection(
         TestCatalog $catalog,
         CatalogIndex $index,
         array $planningErrors,
+        array $tests,
         array $inventoryDiagnostics,
         ?string $json,
         bool $requireComplete,
     ): int {
         $inventoryComplete = $inventoryDiagnostics === [] && $planningErrors === [];
+        $files = [];
+
+        foreach ($tests as $test) {
+            $files[$test->id] = $test->file;
+        }
 
         foreach ($planningErrors as $error) {
-            [$file] = explode('::', $error['id'], 2);
+            [$fallbackFile] = explode('::', $error['id'], 2);
             $inventoryDiagnostics[] = new CatalogDiagnostic(
                 'invalid-inventory',
                 $error['id'] . ': ' . $error['message'],
-                $file,
+                $files[$error['id']] ?? $fallbackFile,
             );
         }
 

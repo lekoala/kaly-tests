@@ -22,8 +22,9 @@ use const ENT_XML1;
 /**
  * Emits a JUnit XML report from the consolidated RunResult.
  *
- * Suites are organized by logical composition and test file rather than by
- * worker process, so a test's CI identity stays stable across parallel runs.
+ * Suites are organized by logical composition and identity owner — a test
+ * file for functional definitions or a class for class-based methods — rather
+ * than by worker process, so a test's CI identity stays stable across parallel runs.
  *
  * @internal
  */
@@ -32,12 +33,12 @@ final class JUnitReporter
     public function report(RunResult $result): string
     {
         $composition = $result->runContext?->composition ?? 'default';
-        /** @var array<string, list<TestResult>> $byFile */
-        $byFile = [];
+        /** @var array<string, list<TestResult>> $bySuite */
+        $bySuite = [];
 
         foreach ($result->results as $case) {
-            $file = explode('::', $case->id, 2)[0];
-            $byFile[$file][] = $case;
+            $suite = explode('::', $case->id, 2)[0];
+            $bySuite[$suite][] = $case;
         }
 
         $totalTests = 0;
@@ -46,7 +47,7 @@ final class JUnitReporter
         $totalSkipped = 0;
         $suitesXml = [];
 
-        foreach ($byFile as $file => $cases) {
+        foreach ($bySuite as $suite => $cases) {
             $suiteFailures = 0;
             $suiteErrors = 0;
             $suiteSkipped = 0;
@@ -63,7 +64,7 @@ final class JUnitReporter
                 $attributes = sprintf(
                     'name="%s" classname="%s" assertions="%d" time="%.6F"',
                     $this->escape($caseName),
-                    $this->escape($file),
+                    $this->escape($suite),
                     $case->assertions,
                     $caseTime,
                 );
@@ -115,7 +116,7 @@ final class JUnitReporter
 
             $suitesXml[] = sprintf(
                 '  <testsuite name="%s" tests="%d" failures="%d" errors="%d" skipped="%d" time="%.6F">',
-                $this->escape($file),
+                $this->escape($suite),
                 count($cases),
                 $suiteFailures,
                 $suiteErrors,
