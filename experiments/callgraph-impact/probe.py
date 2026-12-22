@@ -19,9 +19,14 @@ import time
 from pathlib import Path
 from typing import Any
 
+
+def absolute_path(value: str) -> Path:
+    return Path(os.path.expandvars(value)).expanduser().resolve()
+
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-WORK = Path(os.environ.get('KALY_CALLGRAPH_WORKDIR', '/tmp/kaly-callgraph-impact'))
+WORK = absolute_path(os.environ.get('KALY_CALLGRAPH_WORKDIR', '/tmp/kaly-callgraph-impact'))
 OUT = HERE / 'measurements.json'
 
 BINARIES = {
@@ -687,10 +692,11 @@ def derive_capabilities(version_results: dict[str, Any]) -> dict[str, Any]:
 
 
 def main() -> int:
-    missing = [version for version, binary in BINARIES.items() if not Path(binary).is_file()]
+    binaries = {version: absolute_path(binary) for version, binary in BINARIES.items()}
+    missing = [version for version, binary in binaries.items() if not binary.is_file()]
     if missing:
         for version in missing:
-            print(f'missing callgraph {version}: {BINARIES[version]}', file=sys.stderr)
+            print(f'missing callgraph {version}: {binaries[version]}', file=sys.stderr)
         print('set CALLGRAPH_180 and CALLGRAPH_191 to the two binaries', file=sys.stderr)
         return 2
 
@@ -704,7 +710,8 @@ def main() -> int:
     prepare_workspace()
     real_root = prepare_real_repository()
 
-    for version, binary in BINARIES.items():
+    for version, binary_path in binaries.items():
+        binary = str(binary_path)
         version_result: dict[str, Any] = {'scenarios': {}}
         outline_workspace: Path | None = None
 
