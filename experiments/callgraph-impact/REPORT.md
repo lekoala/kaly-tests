@@ -65,7 +65,9 @@ python3 experiments/callgraph-impact/probe.py
 ```
 
 Alternatively set `CALLGRAPH_180` and `CALLGRAPH_191` to existing binaries.
-`KALY_CALLGRAPH_WORKDIR` changes the disposable workspace location.
+`KALY_CALLGRAPH_WORKDIR` changes the disposable workspace location; a non-empty
+workspace must carry the probe ownership marker before any fixture directory is
+recreated.
 
 ## Capability comparison
 

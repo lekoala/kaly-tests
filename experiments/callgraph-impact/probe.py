@@ -431,6 +431,22 @@ def prepare(scenario: str) -> Path:
     return root
 
 
+def prepare_workspace() -> None:
+    marker = WORK / '.kaly-callgraph-impact-workspace'
+    if WORK.exists():
+        if not WORK.is_dir():
+            raise RuntimeError(f'probe workspace is not a directory: {WORK}')
+        if not marker.exists() and any(WORK.iterdir()):
+            raise RuntimeError(
+                f'probe workspace {WORK} is not empty or probe-owned; '
+                'remove it yourself or choose KALY_CALLGRAPH_WORKDIR',
+            )
+    else:
+        WORK.mkdir(parents=True)
+
+    marker.write_text('owned by experiments/callgraph-impact/probe.py\n')
+
+
 def prepare_real_repository() -> Path:
     """Clone the current committed kaly-tests revision and make one small Runtime change."""
     root = WORK / 'kaly-tests-real'
@@ -685,7 +701,7 @@ def main() -> int:
         'versions': {},
     }
 
-    WORK.mkdir(parents=True, exist_ok=True)
+    prepare_workspace()
     real_root = prepare_real_repository()
 
     for version, binary in BINARIES.items():
