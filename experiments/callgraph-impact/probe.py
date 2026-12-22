@@ -685,6 +685,7 @@ def main() -> int:
         'versions': {},
     }
 
+    WORK.mkdir(parents=True, exist_ok=True)
     real_root = prepare_real_repository()
 
     for version, binary in BINARIES.items():
