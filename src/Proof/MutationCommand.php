@@ -465,7 +465,7 @@ final class MutationCommand
             $protectedInputs['the test input file ' . $testInputFile] = $testInputFile;
         }
 
-        $this->outputPathGuard->validateNonTestOutput($path, '--json', $protectedInputs);
+        $this->outputPathGuard->validateNonPhpOutput($path, '--json', $protectedInputs);
     }
 
     private function withinPath(string $path, string $directory): bool

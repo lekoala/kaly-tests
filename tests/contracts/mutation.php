@@ -819,7 +819,7 @@ $overwriteClassIdentityTest = mutationCli($classSelectionRoot, [
 ]);
 
 [$sharedCallbackRoot] = mutationProject('kaly-mutation-callback-report-', true);
-putFile($sharedCallbackRoot, 'tests/shared-callback.php', <<<'PHP'
+putFile($sharedCallbackRoot, 'tests/shared-callback.inc', <<<'PHP'
     <?php
 
     declare(strict_types=1);
@@ -840,14 +840,60 @@ putFile($sharedCallbackRoot, 'tests/price.test.php', <<<'PHP'
 
     use function Kaly\Tests\test;
 
-    return test('boundary', require __DIR__ . '/shared-callback.php');
+    return test('boundary', require __DIR__ . '/shared-callback.inc');
     PHP);
-$sharedCallbackBefore = file_get_contents($sharedCallbackRoot . '/tests/shared-callback.php');
+$sharedCallbackBefore = file_get_contents($sharedCallbackRoot . '/tests/shared-callback.inc');
 $overwriteSharedCallback = mutationCli($sharedCallbackRoot, [
     'mutate', 'src/Price.php:7',
     '--id=tests/price.test.php::boundary',
-    '--json=tests/shared-callback.php',
+    '--json=tests/shared-callback.inc',
 ]);
+
+if (PHP_OS_FAMILY !== 'Windows') {
+    [$symlinkProviderRoot] = mutationProject('kaly-mutation-provider-report-', true);
+    putFile($symlinkProviderRoot, 'selection.php', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        use Kaly\Tests\Selection\SelectionConfig;
+
+        return SelectionConfig::create()->tests('spec');
+        PHP);
+    putFile($symlinkProviderRoot, 'spec/helper.php', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        use function Kaly\Tests\expect;
+        use function Kaly\Tests\test;
+
+        require_once dirname(__DIR__) . '/src/Price.php';
+
+        return test('boundary', static function (): void {
+            expect(isPremium(100))->toBeTrue();
+            expect(isPremium(99))->toBeFalse();
+        });
+        PHP);
+    putFile($symlinkProviderRoot, 'spec/provider.php', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        return require __DIR__ . '/helper.php';
+        PHP);
+    check(symlink('provider.php', $symlinkProviderRoot . '/spec/service.test.php'), 'The symlinked provider fixture is created.');
+    $providerBefore = file_get_contents($symlinkProviderRoot . '/spec/provider.php');
+    $overwriteSymlinkedProvider = mutationCli($symlinkProviderRoot, [
+        'mutate', 'src/Price.php:7',
+        '--id=spec/service.test.php::boundary',
+        '--json=spec/provider.php',
+    ]);
+
+    checkSame(2, $overwriteSymlinkedProvider['exit'], 'The mutation report cannot overwrite a symlinked test provider.');
+    checkContains('PHP file', $overwriteSymlinkedProvider['stderr'], 'The symlinked provider collision is explicit.');
+    checkSame($providerBefore, file_get_contents($symlinkProviderRoot . '/spec/provider.php'), 'A rejected mutation report leaves the symlinked provider unchanged.');
+}
 
 checkSame(2, $overwriteTarget['exit'], 'The mutation report cannot overwrite the mutation target.');
 checkContains('mutation target', $overwriteTarget['stderr'], 'The mutation target report collision is explicit.');
@@ -862,7 +908,7 @@ checkContains('test file', $overwriteClassIdentityTest['stderr'], 'The class ide
 checkSame($classTestBefore, file_get_contents($classSelectionRoot . '/spec/ServiceTest.php'), 'A rejected mutation report leaves the class-based test unchanged.');
 checkSame(2, $overwriteSharedCallback['exit'], 'The mutation report cannot overwrite an executed shared callback file.');
 checkContains('executed test source file', $overwriteSharedCallback['stderr'], 'The executed source collision is explicit.');
-checkSame($sharedCallbackBefore, file_get_contents($sharedCallbackRoot . '/tests/shared-callback.php'), 'A rejected mutation report leaves the shared callback unchanged.');
+checkSame($sharedCallbackBefore, file_get_contents($sharedCallbackRoot . '/tests/shared-callback.inc'), 'A rejected mutation report leaves the shared callback unchanged.');
 checkSame($mutationTargetBefore, file_get_contents($targetSafetyRoot . '/src/Price.php'), 'A rejected mutation report leaves the target unchanged.');
 checkSame($mutationTestBefore, file_get_contents($targetSafetyRoot . '/tests/price.test.php'), 'A rejected mutation report leaves the selected test unchanged.');
 

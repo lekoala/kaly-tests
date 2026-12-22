@@ -8,10 +8,10 @@
   from the test root instead of treating the class name as a file path.
 - Catalog inventory diagnostics for class-based planning errors now use the
   discovered test file instead of the class prefix of the execution identity.
-- Mutation report paths now refuse to overwrite any existing file using a test
-  definition convention, including class-based tests outside the lexically
-  scanned inventory; baseline source-location metadata also protects executed
-  definition and callback files.
+- Mutation report paths now refuse to overwrite any existing PHP file,
+  including class-based tests and symlinked test providers outside the
+  lexically scanned inventory; baseline source-location metadata also protects
+  executed definition and callback files.
 - Recursive `stdClass` expected JSON values are rejected as non-JSON structures
   before deep normalization, so the bounded assertion failure no longer depends
   on Xdebug nesting behavior.
