@@ -436,11 +436,26 @@ def prepare(scenario: str) -> Path:
     return root
 
 
+def create_workspace_marker(marker: Path) -> None:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0)
+    try:
+        descriptor = os.open(marker, flags, 0o600)
+    except FileExistsError as error:
+        raise RuntimeError(f'probe workspace marker appeared concurrently: {marker}') from error
+
+    with os.fdopen(descriptor, 'w') as handle:
+        handle.write('owned by experiments/callgraph-impact/probe.py\n')
+
+
 def prepare_workspace() -> None:
     marker = WORK / '.kaly-callgraph-impact-workspace'
     if WORK.exists():
-        if not WORK.is_dir():
-            raise RuntimeError(f'probe workspace is not a directory: {WORK}')
+        if WORK.is_symlink() or not WORK.is_dir():
+            raise RuntimeError(f'probe workspace is not a real directory: {WORK}')
+        if marker.is_symlink():
+            raise RuntimeError(f'probe workspace marker cannot be a symlink: {marker}')
+        if marker.exists() and not marker.is_file():
+            raise RuntimeError(f'probe workspace marker is not a regular file: {marker}')
         if not marker.exists() and any(WORK.iterdir()):
             raise RuntimeError(
                 f'probe workspace {WORK} is not empty or probe-owned; '
@@ -449,7 +464,8 @@ def prepare_workspace() -> None:
     else:
         WORK.mkdir(parents=True)
 
-    marker.write_text('owned by experiments/callgraph-impact/probe.py\n')
+    if not marker.exists():
+        create_workspace_marker(marker)
 
 
 def prepare_real_repository() -> Path:
