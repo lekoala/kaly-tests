@@ -314,7 +314,7 @@ checkSame('htmlAndJsonEquivalence', $objectImplementation['method'] ?? null, 'Ca
 checkSame('Q04', $objectImplementation['name'] ?? null, 'Catalog JSON exposes the cataloged declaration name.');
 $result = runCatalogCli($objectCatalogRoot, ['--id=Q04', '--json=object-run.json']);
 checkSame(0, $result['exit'], 'A catalog scenario target resolves a class-based implementation.');
-check(str_contains($result['stdout'], 'ObjectCatalogTest::htmlAndJsonEquivalence'), 'The object catalog implementation keeps its symbolic execution identity.');
+check(str_contains($result['stdout'], "ObjectCatalogTest\n✓ PASSED  htmlAndJsonEquivalence"), 'The object catalog implementation is reported under its executing class.');
 $objectRun = readJson($objectCatalogRoot . '/object-run.json');
 checkSame('method', $objectRun['tests'][0]['declarationKind'] ?? null, 'Run JSON exposes the object declaration kind.');
 checkSame('ObjectCatalogTest', $objectRun['tests'][0]['class'] ?? null, 'Run JSON exposes the concrete object class.');

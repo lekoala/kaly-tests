@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The final text report groups class-based cases once under their executing
+  class instead of repeating `Class::` on every line. Method labels keep
+  dataset suffixes and hide only the conventional camel-case `test` prefix;
+  exact canonical identities, selection, JSON/JUnit reports and events are
+  unchanged.
+
 ## 0.16.0 - 2026-12-19
 
 ### Added
