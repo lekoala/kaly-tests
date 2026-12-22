@@ -58,23 +58,23 @@ final class TextReporter
             $lines[] = $this->paint(sprintf('MISSING %s: planned case produced no result', VisibleText::of($id)), '31');
         }
 
-        /** @var list<array{class: ?string, label: string, rawLabel: string}> $displayCases */
+        /** @var list<array{class: ?string, label: string, rawLabel: string, method: string, rawMethod: string}> $displayCases */
         $displayCases = [];
         /** @var array<string, list<int>> $classGroups */
         $classGroups = [];
-        /** @var array<string, array<string, int>> $labelCounts */
-        $labelCounts = [];
+        /** @var array<string, array<string, array<string, true>>> $methodVariants */
+        $methodVariants = [];
 
         foreach ($result->results as $index => $case) {
-            [$class, $label, $rawLabel] = $this->classDisplayParts($case->id);
-            $displayCases[$index] = ['class' => $class, 'label' => $label, 'rawLabel' => $rawLabel];
+            $display = $this->classDisplayParts($case->id);
+            $displayCases[$index] = $display;
 
-            if ($class === null) {
+            if ($display['class'] === null) {
                 continue;
             }
 
-            $classGroups[$class][] = $index;
-            $labelCounts[$class][$label] = ($labelCounts[$class][$label] ?? 0) + 1;
+            $classGroups[$display['class']][] = $index;
+            $methodVariants[$display['class']][$display['method']][$display['rawMethod']] = true;
         }
 
         /** @var array<string, true> $emittedClasses */
@@ -101,7 +101,7 @@ final class TextReporter
                 $label = $groupDisplay['label'];
 
                 // Display normalization must never merge two distinct methods.
-                if (($labelCounts[$display['class']][$label] ?? 0) > 1) {
+                if (count($methodVariants[$display['class']][$groupDisplay['method']] ?? []) > 1) {
                     $label = $groupDisplay['rawLabel'];
                 }
 
@@ -253,29 +253,38 @@ final class TextReporter
         }
     }
 
-    /** @return array{?string, string, string} */
+    /** @return array{class: ?string, label: string, rawLabel: string, method: string, rawMethod: string} */
     private function classDisplayParts(string $id): array
     {
         $separator = strpos($id, '::');
 
         if ($separator === false) {
-            return [null, $id, $id];
+            return ['class' => null, 'label' => $id, 'rawLabel' => $id, 'method' => $id, 'rawMethod' => $id];
         }
 
         $class = substr($id, 0, $separator);
 
         if (str_ends_with($class, '.php')) {
-            return [null, $id, $id];
+            return ['class' => null, 'label' => $id, 'rawLabel' => $id, 'method' => $id, 'rawMethod' => $id];
         }
 
         $rawLabel = substr($id, $separator + 2);
-        $label = $rawLabel;
+        $methodEnd = strpos($rawLabel, '::');
+        $method = $methodEnd === false ? $rawLabel : substr($rawLabel, 0, $methodEnd);
+        $suffix = $methodEnd === false ? '' : substr($rawLabel, $methodEnd);
+        $displayMethod = $method;
 
-        if (preg_match('/^test(?=\p{Lu})/u', $label) === 1) {
-            $label = substr($label, 4);
+        if (preg_match('/^test(?=\p{Lu})/u', $method) === 1) {
+            $displayMethod = substr($method, 4);
         }
 
-        return [$class, $label, $rawLabel];
+        return [
+            'class' => $class,
+            'label' => $displayMethod . $suffix,
+            'rawLabel' => $rawLabel,
+            'method' => $displayMethod,
+            'rawMethod' => $method,
+        ];
     }
 
     private function statusPrefix(TestStatus $status): string

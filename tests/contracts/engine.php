@@ -1360,13 +1360,17 @@ $ambiguousOutputResult = new RunResult(
     [
         new TestResult('AmbiguousOutputTest::testFoo', TestStatus::Passed),
         new TestResult('AmbiguousOutputTest::Foo', TestStatus::Passed),
+        new TestResult('AmbiguousOutputTest::testPrice::low', TestStatus::Passed),
+        new TestResult('AmbiguousOutputTest::Price::high', TestStatus::Passed),
+        new TestResult('AmbiguousOutputTest::testOnly::low', TestStatus::Passed),
+        new TestResult('AmbiguousOutputTest::testOnly::high', TestStatus::Passed),
     ],
     planningErrors: [],
     durationMs: 0.0,
 );
 $ambiguousOutputText = (new TextReporter())->report($ambiguousOutputResult);
 checkContains(
-    "AmbiguousOutputTest\n\u{2713} PASSED  testFoo\n\u{2713} PASSED  Foo",
+    "AmbiguousOutputTest\n\u{2713} PASSED  testFoo\n\u{2713} PASSED  Foo\n\u{2713} PASSED  testPrice::low\n\u{2713} PASSED  Price::high\n\u{2713} PASSED  Only::low\n\u{2713} PASSED  Only::high",
     $ambiguousOutputText,
     'Display-prefix normalization falls back to exact method labels when it would merge distinct methods.',
 );
