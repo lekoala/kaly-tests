@@ -390,6 +390,20 @@ $trackedCollision = runCli($trackedRoot, ['--json=tests/basic.test.php']);
 checkSame(2, $trackedCollision['exit'], 'A JSON report cannot overwrite a Git-tracked test file.');
 check(str_contains($trackedCollision['stderr'], 'Git-tracked file'), 'Tracked-file collision diagnostics are explicit.');
 checkSame($trackedTestBefore, file_get_contents($trackedRoot . '/tests/basic.test.php'), 'The tracked test file remains byte-for-byte unchanged.');
+putFile($trackedRoot, 'src/New.php', <<<'PHP_FIXTURE'
+<?php
+declare(strict_types=1);
+
+function newValue(): int
+{
+    return 42;
+}
+PHP_FIXTURE);
+$phpSourceBefore = file_get_contents($trackedRoot . '/src/New.php');
+$phpSourceCollision = runCli($trackedRoot, ['--json=src/New.php']);
+checkSame(2, $phpSourceCollision['exit'], 'A normal JSON report cannot overwrite an untracked PHP source file.');
+check(str_contains($phpSourceCollision['stderr'], 'PHP file'), 'The PHP source collision diagnostic is explicit.');
+checkSame($phpSourceBefore, file_get_contents($trackedRoot . '/src/New.php'), 'The untracked PHP source remains byte-for-byte unchanged.');
 $resourceBefore = file_get_contents($trackedRoot . '/tests/resources.php');
 $resourceCollision = runCli($trackedRoot, ['--events=tests/resources.php']);
 checkSame(2, $resourceCollision['exit'], 'An event stream cannot overwrite the resource definitions.');

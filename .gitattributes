@@ -12,4 +12,5 @@
 /package.json export-ignore
 /bunfig.toml export-ignore
 /tests export-ignore
+/experiments export-ignore
 /docs/release-process.md export-ignore

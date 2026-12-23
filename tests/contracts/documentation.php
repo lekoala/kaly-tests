@@ -165,6 +165,8 @@ documentationCheck(str_contains($composerJson, '"/package.json"'), 'Composer arc
 documentationCheck(str_contains($composerJson, '"/bunfig.toml"'), 'Composer archives exclude the optional Bun configuration.');
 documentationCheck(str_contains($gitattributes, '/package.json export-ignore'), 'Git archives exclude the optional Bun package manifest.');
 documentationCheck(str_contains($gitattributes, '/bunfig.toml export-ignore'), 'Git archives exclude the optional Bun configuration.');
+documentationCheck(str_contains($composerJson, '"/experiments"'), 'Composer archives exclude experimental probes.');
+documentationCheck(str_contains($gitattributes, '/experiments export-ignore'), 'Git archives exclude experimental probes.');
 
 $package = json_decode($packageJson, true);
 documentationCheck(is_array($package), 'The optional Bun package manifest is valid JSON.');
