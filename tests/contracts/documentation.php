@@ -161,12 +161,24 @@ documentationCheck(!str_contains($composerJson, 'lekoala/kaly-di'), 'Composer ha
 documentationCheck(!str_contains($composerJson, 'psr/container'), 'Composer has no mandatory psr/container dependency.');
 documentationCheck(str_contains($composerJson, '"php": "^8.3"'), 'Composer requires PHP 8.3 as its only mandatory dependency.');
 documentationCheck(!str_contains($composerJson, '"scripts"'), 'Composer no longer owns repository task orchestration.');
-documentationCheck(str_contains($composerJson, '"/package.json"'), 'Composer archives exclude the optional Bun package manifest.');
-documentationCheck(str_contains($composerJson, '"/bunfig.toml"'), 'Composer archives exclude the optional Bun configuration.');
-documentationCheck(str_contains($gitattributes, '/package.json export-ignore'), 'Git archives exclude the optional Bun package manifest.');
-documentationCheck(str_contains($gitattributes, '/bunfig.toml export-ignore'), 'Git archives exclude the optional Bun configuration.');
-documentationCheck(str_contains($composerJson, '"/experiments"'), 'Composer archives exclude experimental probes.');
-documentationCheck(str_contains($gitattributes, '/experiments export-ignore'), 'Git archives exclude experimental probes.');
+$composerConfig = json_decode($composerJson, true);
+documentationCheck(is_array($composerConfig), 'Composer configuration is valid JSON.');
+$composerArchiveExclude = $composerConfig['archive']['exclude'] ?? null;
+documentationCheck(is_array($composerArchiveExclude), 'Composer archive exclusions use the effective archive configuration.');
+$gitattributeRules = [];
+
+foreach (explode("\n", $gitattributes) as $gitattributeLine) {
+    $gitattributeLine = trim($gitattributeLine);
+
+    if ($gitattributeLine !== '' && !str_starts_with($gitattributeLine, '#')) {
+        $gitattributeRules[] = $gitattributeLine;
+    }
+}
+
+foreach (['/package.json', '/bunfig.toml', '/experiments'] as $archivePath) {
+    documentationCheck(in_array($archivePath, $composerArchiveExclude, true), 'Composer archives exclude ' . $archivePath . ' through the effective archive configuration.');
+    documentationCheck(in_array($archivePath . ' export-ignore', $gitattributeRules, true), 'Git archives exclude ' . $archivePath . ' through an active attribute.');
+}
 
 $package = json_decode($packageJson, true);
 documentationCheck(is_array($package), 'The optional Bun package manifest is valid JSON.');
