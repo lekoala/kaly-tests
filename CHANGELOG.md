@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.0 - 2026-12-23
 
 ### Added
 
@@ -46,6 +46,11 @@
   terminates the active test process when `pcntl` is available. After a hard
   interruption, `git diff` shows the leftover mutation and `git restore`
   removes it. Projects without Git can no longer use `mutate`.
+
+- Development static analysis tooling now requires Mago `^1.66.3` instead of
+  pinning exactly 1.63.2, while `mago.toml` declares only major-version
+  compatibility so later compatible Mago releases do not drift from the project
+  configuration.
 
 ### Removed
 

@@ -29,7 +29,7 @@
         "symfony/dom-crawler": "Required only when using the semantic web client"
     },
     "require-dev": {
-        "carthage-software/mago": "1.63.2",
+        "carthage-software/mago": "^1.66.3",
         "masterminds/html5": "^2.8",
         "nyholm/psr7": "^1.8",
         "psr/clock": "^1.0",

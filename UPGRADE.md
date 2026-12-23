@@ -3,7 +3,7 @@
 Kaly Tests is experimental (`0.x`). This file records breaking changes that
 require action in consuming projects.
 
-## Unreleased — mutation proof requires Git
+## 0.17.0 — mutation proof requires Git
 
 `mutate` refuses a target file that is untracked or differs from the Git index.
 Run `git add` on that file first; the rest of the workspace may stay dirty. In
@@ -18,7 +18,7 @@ backup hash matches `originalHash`. If either differs, keep the current file
 and reconcile it manually: copying the backup could erase local changes made
 after the interruption.
 
-## Unreleased — test catalogs removed
+## 0.17.0 — test catalogs removed
 
 The `catalog` command, `--catalog`, `--no-catalog`, `--require-complete` and
 scenario targeting through `--id=Q04` no longer exist. `tests/catalog.md` is no
