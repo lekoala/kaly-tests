@@ -15,6 +15,11 @@
 - Recursive `stdClass` expected JSON values are rejected as non-JSON structures
   before deep normalization, so the bounded assertion failure no longer depends
   on Xdebug nesting behavior.
+- Normal JSON, JUnit and event outputs now apply the mutation-report path
+  protections: they refuse test-convention paths and existing PHP files instead
+  of overwriting untracked source files.
+- Experimental probes under `experiments/` are excluded from Composer and Git
+  distribution archives.
 
 ### Changed
 
@@ -22,7 +27,8 @@
   class instead of repeating `Class::` on every line. Method labels keep
   dataset suffixes and hide only the conventional camel-case `test` prefix;
   exact canonical identities, selection, JSON/JUnit reports and events are
-  unchanged.
+  unchanged. Failed, error and risky cases also print their exact canonical
+  identity on an indented `id:` line for direct `--id` reuse.
 
 ## 0.16.0 - 2026-12-19
 

@@ -354,7 +354,7 @@ final class Application
             '--events' => $options['events'],
         ] as $option => $outputPath) {
             if ($outputPath !== null) {
-                $this->outputPathGuard->validate($outputPath, $option, $protectedInputs);
+                $this->outputPathGuard->validateNonPhpOutput($outputPath, $option, $protectedInputs);
             }
         }
 
