@@ -17,6 +17,16 @@ return [
         expect($documentation)->toContain('@phpstan-assert true $condition');
     }),
 
+    test('assertion failure metadata is public but not externally writable', function (): void {
+        foreach (['reason', 'callerFile', 'callerLine'] as $name) {
+            $property = new ReflectionProperty(AssertionFailure::class, $name);
+
+            expect($property->isPublic(), $name)->toBeTrue();
+            expect($property->isPrivateSet(), $name)->toBeTrue();
+            expect($property->isReadOnly(), $name)->toBeTrue();
+        }
+    }),
+
     test('a passing ensure counts as one assertion and does not throw', function (): void {
         $before = Assertions::count();
         ensure(true, 'must never appear');
@@ -34,7 +44,7 @@ return [
             $caught = true;
             $countAfterEnsure = Assertions::count();
             expect($countAfterEnsure)->toBe($before + 1);
-            expect($failure->reason())->toBe('Expected condition to be true.');
+            expect($failure->reason)->toBe('Expected condition to be true.');
         }
 
         expect($caught)->toBeTrue();
@@ -47,7 +57,7 @@ return [
             ensure(false, 'Booking must succeed');
         } catch (AssertionFailure $failure) {
             $caught = true;
-            expect($failure->reason())->toBe('Booking must succeed');
+            expect($failure->reason)->toBe('Booking must succeed');
         }
 
         expect($caught)->toBeTrue();
@@ -59,8 +69,8 @@ return [
             ensure(1 > 2);
             expect(false)->toBeTrue();
         } catch (AssertionFailure $failure) {
-            expect($failure->callerLine())->toBe($line);
-            expect($failure->callerFile())->toBe(__FILE__);
+            expect($failure->callerLine)->toBe($line);
+            expect($failure->callerFile)->toBe(__FILE__);
         }
     }),
 ];

@@ -357,21 +357,21 @@ preconditions and negative forms do not currently publish a positive type;
 `notToBeNull()` cannot currently subtract `null` from an arbitrary static
 union. Runtime behavior is unchanged.
 
-`value()` is the terminal accessor for the encapsulated value. It performs no
-assertion and returns `TActual`, so a supporting analyzer propagates the type
-established by the chain:
+The `value` property is the terminal accessor for the encapsulated value. It
+performs no assertion and returns `TActual`, so a supporting analyzer
+propagates the type established by the chain:
 
 ```php
 $appointment = expect($repository->find($id))
     ->toBeInstanceOf(Appointment::class)
-    ->value();
+    ->value;
 
 $appointment->cancel();
 ```
 
-The source expression is evaluated once, while assigning the result of
-`value()` gives the narrowed type to the new variable. Without `value()`, the
-metadata still does not narrow the original variable passed to `expect()`. For
+The source expression is evaluated once, while assigning `value` gives the
+narrowed type to the new variable. Without reading that property, the metadata
+still does not narrow the original variable passed to `expect()`. For
 PSR-7 HTTP responses, see the optional
 [`expectResponse()` surface](http-assertions.md), including the strict
 `toHaveJson()` and the partial `toHaveJsonSubset()`. The available methods are:
@@ -392,7 +392,7 @@ PSR-7 HTTP responses, see the optional
 | `toBeString()`, `toBeInt()`, `toBeFloat()`, `toBeArray()`, `toBeBool()` | Type checks |
 | `toBeFile()`, `toBeDirectory()` | Existing filesystem entry |
 | `toThrow($class, messageContains: $text)` | Invoke a callable and expect an exception |
-| `value()` | Return the encapsulated value without performing an assertion |
+| `value` property | Return the encapsulated value without performing an assertion |
 
 Available negations are `notToBe`, `notToEqual`, `notToBeNull`,
 `notToContain`, `notToHaveKey` and `notToBeEmpty`. A negation shares the
@@ -436,7 +436,7 @@ replaces the default reason:
 ensure($response->isSuccessful(), 'Booking must succeed');
 ```
 
-Use `expect()->...->value()` when the validated value itself is what the test
+Use `expect()->...->value` when the validated value itself is what the test
 needs typed; use `ensure()` when the test simply requires a condition to hold
 before continuing. A condition that determines whether the test applies at
 all is a skip, not a guarantee.

@@ -24,7 +24,7 @@ final class WebDocument
 {
     private readonly WeakReference $clientRef;
 
-    /** @internal Documents are obtained through WebClient::document(). */
+    /** @internal Documents are obtained through WebClient::$document. */
     public function __construct(
         private readonly WebClientState $state,
         private readonly int $revision,

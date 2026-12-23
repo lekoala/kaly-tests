@@ -84,7 +84,7 @@ final class Psr15Browser extends AbstractBrowser
         $content = $request->getContent();
 
         // Fragments are client-side navigation state and are never part of the
-        // HTTP request target, even though BrowserKit keeps them in currentUrl().
+        // HTTP request target, even though BrowserKit keeps them in its current URL state.
         $transportUri = preg_replace('/#.*$/', '', $request->getUri());
         if (!is_string($transportUri)) {
             throw new WebException('Unable to remove the fragment from the request URI.');

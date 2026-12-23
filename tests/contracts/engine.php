@@ -1937,8 +1937,14 @@ checkSame(
     'A false skip condition preserves the definitions.',
 );
 [$skippedDefinition] = \Kaly\Tests\skipIf(true, 'later', $definitions);
-checkSame(null, $originalDefinition->skipReason(), 'Conditional skips leave the input definitions untouched.');
-checkSame('later', $skippedDefinition->skipReason(), 'The copied definition uses the supplied reason.');
+checkSame(null, $originalDefinition->skipReason, 'Conditional skips leave the input definitions untouched.');
+checkSame('later', $skippedDefinition->skipReason, 'The copied definition uses the supplied reason.');
+
+foreach (['name', 'cases', 'testClass', 'declaringClass', 'testMethod', 'skipReason', 'declarationFile', 'declarationLine'] as $definitionProperty) {
+    $property = new \ReflectionProperty($originalDefinition, $definitionProperty);
+    check($property->isPublic(), 'TestDefinition::$' . $definitionProperty . ' is publicly readable.');
+    check($property->isPrivateSet(), 'TestDefinition::$' . $definitionProperty . ' is not externally writable.');
+}
 
 WorkerResource::reset();
 [, $workerSkipped] = runCode(<<<'PHP'

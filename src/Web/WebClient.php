@@ -25,8 +25,58 @@ final class WebClient
 {
     private readonly Psr15Browser $browser;
     private readonly WebClientState $state;
-    private ?WebDocument $document = null;
+    private ?WebDocument $documentSnapshot = null;
     private bool $responseCurrent = false;
+
+    public ResponseInterface $response {
+        get {
+            $this->assertResponseCurrent();
+
+            try {
+                $response = $this->browser->getResponse();
+            } catch (BadMethodCallException $exception) {
+                throw new WebException('No web response is available before the first request.', 0, $exception);
+            }
+
+            if (!$response instanceof ResponseInterface) {
+                throw new WebException('The web transport did not produce a PSR-7 response.');
+            }
+
+            return $response;
+        }
+    }
+
+    public string $currentUrl {
+        get {
+            $this->assertResponseCurrent();
+
+            try {
+                return $this->browser->getInternalRequest()->getUri();
+            } catch (BadMethodCallException $exception) {
+                throw new WebException('No current URL is available before the first request.', 0, $exception);
+            }
+        }
+    }
+
+    public WebDocument $document {
+        get {
+            if ($this->documentSnapshot !== null) {
+                return $this->documentSnapshot;
+            }
+
+            $response = $this->response;
+            $crawler = new Crawler(null, $this->currentUrl);
+            $crawler->addContent($this->browser->getInternalResponse()->getContent(), $response->getHeaderLine('Content-Type'));
+
+            return $this->documentSnapshot = new WebDocument(
+                $this->state,
+                $this->state->revision(),
+                $crawler,
+                $this->currentUrl,
+                $this,
+            );
+        }
+    }
 
     /**
      * @param array<string, mixed> $server CGI-style server parameters such as HTTP_HOST
@@ -92,7 +142,7 @@ final class WebClient
 
     public function followLink(string $selector): self
     {
-        $link = $this->document()->link($selector);
+        $link = $this->document->link($selector);
 
         $this->navigate(
             fn () => $this->browser->click($link),
@@ -102,61 +152,14 @@ final class WebClient
         return $this;
     }
 
-    public function response(): ResponseInterface
-    {
-        $this->assertResponseCurrent();
-
-        try {
-            $response = $this->browser->getResponse();
-        } catch (BadMethodCallException $exception) {
-            throw new WebException('No web response is available before the first request.', 0, $exception);
-        }
-
-        if (!$response instanceof ResponseInterface) {
-            throw new WebException('The web transport did not produce a PSR-7 response.');
-        }
-
-        return $response;
-    }
-
-    public function currentUrl(): string
-    {
-        $this->assertResponseCurrent();
-
-        try {
-            return $this->browser->getInternalRequest()->getUri();
-        } catch (BadMethodCallException $exception) {
-            throw new WebException('No current URL is available before the first request.', 0, $exception);
-        }
-    }
-
-    public function document(): WebDocument
-    {
-        if ($this->document !== null) {
-            return $this->document;
-        }
-
-        $response = $this->response();
-        $crawler = new Crawler(null, $this->currentUrl());
-        $crawler->addContent($this->browser->getInternalResponse()->getContent(), $response->getHeaderLine('Content-Type'));
-
-        return $this->document = new WebDocument(
-            $this->state,
-            $this->state->revision(),
-            $crawler,
-            $this->currentUrl(),
-            $this,
-        );
-    }
-
     public function form(string $identifier): WebForm
     {
-        return $this->document()->form($identifier);
+        return $this->document->form($identifier);
     }
 
     public function formSelector(string $selector): WebForm
     {
-        return $this->document()->formSelector($selector);
+        return $this->document->formSelector($selector);
     }
 
     /**
@@ -234,7 +237,7 @@ final class WebClient
 
     private function invalidate(): void
     {
-        $this->document = null;
+        $this->documentSnapshot = null;
         $this->responseCurrent = false;
         $this->state->invalidate();
     }

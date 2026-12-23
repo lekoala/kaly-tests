@@ -33,11 +33,11 @@ final class AssertionFailure extends RuntimeException
 {
     private const NAMESPACE_PREFIX = 'Kaly\\Tests\\Assertion\\';
 
-    private readonly string $reason;
+    public private(set) readonly string $reason;
 
-    private readonly string $callerFile;
+    public private(set) readonly string $callerFile;
 
-    private readonly int $callerLine;
+    public private(set) readonly int $callerLine;
 
     public function __construct(string $reason, string $context = '', ?Throwable $previous = null)
     {
@@ -49,24 +49,6 @@ final class AssertionFailure extends RuntimeException
         );
 
         [$this->callerFile, $this->callerLine] = $this->locate();
-    }
-
-    /**
-     * The assertion message without the context prefix.
-     */
-    public function reason(): string
-    {
-        return $this->reason;
-    }
-
-    public function callerFile(): string
-    {
-        return $this->callerFile;
-    }
-
-    public function callerLine(): int
-    {
-        return $this->callerLine;
     }
 
     /**

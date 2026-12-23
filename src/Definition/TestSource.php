@@ -47,8 +47,8 @@ final class TestSource
         $callbackEndLine = $reflection->getEndLine();
 
         return new self(
-            self::relativizeFile($definition->declarationFile(), $root),
-            $definition->declarationLine(),
+            self::relativizeFile($definition->declarationFile, $root),
+            $definition->declarationLine,
             self::relativizeFile(is_string($callbackFile) ? $callbackFile : null, $root),
             is_int($callbackStartLine) ? $callbackStartLine : null,
             is_int($callbackEndLine) ? $callbackEndLine : null,

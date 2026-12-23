@@ -1309,7 +1309,7 @@ final class Application
                     continue;
                 }
 
-                foreach ($test->definition->cases() as $index => $case) {
+                foreach ($test->definition->cases as $index => $case) {
                     $suffix = $case['name'] ?? '#' . ((int) $index + 1);
                     $caseId = $base . '::' . $suffix;
 
@@ -1345,7 +1345,7 @@ final class Application
             $producesCanonical = $test->id === $canonical;
 
             if (!$producesCanonical) {
-                foreach ($test->definition->cases() as $index => $case) {
+                foreach ($test->definition->cases as $index => $case) {
                     $suffix = $case['name'] ?? '#' . ((int) $index + 1);
 
                     if ($test->id . '::' . $suffix === $canonical) {
@@ -1665,7 +1665,7 @@ final class Application
     private function filterMatchesAny(array $plans, string $filter): bool
     {
         foreach ($plans as $plan) {
-            if (preg_match($filter, $plan->definition->name()) === 1) {
+            if (preg_match($filter, $plan->definition->name) === 1) {
                 return true;
             }
 
@@ -1707,7 +1707,7 @@ final class Application
                 $cases = array_values(array_filter(
                     $plan->cases,
                     static fn ($case): bool => preg_match($options['filter'], $case->id) === 1
-                        || preg_match($options['filter'], $plan->definition->name()) === 1,
+                        || preg_match($options['filter'], $plan->definition->name) === 1,
                 ));
 
                 if ($cases === []) {

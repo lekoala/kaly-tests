@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.18.0 - 2026-12-23
 
 ### Changed
 
@@ -8,6 +8,12 @@
   last PHP 8.3-compatible line, so Composer can continue to select it for
   projects that have not upgraded. CI now covers PHP 8.4, 8.5 and 8.6, with
   lowest dependencies also validated on PHP 8.4.
+
+- Terminal state accessors now use PHP 8.4 properties instead of methods:
+  `$web->response`, `$web->document` and `$web->currentUrl` are computed on
+  demand; `Expectation::$value` and the `AssertionFailure` metadata properties
+  are read-only outside their owning class; `TestDefinition` state uses
+  `private(set)` internally. Equivalent small loops now use `array_any()`.
 
 ### Removed
 

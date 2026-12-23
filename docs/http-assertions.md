@@ -89,7 +89,7 @@ Kaly remains independent: kaly-tests does not depend on Kaly, and Kaly does not 
 ```php
 $response = $client->get('/posts/1');
 
-expectResponse($response->response(), 'post response')
+expectResponse($response->response, 'post response')
     ->toHaveStatus(200)
     ->toHaveJson(['id' => 1, 'title' => 'Hello']);
 ```

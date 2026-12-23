@@ -133,6 +133,12 @@ documentationCheck(str_contains($publicApi, '`TestClock` | `Kaly\\Tests\\Resourc
 documentationCheck(str_contains($resources, 'runtime-provided `RunContext` and `WorkerContext`'), 'Resources documentation names the runtime-provided context types.');
 documentationCheck(str_contains($publicApi, 'does not receive the application container'), 'Public API documents resource factory invocation.');
 documentationCheck(!str_contains($webTesting, 'bootForTests'), 'Web testing documentation does not use a hypothetical bootForTests method.');
+documentationCheck(str_contains($publicApi, 'properties `response`, `currentUrl` and `document`'), 'Public API documents web state as properties.');
+documentationCheck(str_contains($publicApi, 'property `value`'), 'Public API documents the expectation value property.');
+documentationCheck(str_contains($publicApi, 'properties `reason`, `callerFile` and `callerLine`'), 'Public API documents assertion failure metadata properties.');
+documentationCheck(!str_contains($publicApi, '`response(): ResponseInterface`'), 'Public API does not document the removed web response method.');
+documentationCheck(str_contains($upgrade, '$web->response'), 'Upgrade guide documents web property migration.');
+documentationCheck(str_contains($upgrade, 'expect($value)->toBeString()->value;'), 'Upgrade guide documents expectation property migration.');
 documentationCheck(!str_contains($webTesting, 'requestHandler()'), 'Web testing documentation does not use a hypothetical requestHandler method.');
 documentationCheck(str_contains($webTesting, 'use Kaly\\Core\\App;'), 'Web testing composition uses a real Kaly application example.');
 documentationCheck(str_contains($webTesting, 'catch (Throwable $exception)'), 'Web testing composition shuts down the application after a boot failure.');

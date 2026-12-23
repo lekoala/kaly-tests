@@ -15,7 +15,12 @@ return [
 
         $constructor = $class->getConstructor();
         expect($constructor !== null)->toBeTrue();
-        expect((string) $constructor->getDocComment())->toContain('@param TActual $actual');
+        expect((string) $constructor->getDocComment())->toContain('@param TActual $value');
+
+        $value = $class->getProperty('value');
+        expect($value->isPublic())->toBeTrue();
+        expect($value->isPrivateSet())->toBeTrue();
+        expect($value->isReadOnly())->toBeTrue();
 
         $narrowedMethods = [
             'toBeTrue' => 'static<TActual&true>',
@@ -37,12 +42,6 @@ return [
             $documentation = (string) $method->getDocComment();
             $narrowedType = $narrowedMethods[$method->getName()] ?? null;
             $hasNarrowingPostcondition = str_contains($documentation, '@phpstan-this-out ');
-
-            if ($method->getName() === 'value') {
-                expect($documentation)->toContain('@return TActual');
-                expect($hasNarrowingPostcondition)->toBeFalse();
-                continue;
-            }
 
             expect($documentation, $method->getName())->toContain('@return $this');
             expect($hasNarrowingPostcondition, $method->getName())->toBe($narrowedType !== null);
@@ -69,10 +68,10 @@ return [
     test('value returns the encapsulated actual value without an assertion', function (): void {
         $object = new stdClass();
         $before = Assertions::count();
-        $value = expect('x')->toBeString()->value();
+        $value = expect('x')->toBeString()->value;
 
         expect(Assertions::count())->toBe($before + 1);
         expect($value)->toBe('x');
-        expect(expect($object)->value())->toBe($object);
+        expect(expect($object)->value)->toBe($object);
     }),
 ];

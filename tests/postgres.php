@@ -75,7 +75,7 @@ function runDefinitions(array $definitions, ResourceDefinitions $resources): Run
     $tests = [];
 
     foreach ($definitions as $definition) {
-        $tests[] = new DiscoveredTest('postgres/' . $definition->name(), 'tests/postgres.php', $definition);
+        $tests[] = new DiscoveredTest('postgres/' . $definition->name, 'tests/postgres.php', $definition);
     }
 
     $planning = (new Planner($resources))->planAll($tests);
