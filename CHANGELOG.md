@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- A self-updating status line on an interactive stderr shows progress, failure
+  counts and, in sequential runs, the case being executed. It is erased before
+  the report and is never written to a redirected or piped stderr.
+
 ### Changed
 
 - The end of the text report is now sufficient on its own. Failed, error and

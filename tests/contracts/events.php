@@ -489,4 +489,105 @@ checkSame(1, $default['exit'], 'Default mixed run behavior is unchanged.');
 check(!str_contains($default['stderr'], 'passed,'), 'Progress is disabled by default.');
 check(!is_file($root . '/events.ndjson'), 'No implicit event stream is written.');
 
+check(!str_contains($default['stderr'], "\033["), 'A redirected stderr receives no live status line.');
+
+/**
+ * Runs the CLI with a pseudo-terminal as stderr only.
+ *
+ * @param list<string> $args
+ * @return array{exit: int, stdout: string, terminal: string}|null null when PHP cannot allocate one
+ */
+function runCliOnTerminal(string $root, array $args, string $term = 'xterm'): ?array
+{
+    if (PHP_OS_FAMILY === 'Windows') {
+        return null;
+    }
+
+    $stdoutFile = $root . '/terminal-stdout.txt';
+    $environment = array_merge(getenv(), ['TERM' => $term]);
+    set_error_handler(static fn (): bool => true);
+
+    try {
+        $process = proc_open(
+            [PHP_BINARY, dirname(__DIR__, 2) . '/bin/kaly-tests', ...$args],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['file', $stdoutFile, 'w'], 2 => ['pty']],
+            $pipes,
+            $root,
+            $environment,
+        );
+
+        if (!is_resource($process)) {
+            return null;
+        }
+
+        $terminal = '';
+
+        // Linux reports the closed pseudo-terminal as a read error, not as EOF.
+        while (($chunk = fread($pipes[2], 8192)) !== false && $chunk !== '') {
+            $terminal .= $chunk;
+        }
+
+        fclose($pipes[2]);
+
+        return [
+            'exit' => proc_close($process),
+            'stdout' => (string) file_get_contents($stdoutFile),
+            'terminal' => str_replace("\r\n", "\n", $terminal),
+        ];
+    } finally {
+        restore_error_handler();
+    }
+}
+
+$terminalRoot = makeTempDir('kaly-events-terminal-');
+putFile($terminalRoot, 'tests/case.test.php', <<<'PHP_FIXTURE'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('first', function (): void { expect(1)->toBe(2); }),
+    test('second', function (): void { expect(1)->toBe(1); }),
+];
+PHP_FIXTURE);
+$live = runCliOnTerminal($terminalRoot, []);
+
+if ($live === null) {
+    echo "Live status probe skipped: pseudo-terminals are unavailable.\n";
+} else {
+    $eraseLine = "\r\033[K";
+    $frame = static fn (string $text): string => $eraseLine . "\033[?7l" . $text . "\033[?7h";
+    checkSame(1, $live['exit'], 'The live status line preserves the exit code.');
+    checkSame(
+        $frame('[0/2] 0%')
+            . $frame("[0/2] 0% \u{00B7} tests/case.test.php::first")
+            . $frame("[1/2] 50%, 1 failed \u{00B7} tests/case.test.php::second")
+            . $eraseLine,
+        $live['terminal'],
+        'The status line names the running case, counts failures and is erased before the report.',
+    );
+    check(!str_contains($live['stdout'], "\033["), 'The live status line never reaches stdout.');
+
+    $liveParallel = runCliOnTerminal($terminalRoot, ['--workers=2']);
+    check(str_ends_with($liveParallel['terminal'] ?? '', $frame('[2/2] 100%, 1 failed') . $eraseLine), 'Parallel progress ends complete and is erased.');
+    check(!str_contains($liveParallel['terminal'] ?? '', 'case.test.php'), 'Parallel progress names no single running case.');
+
+    checkSame('', runCliOnTerminal($terminalRoot, [], 'dumb')['terminal'] ?? null, 'A dumb terminal receives no control sequence.');
+
+    putFile($terminalRoot, 'tests/case.test.php', <<<'PHP_FIXTURE'
+    <?php
+    declare(strict_types=1);
+
+    return [\Kaly\Tests\test('exits', function (): void { exit(0); })];
+    PHP_FIXTURE);
+    $aborted = runCliOnTerminal($terminalRoot, []);
+    checkSame(1, $aborted['exit'] ?? null, 'An aborted run on a terminal still fails.');
+    check(
+        str_ends_with($aborted['terminal'] ?? '', "tests/case.test.php::exits\033[?7h\nkaly-tests: test execution exited before completion; the run is incomplete.\n"),
+        'An aborted run leaves the interrupted case visible.',
+    );
+}
+
 completeContractHarness('events');

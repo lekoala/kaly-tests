@@ -473,6 +473,20 @@ the actual completed count and missing cases without pretending that 100% was
 reached. It has no terminal-UI dependency, does not estimate completion time,
 does not use persistent duration history and does not change the final report.
 
+When stderr is an interactive terminal, one status line shows the live state of
+the run and is erased before the final report:
+
+```text
+[23/31] 74%, 1 failed · App\Tests\ServiceTest::testExpiry
+```
+
+A sequential run names the case being executed, so a blocked test is visible;
+a parallel run shows only the counters. Nothing is written when stderr is
+redirected or piped, or when `TERM=dumb`, so logs, CI and agents never receive
+it, and stdout never contains it. If a test ends the process, the interrupted
+case stays visible above the diagnostic. Output that a test prints without a
+final line feed can be erased from the terminal by the next update.
+
 `scope` reports `selection` (`full`, `changed` or `targeted`), `inventoryRestricted` and
 `filtered`, so an agent can tell a full run from a selected or filtered one.
 This schema is an experimental output for tooling, not a frozen format; changes
