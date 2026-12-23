@@ -17,7 +17,7 @@ final class BenchHandler implements RequestHandlerInterface
 
     public function __construct()
     {
-        $this->html = '<html><body><main>x</main><form name="f" method="post" action="/save"><input type="hidden" name="csrf" value="x"><input name="email" value="a@b"></form>'
+        $this->html = '<html><body><main>x</main><form name="f" method="post" action="/save"><input type="hidden" name="csrf" value="x"><input name="email" value="a@b"><input type="submit" name="send" value="Save"></form>'
             . str_repeat('<p>content</p>', 100)
             . '</body></html>';
     }
@@ -53,7 +53,7 @@ bench('web visit, no document', 500, static function () use ($handler, $factory)
     (new WebClient($handler, $factory, $factory))->visit('/');
 });
 bench('web visit + document read', 500, static function () use ($handler, $factory): void {
-    (new WebClient($handler, $factory, $factory))->visit('/')->document()->text('main');
+    (new WebClient($handler, $factory, $factory))->visit('/')->document->text('main');
 });
 bench('web form extraction only', 500, static function () use ($handler, $factory): void {
     (new WebClient($handler, $factory, $factory))->visit('/')->form('f')->values();
