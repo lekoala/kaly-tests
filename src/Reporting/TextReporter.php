@@ -33,12 +33,8 @@ final class TextReporter
         private readonly bool $color = false,
     ) {}
 
-    /**
-     * @param array<string, array{id: string, title: string}|null>|null $catalogMetadata
-     */
     public function report(
         RunResult $result,
-        ?array $catalogMetadata = null,
         int $slowest = 5,
         int $slowestMs = self::DEFAULT_SLOWEST_MS,
     ): string
@@ -84,7 +80,7 @@ final class TextReporter
             $display = $displayCases[$index];
 
             if ($display['class'] === null) {
-                $this->appendCaseLines($lines, $case, VisibleText::of($case->id), $catalogMetadata);
+                $this->appendCaseLines($lines, $case, VisibleText::of($case->id));
                 continue;
             }
 
@@ -105,7 +101,7 @@ final class TextReporter
                     $label = $groupDisplay['rawLabel'];
                 }
 
-                $this->appendCaseLines($lines, $groupCase, VisibleText::of($label), $catalogMetadata);
+                $this->appendCaseLines($lines, $groupCase, VisibleText::of($label));
             }
         }
 
@@ -234,12 +230,10 @@ final class TextReporter
 
     /**
      * @param list<string> $lines
-     * @param array<string, array{id: string, title: string}|null>|null $catalogMetadata
      */
-    private function appendCaseLines(array &$lines, TestResult $case, string $label, ?array $catalogMetadata): void
+    private function appendCaseLines(array &$lines, TestResult $case, string $label): void
     {
-        $catalog = $catalogMetadata[$case->id] ?? null;
-        $lines[] = sprintf('%s %s%s', $this->statusPrefix($case->status), $label, $catalog === null ? '' : ' — ' . VisibleText::of($catalog['title']));
+        $lines[] = sprintf('%s %s', $this->statusPrefix($case->status), $label);
 
         if ($case->message !== '') {
             // Failure line feeds are report layout; controls inside each line stay visible.

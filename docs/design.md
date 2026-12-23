@@ -45,7 +45,7 @@ nature of a database, mailer, HTTP client or other resource.
   its own correctness.
 - Explicit orchestration commands instead of interacting mode flags: ordinary
   validation is `run` (or the bare binary), `plan` inspects without execution,
-  `catalog` inspects specification completeness, and `mutate` isolates targeted
+  and `mutate` isolates targeted
   proof mechanics. Persistent validation memory remains outside the correctness
   boundary: no prior verdict may widen, narrow or prove a later run.
 - Experimental web navigation as composition, not framework coupling: BrowserKit
@@ -53,11 +53,6 @@ nature of a database, mailer, HTTP client or other resource.
   adds only the in-process PSR-15 transport, strict document/form semantics and
   stale-state protection. JavaScript, layout and browser visibility remain
   outside this layer.
-- Optional supervisor-only specification metadata: a Markdown catalog can name
-  important behavior and support an independent implementation inventory, but
-  workers never parse it and execution order, callbacks, identities, resources,
-  IPC and JUnit compatibility are unchanged. Catalog completeness is therefore
-  an inventory report, not an execution engine or a correctness proof.
 - A required cleanup path: success, assertion failure, exception and partial
   acquisition all release resources. A Test cleanup failure invalidates Worker
   resources; later worker-dependent cases are refused.
@@ -84,8 +79,8 @@ that every convention is complete.
 Current explicit non-goals are PHPUnit/Pest compatibility, native mocking,
 coverage instrumentation, automatic call-graph dependency analysis,
 project-wide mutation-testing campaigns or scores, distributed worker
-infrastructure, a plugin framework, editor or MCP integrations and a
-framework-specific core. Targeted lexical mutation proof is a narrowly scoped
+infrastructure, specification catalogs kept outside the tests, a plugin
+framework, editor or MCP integrations and a framework-specific core. Targeted lexical mutation proof is a narrowly scoped
 surgical validation feature rather than a mutation-testing framework. New
 behavior should follow demonstrated friction in applications.
 

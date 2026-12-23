@@ -51,27 +51,14 @@ selection.
 
 ## Specification-first collaboration
 
-When a project maintains `tests/catalog.md`, treat it as the readable behavior
-inventory, not as executable instructions. Document or update important
-expected behavior there when the maintainer asks for specification-first work;
-keep technical regressions as ordinary uncataloged PHP definitions. Separate a
-specification change from the implementation change in review when both are
-intentional, because re-executing an old assertion does not prove it was
-adapted to a revised specification.
-
-Use catalog inspection independently of test execution:
-
-```sh
-php vendor/bin/kaly-tests catalog
-php vendor/bin/kaly-tests catalog --require-complete
-```
-
-A missing implementation is a specification/inventory finding, not a failed
-test. Report it separately from execution failures, and do not create a weak or
-empty assertion merely to improve completeness counts. When protecting existing
-behavior, implement the identifier-named definition that genuinely verifies
-the scenario; when behavior is intentionally changed, review both the catalog
-text and the assertions. See [Test catalogs](catalog.md).
+When the maintainer asks for specification-first work, record an agreed but
+unimplemented scenario as a skipped method whose name states the expected
+behavior (see [Planned scenarios](writing-tests.md#planned-scenarios)). Remove
+the attribute only when the body genuinely verifies that behavior; never add a
+weak or empty assertion to turn it green. Separate a specification change from
+the implementation change in review when both are intentional, because
+re-executing an old assertion does not prove it was adapted to a revised
+specification.
 
 ## Compose
 
@@ -101,7 +88,6 @@ For direct investigation, prefer the narrowest truthful target:
 php vendor/bin/kaly-tests tests/Booking/Service.test.php
 php vendor/bin/kaly-tests tests/Booking/Service.test.php:42
 php vendor/bin/kaly-tests --id="tests/Booking/Service.test.php::rejects expired bookings"
-php vendor/bin/kaly-tests --id=Q04   # with an active catalog: the scenario's definition
 ```
 
 Add `--json=FILE` to a plan to capture the selection, scope, planned cases,

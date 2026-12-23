@@ -22,7 +22,6 @@ final class JsonPlanReporter
     /**
      * @param array<string, float> $phases
      * @param array{selection: string, inventoryRestricted: bool, filtered: bool}|null $scope
-     * @param array<string, array{id: string, title: string}|null>|null $catalogMetadata
      * @param array<string, array{declarationKind: string, class: ?string, declaringClass: ?string, method: ?string, name: string}>|null $declarationMetadata
      * @return array<string, mixed>
      */
@@ -35,7 +34,6 @@ final class JsonPlanReporter
         ResourceDefinitions $resources,
         ?string $emptyReason = null,
         ?string $root = null,
-        ?array $catalogMetadata = null,
         ?array $declarationMetadata = null,
     ): array {
         $cases = 0;
@@ -74,7 +72,6 @@ final class JsonPlanReporter
                 'caseIds' => $caseIds,
                 'skip' => $plan->skipReason,
                 ...($declarationMetadata[$plan->id] ?? []),
-                ...($catalogMetadata === null ? [] : ['catalog' => $catalogMetadata[$plan->id] ?? null]),
             ];
         }
 

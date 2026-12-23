@@ -125,7 +125,7 @@ valid proof evidence. Restoration
 failure stops later mutations and skips the final baseline. A failing or
 different final baseline invalidates the proof because restoration or unrelated
 workspace state cannot be trusted. Nested executions always use fresh validation;
-JUnit, events, plan inspection and catalog inspection are rejected in mutation mode.
+JUnit, events and plan inspection are rejected in mutation mode.
 
 ## Restoration and interruption safety
 

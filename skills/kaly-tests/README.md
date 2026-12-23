@@ -12,8 +12,7 @@ runners and framework conventions.
 2. Record the project's actual task interface and test commands, composition
    and selection paths, disposable environment requirements, and CI checks in
    its repository instructions and configuration. Do not assume Composer scripts
-   are the task interface. Include catalog conventions and evidence policy where
-   the project uses them.
+   are the task interface. Include the evidence policy where the project has one.
 3. If useful, add a pointer like this to the project's `AGENTS.md`:
 
    ```markdown

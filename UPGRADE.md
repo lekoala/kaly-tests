@@ -3,6 +3,22 @@
 Kaly Tests is experimental (`0.x`). This file records breaking changes that
 require action in consuming projects.
 
+## Unreleased — test catalogs removed
+
+The `catalog` command, `--catalog`, `--no-catalog`, `--require-complete` and
+scenario targeting through `--id=Q04` no longer exist. `tests/catalog.md` is no
+longer loaded, and plan and run JSON no longer carry a `catalog` field.
+
+Existing tests keep running: a definition named `Q04` is an ordinary test whose
+report line shows only that name. To migrate:
+
+- move the catalog title into the test, preferably as a method name such as
+  `testAnExpiredInvitationCannotBeAccepted`;
+- turn each unimplemented scenario into a method marked
+  `#[Skip('Not implemented yet')]`, or keep it in a plain Markdown document;
+- target tests by their exact identity instead of a scenario identifier, and
+  remove the catalog options from scripts and CI.
+
 ## 0.16.0 — zero mandatory dependencies
 
 The engine no longer requires `lekoala/kaly-di` or `psr/container`. No code

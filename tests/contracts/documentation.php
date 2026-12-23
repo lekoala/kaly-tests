@@ -120,7 +120,7 @@ documentationCheck(str_contains($publicApi, 'php vendor/bin/kaly-tests'), 'Publi
 documentationCheck(str_contains($design, '## Non-goals'), 'Design keeps an explicit non-goals section.');
 documentationCheck(str_contains($selection, '--changed=REF'), 'Selection documentation distinguishes referenced changed selection.');
 documentationCheck(str_contains($selection, '## No validation memory'), 'Selection documents the no-validation-memory boundary.');
-foreach (['| `run` or no command |', '| `plan` |', '| `catalog` |', '| `mutate FILE:LINE` / `mutate FILE:START-END` |'] as $required) {
+foreach (['| `run` or no command |', '| `plan` |', '| `mutate FILE:LINE` / `mutate FILE:START-END` |'] as $required) {
     documentationCheck(str_contains($publicApi, $required), 'Public API documents CLI command: ' . $required);
 }
 documentationCheck(str_contains($resources, 'Definitions::factory()'), 'Resources documentation contrasts kaly-di factory invocation.');
@@ -132,7 +132,7 @@ documentationCheck(!str_contains($webTesting, 'requestHandler()'), 'Web testing 
 documentationCheck(str_contains($webTesting, 'use Kaly\\Core\\App;'), 'Web testing composition uses a real Kaly application example.');
 documentationCheck(str_contains($webTesting, 'catch (Throwable $exception)'), 'Web testing composition shuts down the application after a boot failure.');
 foreach ([$readme, $agentGuide, $gettingStarted, $publicApi, $selection] as $document) {
-    foreach (['--catalog-check', '--mutate=', '--plan'] as $removedCommand) {
+    foreach (['--catalog', '--require-complete', '--mutate=', '--plan'] as $removedCommand) {
         documentationCheck(!str_contains($document, $removedCommand), 'Removed command mode is undocumented: ' . $removedCommand);
     }
 }

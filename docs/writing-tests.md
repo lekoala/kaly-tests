@@ -196,7 +196,7 @@ The display name defaults to `Class::method` and a custom `#[Test]` name
 replaces it. Display names are description metadata: they never participate in
 the identity, so two methods whose display names collide cannot collide in
 identity, and `--filter` matches both case identities and display names so a
-custom scenario text remains selectable. Plan, run and catalog JSON expose
+custom scenario text remains selectable. Plan and run JSON expose
 `declarationKind`, `class`, `declaringClass`, `method` and `name` as
 instrumentation metadata, so tooling does not need to parse the textual
 identity to distinguish a closure from a class-based method, nor resolve the
@@ -282,30 +282,19 @@ method or every method declared by the concrete class carrying it. Assertions
 are intentionally identical in both forms: use `expect()` and the specialized
 expectation functions; `TestCase` intentionally has no assertion or setup API.
 
-## Cataloged and ordinary definitions
+## Planned scenarios
 
-Cataloged and ordinary tests coexist in the same files. A cataloged definition
-uses only the scenario identifier as its definition name; the catalog owns the
-human-readable title:
+An agreed behavior that is not implemented yet can live next to the real tests
+as a skipped method. Its name states the expected behavior and its reason says
+why it does not run:
 
 ```php
-return [
-    test('Q04', function (): void {
-        // Verify the documented behavior.
-    }),
-    test('normalizes empty strings', function (): void {
-        // Ordinary technical regression.
-    }),
-];
+#[Skip('Not implemented yet')]
+public function testAnExpiredInvitationCannotBeAccepted(): void {}
 ```
 
-Do not duplicate the catalog title in `Q04`; execution identity, exact
-targeting and reporting still use the file plus identifier. Dataset cases
-append their usual dataset identity and inherit the catalog title in reports.
-A skipped cataloged definition still counts as an implementation for catalog
-completeness: the specification question is whether verification exists, while
-execution reports remain responsible for whether it ran. See
-[Test catalogs](catalog.md).
+Every run then lists it as skipped, without failing, until the attribute is
+removed and the body verifies the behavior.
 
 ## Arguments and datasets
 

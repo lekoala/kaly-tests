@@ -166,7 +166,6 @@ portable explicit-PHP equivalent, particularly useful on Windows.
 | --- | --- |
 | `run` or no command | Execute the selected validation scope |
 | `plan` | Inspect composition, scope, planned cases and resources without execution |
-| `catalog` | Inspect catalog implementation completeness without execution |
 | `mutate FILE:LINE` / `mutate FILE:START-END` | Run a targeted lexical mutation proof |
 
 | Option | Default | Meaning |
@@ -178,9 +177,6 @@ portable explicit-PHP equivalent, particularly useful on Windows.
 | `--filter=REGEX` | none | Case-id scope over the selected inventory; a bare value is a literal substring; no match in a nonempty inventory is an invocation error |
 | `--without=TAG[,TAG]` | none | Skip plans using any listed resource tag; repeatable, values accumulate |
 | `--requires=TAG[,TAG]` | none | Keep only plans using all listed tags; repeatable, values accumulate |
-| `--catalog=FILE` | `tests/catalog.md` when present | Load a Markdown test catalog |
-| `--no-catalog` | off | Disable test catalog loading |
-| `--require-complete` | off | Fail catalog inspection when documented scenarios are missing |
 | `--require-detected` | off | With the `mutate` command, exit `1` when any generated mutation survives |
 | `--mutation-timeout=SEC` | `30` | Bound every isolated mutation-proof execution |
 | `--workers=N` | `1` | Run up to `N` persistent worker processes (`1` stays sequential in-process) |
@@ -192,7 +188,7 @@ portable explicit-PHP equivalent, particularly useful on Windows.
 | `--slowest=N` | `5` | Display up to `N` slowest executed cases and costliest resources in the final text report (`0` disables these sections) |
 | `--slowest-ms=N` | `100` | Minimum duration shown in the slow-case and resource-cost sections (`0` disables the threshold) |
 | `--bootstrap=FILE` | none | Load a project bootstrap after the package autoloader and before discovery |
-| `--id=ID` | none | Run one exact test or dataset case identity, or, with an active catalog, the definition implementing a catalog scenario (`--id=Q04`); no regex or substring matching |
+| `--id=ID` | none | Run one exact test or dataset case identity; no regex or substring matching |
 | `--help`, `-h` | | Print usage |
 
 Exit codes: `0` success, help, or an empty selection explained by a reason;
@@ -210,10 +206,7 @@ identity `Class::method`; file-prefixed forms are not identities and are
 rejected. Functional tests keep their file-prefixed `FILE::NAME` identities.
 If the final case identity can be produced by several definitions, exact
 selection is ambiguous and exits with `2` rather than choosing one producer.
-With an active catalog, a bare scenario identifier such as `Q04`
-resolves to the identity of its one implementing definition; see
-[catalog.md](catalog.md#targeting-a-scenario). Neither form is a substring or regular-expression match. Targeted
-selection cannot be combined with `--changed`, `--filter` or each other. It may
+Neither form is a substring or regular-expression match. Targeted selection cannot be combined with `--changed`, `--filter` or each other. It may
 be combined with `--tests` inventory restriction and `--without`/`--requires`
 composition constraints; if those constraints remove the exact target, the
 invocation fails explicitly instead of becoming a successful empty run. Explicit
@@ -258,8 +251,8 @@ overwritten silently when the conflict is detected. Because unrelated tools do
 not acquire the proof lock, use mutation mode only with exclusive local access
 to the workspace.
 
-Nested executions always use fresh validation. `--changed`, the `plan` and
-`catalog` commands, `--junit`, `--events` and the hidden worker mode are rejected in mutation mode. In this mode `--json=FILE` writes a `schemaVersion: 1`,
+Nested executions always use fresh validation. `--changed`, the `plan`
+command, `--junit`, `--events` and the hidden worker mode are rejected in mutation mode. In this mode `--json=FILE` writes a `schemaVersion: 1`,
 `kind: "mutation-proof"` document rather than an ordinary run document. Exit `0`
 means valid proof mechanics (plus no survivors in strict mode), exit `1` means
 invalid proof mechanics or a failed strict detection requirement, and exit `2`
@@ -324,15 +317,6 @@ JUnit reports are written through an exclusively created temporary file and then
 published; `--events` remains progressive because partial events are part of its
 contract.
 
-`tests/catalog.md` is loaded automatically when present, unless `--no-catalog`
-is used. `--catalog=FILE` overrides that conventional path and must be readable.
-Catalog parsing is supervisor-only. The `catalog` command requires an available
-catalog and the unrestricted inventory; selection, targeting, filtering,
-execution and worker options are rejected, including `--worker-timeout` when
-explicitly supplied. It discovers and plans the inventory without acquiring
-resources, executing callbacks or starting workers. `--require-complete` changes only the treatment
-of missing implementations. See [Test catalogs](catalog.md).
-
 `--bootstrap` is optional. Its path is resolved relative to the current working
 directory unless absolute. The CLI loads it after argument validation and
 before the resource and selection definitions, so a project autoloader is
@@ -379,10 +363,7 @@ class-based method, `class` is the concrete executed test class while
 `declaringClass` is the class that declares the method, which differs for an
 inherited method. `name` is the definition name after a custom `#[Test]`
 rename. These fields are instrumentation metadata and never change execution
-identity. When a test catalog is active, each result also exposes `catalog` as
-`{id, title}` or `null`; the field is omitted when no catalog is active.
-Dataset cases inherit their parent definition metadata. Catalog metadata is
-presentation metadata only and never changes execution identity.
+identity. Dataset cases inherit their parent definition metadata.
 
 `--junit=FILE` writes JUnit XML generated from the consolidated supervisor
 result. `<testsuites>` is named after the composition and `<testsuite>` elements
@@ -578,39 +559,12 @@ reconstruct the resource dependency graph statically from this table alone.
 
 An empty selection writes a plan document too, with `tests: []`, an
 `emptyReason` and the selection that produced it (`no_workspace_changes`,
-`no_relevant_changes`, `excluded_by_filters` or `no_tests_found`). With an
-active catalog, each planned definition also exposes `catalog` as `{id, title}`
-or `null`; without a catalog the field is omitted.
-
-### Catalog reports
-
-With the `catalog` command, `--json=FILE` writes a distinct document with
-`schemaVersion: 1` and `kind: "catalog"`. Its top-level fields are `catalog`
-(`path` and content `sha256`), `inventoryComplete`, `inventoryStatus`,
-`totals`, `scenarios`, `uncataloged` and `diagnostics`. Totals count
-`documented`, `implemented`, `missing`, `unknownPrefixes`, `unknownScenarios`,
-`invalidReferences`, `duplicateImplementations` and `uncataloged` definitions.
-Scenario entries use implementation-inventory statuses (`implemented`,
-`missing` or `unknown` for an invalid inventory), never execution statuses,
-and list implementation ids plus source file and line. Implementations and
-uncataloged entries carry the same `declarationKind`, `class`, `declaringClass`,
-`method` and `name` instrumentation fields as plan and run JSON. Diagnostics are objects
-with `type`, `message`, `file` and `line`.
-
-When discovery or planning fails, `inventoryComplete` is `false`,
-`inventoryStatus` is `"invalid"`, implementation/missing/uncataloged totals and
-`uncataloged` are `null`, unproven scenarios are `unknown`, and no missing
-conclusion is emitted. Actionable `invalid-inventory` diagnostics are included
-where available. A strict completeness failure still writes the report.
-Catalog inspection exits `0` for a valid report-only inspection, `1` for
-missing implementations in strict mode or invalid discovery/planning, and `2`
-for an invalid catalog, invalid references, duplicate implementations or
-invalid option combinations.
+`no_relevant_changes`, `excluded_by_filters` or `no_tests_found`).
 
 Report and event paths are validated canonically before the output is opened:
 dot and parent segments are collapsed, relative aliases are detected, and
 existing files or symlinked parent directories are resolved when possible. The
-CLI exits with `2` rather than overwriting the active catalog, the resolved
+CLI exits with `2` rather than overwriting the resolved
 bootstrap/resource/selection definitions, an existing test definition file in
 the inventory, or a Git-tracked workspace file. This is protection against
 operator mistakes, not a security sandbox: a report path may still replace an

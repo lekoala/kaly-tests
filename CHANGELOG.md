@@ -6,8 +6,6 @@
 
 - Symbolic `--id=Class::method` selection now composes resources and selection
   from the test root instead of treating the class name as a file path.
-- Catalog inventory diagnostics for class-based planning errors now use the
-  discovered test file instead of the class prefix of the execution identity.
 - Mutation report paths now refuse test-convention names, including aliases
   to support loaders, and any existing PHP file, even when custom selection
   hides it from the lexically scanned inventory; baseline source-location
@@ -23,6 +21,15 @@
   dataset suffixes and hide only the conventional camel-case `test` prefix;
   exact canonical identities, selection, JSON/JUnit reports and events are
   unchanged.
+
+### Removed
+
+- Markdown test catalogs: the `catalog` command, `--catalog`, `--no-catalog`,
+  `--require-complete`, scenario targeting with `--id=Q04`, automatic loading
+  of `tests/catalog.md` and the `catalog` field of plan and run JSON. Class-based
+  tests already state the expected behavior in their identity, and a planned
+  scenario can be a method marked `#[Skip]`. See the migration notes in
+  [UPGRADE.md](UPGRADE.md).
 
 ## 0.16.0 - 2026-12-19
 
