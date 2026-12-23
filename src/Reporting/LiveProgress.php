@@ -18,6 +18,9 @@ use const STDERR;
  * It is redrawn on every case start instead of on a timer: a blocked test
  * cannot trigger a redraw, so the line must already name it.
  *
+ * Only the current row can be erased: a test that writes a line feed to the
+ * terminal moves the cursor and leaves the previous status behind.
+ *
  * @internal
  */
 final class LiveProgress

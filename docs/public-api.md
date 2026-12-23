@@ -465,7 +465,7 @@ run is not evidence of full successful validation; consumers must use the
 scope, empty reason, counts and planning errors.
 
 When stderr is an interactive terminal, one status line shows the live state of
-the run and is erased before the final report:
+the run and is normally erased before the final report:
 
 ```text
 [23/31] 74%, 1 failed · App\Tests\ServiceTest::testExpiry
@@ -475,8 +475,13 @@ A sequential run names the case being executed, so a blocked test is visible;
 a parallel run shows only the counters. Nothing is written when stderr is
 redirected or piped, or when `TERM=dumb`, so logs, CI and agents never receive
 it, and stdout never contains it. If a test ends the process, the interrupted
-case stays visible above the diagnostic. Output that a test prints without a
-final line feed can be erased from the terminal by the next update.
+case stays visible above the diagnostic.
+
+Output that a sequential test writes directly to the terminal, on stdout or
+stderr, shares the screen with this line and is not intercepted. A line feed
+moves the cursor below the status line, so an earlier status can remain above
+the report; text without a final line feed can be erased by the next update.
+This affects the terminal display only, never the report or redirected output.
 
 `scope` reports `selection` (`full`, `changed` or `targeted`), `inventoryRestricted` and
 `filtered`, so an agent can tell a full run from a selected or filtered one.

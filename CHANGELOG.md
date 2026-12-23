@@ -6,7 +6,8 @@
 
 - A self-updating status line on an interactive stderr shows progress, failure
   counts and, in sequential runs, the case being executed. It is erased before
-  the report and is never written to a redirected or piped stderr.
+  the report, unless a test wrote directly to the terminal, and is never
+  written to a redirected or piped stderr.
 
 ### Changed
 
