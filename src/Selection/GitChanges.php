@@ -117,8 +117,9 @@ final class GitChanges
      *
      * A lexical diff is not sufficient here: assume-unchanged and skip-worktree
      * hide modifications, while text normalization can make different worktree
-     * bytes compare equal. The proof therefore reads the indexed blob itself
-     * and refuses entries carrying either flag.
+     * bytes compare equal. The proof therefore asks Git to materialize the
+     * indexed content exactly as a restore would and refuses entries carrying
+     * either flag.
      */
     public function matchesIndex(string $file): bool
     {
@@ -148,9 +149,36 @@ final class GitChanges
             return false;
         }
 
-        $indexedBytes = $this->git(['cat-file', 'blob', $metadata[1]], $directory);
+        $repository = trim($this->git(['rev-parse', '--show-toplevel'], $directory));
+        $checkout = $this->nulSeparatedTokens(
+            $this->git(['checkout-index', '--temp', '--force', '-z', '--', basename($file)], $directory),
+        );
 
-        return file_get_contents($file) === $indexedBytes;
+        if ($repository === '' || count($checkout) !== 1) {
+            return false;
+        }
+
+        $checkoutParts = explode("\t", $checkout[0], 2);
+
+        if (count($checkoutParts) !== 2 || $checkoutParts[1] !== basename($file)) {
+            return false;
+        }
+
+        $temporary = $checkoutParts[0];
+
+        if ($temporary === '' || str_contains($temporary, '/') || str_contains($temporary, '\\')) {
+            return false;
+        }
+
+        $temporaryPath = rtrim(str_replace('\\', '/', $repository), '/') . '/' . $temporary;
+
+        try {
+            return is_file($temporaryPath) && file_get_contents($temporaryPath) === file_get_contents($file);
+        } finally {
+            if (is_file($temporaryPath)) {
+                unlink($temporaryPath);
+            }
+        }
     }
 
     /** @return list<string> */

@@ -130,11 +130,11 @@ JUnit, events and plan inspection are rejected in mutation mode.
 
 ## Restoration and interruption safety
 
-The target file must be tracked and byte-identical to the blob in the Git index.
-Files marked `assume-unchanged` or `skip-worktree` are refused even when
-`git diff` hides their state, and text normalization that makes the worktree
-bytes differ from the indexed blob must be resolved first. Only that file
-matters: the rest of the workspace may be dirty, and the change does not need
+The target file must be tracked and byte-identical to the content Git can
+restore from the index. Files marked `assume-unchanged` or `skip-worktree`
+are refused even when `git diff` hides their state, and text normalization
+that makes the worktree bytes differ from the restorable indexed content must
+be resolved first. Only that file matters: the rest of the workspace may be dirty, and the change does not need
 to be committed. Stage the code you just wrote, then prove it:
 
 ```sh

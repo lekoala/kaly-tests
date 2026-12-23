@@ -372,7 +372,7 @@ $editedSource = $indexSource . "// local edit\r\n";
 putFile($indexRoot, 'src/Price.php', $editedSource);
 $unstaged = mutationCli($indexRoot, $indexArguments);
 checkSame(2, $unstaged['exit'], 'A source with unstaged changes is refused.');
-checkContains('differs from the Git index', $unstaged['stderr'], 'The unstaged source refusal is explicit.');
+checkContains('recoverable byte for byte', $unstaged['stderr'], 'The unstaged source refusal is explicit.');
 checkSame($editedSource, file_get_contents($indexRoot . '/src/Price.php'), 'A refused proof keeps the local edit.');
 mutationStage($indexRoot);
 $staged = mutationCli($indexRoot, $indexArguments);
@@ -403,8 +403,12 @@ putFile($eolRoot, '.gitattributes', "*.php text\n");
 mutationGit($eolRoot, ['add', '--renormalize', 'src/Price.php']);
 $normalizedEol = mutationCli($eolRoot, $indexArguments);
 checkSame(2, $normalizedEol['exit'], 'A source whose line endings differ from its indexed blob is refused.');
-checkContains('Git index byte content', $normalizedEol['stderr'], 'The byte-exact recovery refusal is explicit.');
+checkContains('recoverable byte for byte', $normalizedEol['stderr'], 'The byte-exact recovery refusal is explicit.');
 checkSame($eolSource, file_get_contents($eolRoot . '/src/Price.php'), 'Line-ending normalization never rewrites the worktree source.');
+mutationGit($eolRoot, ['config', 'core.autocrlf', 'true']);
+$recoverableEol = mutationCli($eolRoot, $indexArguments);
+checkSame(0, $recoverableEol['exit'], 'Line endings restored by the active Git conversion remain provable.');
+checkSame($eolSource, file_get_contents($eolRoot . '/src/Price.php'), 'A converted CRLF source is restored byte for byte.');
 
 [$conflictRoot, $conflictSource] = mutationProject('kaly-mutation-conflict-', true);
 putFile($conflictRoot, 'tests/price.test.php', <<<'PHP'
