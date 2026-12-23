@@ -3,6 +3,17 @@
 Kaly Tests is experimental (`0.x`). This file records breaking changes that
 require action in consuming projects.
 
+## Unreleased — `--progress` removed
+
+Remove `--progress` from commands and scripts; it is now rejected as an unknown
+option. An interactive terminal shows a live status line automatically. When
+output is redirected, use `--events=FILE` to follow a run in progress.
+
+## Unreleased — text report verdict
+
+The `Tests: ...` closing line is replaced by an `OK` or `FAILED` verdict. Read
+the exit code or `--json=FILE` in scripts instead of parsing the text report.
+
 ## 0.18.0 — PHP 8.4 required
 
 Kaly Tests now requires PHP 8.4. Projects remaining on PHP 8.3 can stay on the

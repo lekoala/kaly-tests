@@ -195,11 +195,9 @@ writeBasicFixture($root);
 foreach ([[], ['--workers=2']] as $index => $modeArgs) {
     $parallel = in_array('--workers=2', $modeArgs, true);
     $path = $root . '/events-' . $index . '.ndjson';
-    $result = runCli($root, array_merge($modeArgs, ['--events=' . $path, '--progress']));
+    $result = runCli($root, array_merge($modeArgs, ['--events=' . $path]));
     checkSame(1, $result['exit'], 'Mixed-outcome run exits 1.');
     check(str_contains($result['stdout'], 'FAILED'), 'Text reporting stays on stdout.');
-    check(str_contains($result['stderr'], 'Running 4 case(s)'), 'Progress announces total work on stderr.');
-    check(str_contains($result['stderr'], '1 passed, 1 failed, 1 errors, 1 skipped, 0 risky'), 'Progress distinguishes outcome categories.');
     $events = readEvents($path);
     checkSame(1, count(eventsOfType($events, 'run:start')), 'Run starts exactly once.');
     checkSame(1, count(eventsOfType($events, 'selection:complete')), 'Selection completion is represented once.');
@@ -338,13 +336,12 @@ return [
     }),
 ];
 PHP_FIXTURE);
-$cleanup = runCli($cleanupRoot, ['--workers=2', '--events=cleanup.ndjson', '--progress']);
+$cleanup = runCli($cleanupRoot, ['--workers=2', '--events=cleanup.ndjson']);
 checkSame(1, $cleanup['exit'], 'Worker cleanup failure after green cases fails the run.');
 $cleanupEvents = readEvents($cleanupRoot . '/cleanup.ndjson');
 checkSame(1, count(eventsOfType($cleanupEvents, 'case:result')), 'Cleanup fixture completes its case before worker teardown.');
 check(eventsOfType($cleanupEvents, 'worker:error') !== [], 'Worker cleanup failure emits worker:error.');
 checkSame(1, eventsOfType($cleanupEvents, 'run:finish')[0]['runtimeErrors'] ?? null, 'Run finish counts worker cleanup diagnostics.');
-check(str_contains($cleanup['stderr'], '1 passed'), 'Progress reflects the completed case before cleanup failure.');
 
 // Output-path collisions and unwritable streams fail explicitly before a run is advertised complete.
 putFile($root, 'same.json', '{}');
@@ -483,13 +480,13 @@ PHP_FIXTURE);
     checkSame($zInputBefore, file_get_contents($unreadableRoot . '/tests/z-input.test.php'), 'The readable test input remains byte-for-byte unchanged.');
 }
 
-// Without opt-in flags, stdout/stderr contracts remain unchanged: no progress lines or event file.
+// Without opt-in flags, stdout/stderr contracts remain unchanged: no status line or event file.
 $default = runCli($root, []);
 checkSame(1, $default['exit'], 'Default mixed run behavior is unchanged.');
-check(!str_contains($default['stderr'], 'passed,'), 'Progress is disabled by default.');
+checkSame('', $default['stderr'], 'A redirected stderr stays empty.');
 check(!is_file($root . '/events.ndjson'), 'No implicit event stream is written.');
 
-check(!str_contains($default['stderr'], "\033["), 'A redirected stderr receives no live status line.');
+checkSame(2, runCli($root, ['--progress'])['exit'], 'The removed --progress option is rejected.');
 
 /**
  * Runs the CLI with a pseudo-terminal as stderr only.

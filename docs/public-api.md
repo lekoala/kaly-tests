@@ -191,7 +191,6 @@ portable explicit-PHP equivalent, particularly useful on Windows.
 | `--json=FILE` | none | Write a JSON report; with the `plan` command, a plan document |
 | `--junit=FILE` | none | Write a JUnit XML report grouped by composition and file/class suites; execution-only, rejected by `plan` |
 | `--events=FILE` | none | Write streaming public NDJSON execution events |
-| `--progress` | off | Write throttled human-readable execution progress to stderr |
 | `--slowest=N` | `5` | Display up to `N` slowest executed cases and costliest resources in the final text report (`0` disables these sections) |
 | `--slowest-ms=N` | `100` | Minimum duration shown in the slow-case and resource-cost sections (`0` disables the threshold) |
 | `--bootstrap=FILE` | none | Load a project bootstrap after the package autoloader and before discovery |
@@ -464,14 +463,6 @@ treat every stream without that event as incomplete and must not wait for a
 final event after an uncatchable failure. A successful plan-only or restricted
 run is not evidence of full successful validation; consumers must use the
 scope, empty reason, counts and planning errors.
-
-`--progress` writes human-readable progress to stderr only. It starts with the
-planned case and worker counts, then writes at most one counter line per second
-plus the completion line. Lines distinguish passed, failed, errored, skipped,
-risky cases. If a run finishes incomplete, a final progress line shows
-the actual completed count and missing cases without pretending that 100% was
-reached. It has no terminal-UI dependency, does not estimate completion time,
-does not use persistent duration history and does not change the final report.
 
 When stderr is an interactive terminal, one status line shows the live state of
 the run and is erased before the final report:

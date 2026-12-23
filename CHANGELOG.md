@@ -22,6 +22,11 @@
 - Mutation proof details show the first failing case instead of the beginning
   of the runner output.
 
+### Removed
+
+- `--progress`. The live status line replaces it on a terminal, and
+  `--events=FILE` remains the way to follow a run whose output is redirected.
+
 ### Fixed
 
 - The closing line now counts missing results, planning errors and runtime

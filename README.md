@@ -195,15 +195,15 @@ php vendor/bin/kaly-tests --changed=origin/main   # include committed branch cha
 php vendor/bin/kaly-tests tests/Service.test.php:42
 php vendor/bin/kaly-tests --id='App\Tests\ServiceTest::testExpiry'
 php vendor/bin/kaly-tests --id='tests/Service.test.php::rejects expiry'
-php vendor/bin/kaly-tests --events=events.ndjson --progress
+php vendor/bin/kaly-tests --events=events.ndjson
 php vendor/bin/kaly-tests --slowest=10            # expand the performance summary
 php vendor/bin/kaly-tests --slowest-ms=0          # include every measured performance row
 ```
 
 `--changed` is conservative local feedback, not a release proof. Parallel
 execution keeps Test resources per case and Worker resources per worker
-process. Structured events are incremental NDJSON for tooling; `--progress` is
-human-readable stderr output. The final text report uses visual status prefixes
+process. Structured events are incremental NDJSON for tooling. An interactive
+terminal also shows a live status line while tests run. The final text report uses visual status prefixes
 (with color when stdout is a terminal) and lists slow cases or costly resources
 only when they take at least 100 ms by default. `--slowest-ms=N` changes that
 threshold, `--slowest-ms=0` shows every measured row and `--slowest=0` disables

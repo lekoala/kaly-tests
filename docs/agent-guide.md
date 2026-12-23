@@ -93,8 +93,7 @@ php vendor/bin/kaly-tests --id="tests/Booking/Service.test.php::rejects expired 
 Add `--json=FILE` to a plan to capture the selection, scope, planned cases,
 resources, resource lifetimes (`resourceScopes`) and planning errors for
 tooling. Use `--events=FILE` when another process must observe progress while a
-run is active, and `--progress` for human-readable stderr progress. Keep each
-output path distinct. The final text report already ranks the slowest executed
+run is active. Keep each output path distinct. The final text report already ranks the slowest executed
 cases and costliest resources from current-run measurements; inspect it before
 starting a separate profiling workflow, tune the row count with `--slowest=N`,
 the minimum duration with `--slowest-ms=N` (default 100), or use `--slowest=0`
@@ -215,7 +214,7 @@ Apply these rules:
   bucket, mailbox or rate-limited API unless that service has explicit isolation.
   External-service concurrency is an application boundary, not something the
   engine can prove.
-- Give each run separate `--json`, `--junit`, `--events` and progress capture
+- Give each run separate `--json`, `--junit` and `--events`
   paths. These output files are not coordination mechanisms.
 - Validation outcome is determined by the current run. Use independent
   worktrees when agents edit source concurrently; a report from one source
