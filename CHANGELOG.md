@@ -48,8 +48,9 @@
   removes it. Projects without Git can no longer use `mutate`.
 
 - Development static analysis tooling now requires Mago `^1.66.3` instead of
-  pinning exactly 1.63.2, and `mago.toml` declares the Mago 1.66 configuration
-  floor.
+  pinning exactly 1.63.2, while `mago.toml` declares only major-version
+  compatibility so later compatible Mago releases do not drift from the project
+  configuration.
 
 ### Removed
 

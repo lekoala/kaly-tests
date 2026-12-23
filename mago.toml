@@ -1,4 +1,4 @@
-version = "1.66"
+version = "1"
 php-version = "8.3.0"
 
 [source]
