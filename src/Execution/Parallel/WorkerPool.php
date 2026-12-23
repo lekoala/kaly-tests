@@ -16,6 +16,7 @@ use RuntimeException;
 use SplFileInfo;
 use Throwable;
 
+use function array_any;
 use function array_key_exists;
 use function array_keys;
 use function array_shift;
@@ -904,13 +905,10 @@ final class WorkerPool
     /** @param list<WorkerSlot> $slots */
     private function hasActiveSlots(array $slots): bool
     {
-        foreach ($slots as $slot) {
-            if (!$slot->isTerminal()) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any(
+            $slots,
+            static fn (WorkerSlot $slot): bool => !$slot->isTerminal(),
+        );
     }
 
     /**

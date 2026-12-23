@@ -6,6 +6,7 @@ namespace Kaly\Tests\Execution;
 
 use Kaly\Tests\Resource\RunContext;
 
+use function array_any;
 use function array_keys;
 use function count;
 use function sprintf;
@@ -139,17 +140,12 @@ final class RunResult
             return false;
         }
 
-        foreach ($this->results as $result) {
-            if ($result->status === TestStatus::Failed || $result->status === TestStatus::Error) {
-                return false;
-            }
-
-            if ($result->status === TestStatus::Risky) {
-                return false;
-            }
-        }
-
-        return true;
+        return !array_any(
+            $this->results,
+            static fn (TestResult $result): bool => $result->status === TestStatus::Failed
+                || $result->status === TestStatus::Error
+                || $result->status === TestStatus::Risky,
+        );
     }
 
     public function exitCode(): int

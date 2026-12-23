@@ -37,6 +37,7 @@ use Kaly\Tests\Selection\SelectionConfig;
 use Kaly\Tests\Selection\SelectionReporter;
 use Throwable;
 
+use function array_any;
 use function array_diff;
 use function array_filter;
 use function array_fill_keys;
@@ -704,13 +705,10 @@ final class Application
     /** @param list<string> $arguments */
     private function mutationModeRequested(array $arguments): bool
     {
-        foreach ($arguments as $argument) {
-            if ($argument === '--mutate' || str_starts_with($argument, '--mutate=')) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any(
+            $arguments,
+            static fn (string $argument): bool => $argument === '--mutate' || str_starts_with($argument, '--mutate='),
+        );
     }
 
     /**
@@ -1664,19 +1662,14 @@ final class Application
     /** @param list<TestPlan> $plans */
     private function filterMatchesAny(array $plans, string $filter): bool
     {
-        foreach ($plans as $plan) {
-            if (preg_match($filter, $plan->definition->name) === 1) {
-                return true;
-            }
-
-            foreach ($plan->cases as $case) {
-                if (preg_match($filter, $case->id) === 1) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
+        return array_any(
+            $plans,
+            static fn (TestPlan $plan): bool => preg_match($filter, $plan->definition->name) === 1
+                || array_any(
+                    $plan->cases,
+                    static fn ($case): bool => preg_match($filter, $case->id) === 1,
+                ),
+        );
     }
 
     /**
