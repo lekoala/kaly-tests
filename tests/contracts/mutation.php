@@ -50,8 +50,23 @@ function mutationProject(string $prefix, bool $strong): array
             }),
         ];
         PHP);
+    mutationGit($root, ['init', '--quiet']);
+    mutationStage($root);
 
     return [$root, $source];
+}
+
+/** @param list<string> $args */
+function mutationGit(string $root, array $args): void
+{
+    $result = runProcess(array_merge(['git', '-C', $root], $args), $root);
+    checkSame(0, $result['exit'], 'The Git fixture command succeeds: ' . implode(' ', $args));
+}
+
+/** Only the mutation target is staged, so report-path checks keep seeing untracked files. */
+function mutationStage(string $root): void
+{
+    mutationGit($root, ['add', 'src/Price.php']);
 }
 
 /** @param list<string> $args */
@@ -284,171 +299,113 @@ putFile($interruptRoot, 'tests/price.test.php', <<<'PHP'
         }),
     ];
     PHP);
-$interruptOut = tempnam(sys_get_temp_dir(), 'kaly-interrupt-out-');
-$interruptErr = tempnam(sys_get_temp_dir(), 'kaly-interrupt-err-');
-check(is_string($interruptOut) && is_string($interruptErr), 'Interruption capture files can be created.');
-$interruptPipes = [];
-$interruptProcess = proc_open(
-    array_merge(
-        [PHP_BINARY, dirname(__DIR__, 2) . '/bin/kaly-tests'],
-        ['mutate', 'src/Price.php:7', 'tests/price.test.php'],
-    ),
-    [
-        0 => ['pipe', 'r'],
-        1 => ['file', $interruptOut, 'w'],
-        2 => ['file', $interruptErr, 'w'],
-    ],
-    $interruptPipes,
-    $interruptRoot,
-);
-check(is_resource($interruptProcess), 'Interrupted proof process can start.');
-if (isset($interruptPipes[0]) && is_resource($interruptPipes[0])) {
-    fclose($interruptPipes[0]);
-}
+/**
+ * Starts a slow proof and interrupts it while the source file is mutated.
+ *
+ * @return int Exit code reported for the interrupted process
+ */
+function mutationInterrupt(string $root, string $source, int $signal): int
+{
+    $null = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
+    $process = proc_open(
+        [PHP_BINARY, dirname(__DIR__, 2) . '/bin/kaly-tests', 'mutate', 'src/Price.php:7', 'tests/price.test.php'],
+        [0 => ['file', $null, 'r'], 1 => ['file', $null, 'w'], 2 => ['file', $null, 'w']],
+        $pipes,
+        $root,
+    );
+    check(is_resource($process), 'The proof process to interrupt can start.');
+    $observedMutation = false;
 
-$observedMutation = false;
-for ($i = 0; $i < 500; $i++) {
-    $current = file_get_contents($interruptRoot . '/src/Price.php');
-    if (is_string($current) && hash('sha256', $current) !== hash('sha256', $interruptSource)) {
-        $observedMutation = true;
-        break;
+    for ($i = 0; $i < 1000; $i++) {
+        $current = file_get_contents($root . '/src/Price.php');
+
+        if (is_string($current) && $current !== $source) {
+            $observedMutation = true;
+            break;
+        }
+
+        usleep(5000);
     }
-    usleep(5000);
+
+    check($observedMutation, 'The interrupted process reaches a real mutated source state.');
+    proc_terminate($process, $signal);
+    $exit = proc_close($process);
+    // The orphaned test run still reads the fixture for a moment.
+    usleep(600000);
+
+    return $exit;
 }
 
-check($observedMutation, 'The interrupted process reaches a real mutated source state.');
-proc_terminate($interruptProcess, 9);
-proc_close($interruptProcess);
-unlink($interruptOut);
-unlink($interruptErr);
-usleep(600000);
-
-check(is_file($interruptRoot . '/.kaly-tests/proof/transaction.json'), 'A real interruption leaves the recovery journal.');
-$interruptedJournal = readJson($interruptRoot . '/.kaly-tests/proof/transaction.json');
-checkSame(['version', 'file', 'originalHash', 'mutatedHash'], array_keys($interruptedJournal), 'The recovery journal contains only its minimal recovery contract.');
-checkSame('src/Price.php', $interruptedJournal['file'] ?? null, 'The recovery journal stores a workspace-relative source path.');
-$interruptedRecovery = mutationCli($interruptRoot, [
+mutationInterrupt($interruptRoot, $interruptSource, 9);
+$interruptedContents = file_get_contents($interruptRoot . '/src/Price.php');
+check($interruptedContents !== $interruptSource, 'A killed proof leaves its mutation in the workspace.');
+$afterInterruption = mutationCli($interruptRoot, [
     'mutate', 'src/Price.php:7',
     'tests/price.test.php',
 ]);
-checkSame(0, $interruptedRecovery['exit'], 'A real interrupted mutation process is recovered by the next invocation.');
-checkSame($interruptSource, file_get_contents($interruptRoot . '/src/Price.php'), 'Real interrupted recovery restores exact source bytes.');
+checkSame(2, $afterInterruption['exit'], 'A leftover mutation blocks the next proof.');
+checkContains('an interrupted proof may have left a mutation', $afterInterruption['stderr'], 'The refusal warns about a leftover mutation before suggesting to stage it.');
+checkSame($interruptedContents, file_get_contents($interruptRoot . '/src/Price.php'), 'The refused proof leaves the source untouched.');
+mutationGit($interruptRoot, ['checkout', '--', 'src/Price.php']);
+checkSame($interruptSource, file_get_contents($interruptRoot . '/src/Price.php'), 'Git restores the original source after a hard interruption.');
 
-[$recoveryRoot, $recoverySource] = mutationProject('kaly-mutation-recovery-', true);
-$mutated = str_replace('>= 100', '> 100', $recoverySource);
-$backup = $recoveryRoot . '/.kaly-tests/proof/original.bin';
-putFile($recoveryRoot, '.kaly-tests/proof/original.bin', $recoverySource);
-putFile($recoveryRoot, '.kaly-tests/proof/transaction.json', json_encode([
-    'version' => 1,
-    'file' => 'src/Price.php',
-    'originalHash' => hash('sha256', $recoverySource),
-    'mutatedHash' => hash('sha256', $mutated),
-], JSON_THROW_ON_ERROR));
-putFile($recoveryRoot, 'src/Price.php', $mutated);
-$recovery = mutationCli($recoveryRoot, [
-    'mutate', 'src/Price.php:7',
-    'tests/price.test.php',
-]);
+if (function_exists('pcntl_async_signals')) {
+    mutationInterrupt($interruptRoot, $interruptSource, SIGINT);
+    checkSame($interruptSource, file_get_contents($interruptRoot . '/src/Price.php'), 'Ctrl-C restores the original source.');
+}
 
-checkSame(0, $recovery['exit'], 'An interrupted mutation transaction is recovered before proving.');
-checkSame($recoverySource, file_get_contents($recoveryRoot . '/src/Price.php'), 'Interrupted recovery restores the original source byte for byte.');
-check(!is_file($recoveryRoot . '/.kaly-tests/proof/transaction.json'), 'Recovered transaction state is removed.');
+[$indexRoot, $indexSource] = mutationProject('kaly-mutation-index-', true);
+$indexArguments = ['mutate', 'src/Price.php:7', 'tests/price.test.php'];
+$editedSource = $indexSource . "// local edit\r\n";
+putFile($indexRoot, 'src/Price.php', $editedSource);
+$unstaged = mutationCli($indexRoot, $indexArguments);
+checkSame(2, $unstaged['exit'], 'A source with unstaged changes is refused.');
+checkContains('differs from the Git index', $unstaged['stderr'], 'The unstaged source refusal is explicit.');
+checkSame($editedSource, file_get_contents($indexRoot . '/src/Price.php'), 'A refused proof keeps the local edit.');
+mutationStage($indexRoot);
+$staged = mutationCli($indexRoot, $indexArguments);
+checkSame(0, $staged['exit'], 'A staged but uncommitted source can be proven while other files are untracked.');
+checkSame($editedSource, file_get_contents($indexRoot . '/src/Price.php'), 'The staged local edit is restored byte for byte.');
+mutationGit($indexRoot, ['rm', '--cached', '--quiet', 'src/Price.php']);
+checkSame(2, mutationCli($indexRoot, $indexArguments)['exit'], 'An untracked source is refused.');
+removeTree($indexRoot . '/.git');
+$withoutRepository = mutationCli($indexRoot, $indexArguments);
+checkSame(2, $withoutRepository['exit'], 'A workspace without Git is refused.');
+checkContains('requires a Git repository', $withoutRepository['stderr'], 'The missing repository is explicit.');
 
 [$conflictRoot, $conflictSource] = mutationProject('kaly-mutation-conflict-', true);
-$conflictMutation = str_replace('>= 100', '> 100', $conflictSource);
-$concurrent = $conflictMutation . "// concurrent\n";
-$conflictBackup = $conflictRoot . '/.kaly-tests/proof/original.bin';
-putFile($conflictRoot, '.kaly-tests/proof/original.bin', $conflictSource);
-putFile($conflictRoot, '.kaly-tests/proof/transaction.json', json_encode([
-    'version' => 1,
-    'file' => 'src/Price.php',
-    'originalHash' => hash('sha256', $conflictSource),
-    'mutatedHash' => hash('sha256', $conflictMutation),
-], JSON_THROW_ON_ERROR));
-putFile($conflictRoot, 'src/Price.php', $concurrent);
+putFile($conflictRoot, 'tests/price.test.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    use function Kaly\Tests\expect;
+    use function Kaly\Tests\test;
+
+    require_once dirname(__DIR__) . '/src/Price.php';
+
+    return [
+        test('edits the source while it is mutated', function (): void {
+            $source = dirname(__DIR__) . '/src/Price.php';
+
+            if (!str_contains((string) file_get_contents($source), '>= 100')) {
+                file_put_contents($source, '// concurrent', FILE_APPEND);
+            }
+
+            expect(isPremium(100))->toBeTrue();
+        }),
+    ];
+    PHP);
 $conflict = mutationCli($conflictRoot, [
     'mutate', 'src/Price.php:7',
     'tests/price.test.php',
 ]);
-
-checkSame(2, $conflict['exit'], 'A concurrent source modification stops the proof command.');
+$conflictContents = (string) file_get_contents($conflictRoot . '/src/Price.php');
+checkSame(1, $conflict['exit'], 'A concurrent source modification invalidates the proof.');
 checkContains('changed concurrently', $conflict['stderr'], 'Concurrent modification is explicit.');
-checkSame($concurrent, file_get_contents($conflictRoot . '/src/Price.php'), 'Concurrently modified source is never overwritten silently.');
-checkSame($conflictSource, file_get_contents($conflictBackup), 'The byte-exact backup remains available after a conflict.');
-
-[$hostileRoot, $hostileSource] = mutationProject('kaly-mutation-hostile-journal-', true);
-$hostileMutation = str_replace('>= 100', '> 100', $hostileSource);
-$hostileBackup = tempnam(sys_get_temp_dir(), 'kaly-hostile-backup-');
-check(is_string($hostileBackup), 'A hostile external backup fixture can be created.');
-file_put_contents($hostileBackup, $hostileSource);
-putFile($hostileRoot, '.kaly-tests/proof/transaction.json', json_encode([
-    'file' => $hostileRoot . '/src/Price.php',
-    'backup' => $hostileBackup,
-    'originalHash' => hash('sha256', $hostileSource),
-    'mutatedHash' => hash('sha256', $hostileMutation),
-], JSON_THROW_ON_ERROR));
-putFile($hostileRoot, 'src/Price.php', $hostileMutation);
-$hostile = mutationCli($hostileRoot, [
-    'mutate', 'src/Price.php:7',
-    'tests/price.test.php',
-]);
-
-checkSame(2, $hostile['exit'], 'A journal carrying a configurable backup path is invalid.');
-checkContains('journal is invalid', $hostile['stderr'], 'The invalid journal is explicit.');
-checkContains('restore the source manually', $hostile['stderr'], 'The invalid journal explains the manual intervention.');
-checkSame($hostileMutation, file_get_contents($hostileRoot . '/src/Price.php'), 'An invalid journal never mutates or restores the source.');
-checkSame($hostileSource, file_get_contents($hostileBackup), 'An invalid journal never reads or writes its injected backup path.');
-unlink($hostileBackup);
-
-foreach (['missing' => null, 'corrupted' => 'corrupted backup'] as $backupState => $backupContents) {
-    [$backupRoot, $backupSource] = mutationProject('kaly-mutation-' . $backupState . '-backup-', true);
-    $backupMutation = str_replace('>= 100', '> 100', $backupSource);
-
-    if ($backupContents !== null) {
-        putFile($backupRoot, '.kaly-tests/proof/original.bin', $backupContents);
-    }
-
-    putFile($backupRoot, '.kaly-tests/proof/transaction.json', json_encode([
-        'version' => 1,
-        'file' => 'src/Price.php',
-        'originalHash' => hash('sha256', $backupSource),
-        'mutatedHash' => hash('sha256', $backupMutation),
-    ], JSON_THROW_ON_ERROR));
-    putFile($backupRoot, 'src/Price.php', $backupMutation);
-    $backupResult = mutationCli($backupRoot, [
-        'mutate', 'src/Price.php:7',
-        'tests/price.test.php',
-    ]);
-
-    checkSame(2, $backupResult['exit'], 'A ' . $backupState . ' proof backup stops recovery.');
-    checkContains('proof backup is ' . $backupState, $backupResult['stderr'], 'A ' . $backupState . ' proof backup is explicit.');
-    checkSame($backupMutation, file_get_contents($backupRoot . '/src/Price.php'), 'A ' . $backupState . ' backup never overwrites the current source.');
-}
-
-if (PHP_OS_FAMILY !== 'Windows') {
-    [$symlinkRoot, $symlinkSource] = mutationProject('kaly-mutation-symlink-recovery-', true);
-    $externalRoot = makeTempDir('kaly-mutation-external-');
-    $externalFile = $externalRoot . '/Outside.php';
-    putFile($externalRoot, 'Outside.php', $symlinkSource);
-    check(symlink($externalFile, $symlinkRoot . '/src/Linked.php'), 'A workspace source symlink can be created.');
-    $symlinkMutation = str_replace('>= 100', '> 100', $symlinkSource);
-    file_put_contents($externalFile, $symlinkMutation);
-    putFile($symlinkRoot, '.kaly-tests/proof/original.bin', $symlinkSource);
-    putFile($symlinkRoot, '.kaly-tests/proof/transaction.json', json_encode([
-        'version' => 1,
-        'file' => 'src/Linked.php',
-        'originalHash' => hash('sha256', $symlinkSource),
-        'mutatedHash' => hash('sha256', $symlinkMutation),
-    ], JSON_THROW_ON_ERROR));
-    $symlinkRecovery = mutationCli($symlinkRoot, [
-        'mutate', 'src/Price.php:7',
-        'tests/price.test.php',
-    ]);
-
-    checkSame(2, $symlinkRecovery['exit'], 'Recovery refuses a source symlink escaping the workspace.');
-    checkContains('outside the workspace', $symlinkRecovery['stderr'], 'The workspace escape is explicit.');
-    checkSame($symlinkMutation, file_get_contents($externalFile), 'The escaping symlink target is never overwritten.');
-}
+check(str_ends_with($conflictContents, '// concurrent'), 'Concurrently modified source is never overwritten silently.');
+check(!str_contains($conflictContents, '>= 100'), 'The conflicting file is left exactly as found, for review with Git.');
+checkSame(1, substr_count($conflict['stdout'], 'INVALID · Line 7'), 'An unrestored source stops the remaining mutations.');
 
 [$technicalRoot] = mutationProject('kaly-mutation-technical-', false);
 putFile($technicalRoot, 'src/Price.php', <<<'PHP'
@@ -481,6 +438,7 @@ putFile($technicalRoot, 'tests/price.test.php', <<<'PHP'
         }),
     ];
     PHP);
+mutationStage($technicalRoot);
 $technical = mutationCli($technicalRoot, [
     'mutate', 'src/Price.php:7',
     'tests/price.test.php',
@@ -525,6 +483,7 @@ putFile($utf8BoundaryRoot, 'tests/price.test.php', <<<'PHP'
         }),
     ];
     PHP);
+mutationStage($utf8BoundaryRoot);
 $utf8Boundary = mutationCli($utf8BoundaryRoot, [
     'mutate', 'src/Price.php:7',
     'tests/price.test.php',
@@ -585,6 +544,7 @@ putFile($skipDriftRoot, 'tests/price.test.php', <<<'PHP'
         }),
     ];
     PHP);
+mutationStage($skipDriftRoot);
 $skipDrift = mutationCli($skipDriftRoot, [
     'mutate', 'src/Price.php:7',
     'tests/price.test.php',
@@ -641,6 +601,7 @@ putFile($timeoutRoot, 'tests/price.test.php', <<<'PHP'
         }),
     ];
     PHP);
+mutationStage($timeoutRoot);
 $timeout = mutationCli($timeoutRoot, [
     'mutate', 'src/Price.php:10',
     'tests/price.test.php',
@@ -675,6 +636,8 @@ if (PHP_OS_FAMILY !== 'Windows') {
     check($psPath !== null, 'The POSIX process listing utility is available.');
     check(mkdir($timeoutRoot . '/tools'), 'The isolated utility directory can be created.');
     check(symlink($psPath, $timeoutRoot . '/tools/ps'), 'The process listing utility can be isolated.');
+    $gitPath = trim(runProcess(['sh', '-c', 'command -v git'], $timeoutRoot)['stdout']);
+    check($gitPath !== '' && symlink($gitPath, $timeoutRoot . '/tools/git'), 'Git stays available without the kill utility.');
 
     $previousPath = getenv('PATH');
     putenv('PATH=' . $timeoutRoot . '/tools');

@@ -52,7 +52,6 @@ use const PHP_OS_FAMILY;
  */
 final class ProofRunner
 {
-    private readonly SourceTransaction $transaction;
     private readonly string $processToken;
 
     /**
@@ -62,10 +61,9 @@ final class ProofRunner
         private readonly string $root,
         private readonly string $binaryPath,
         private readonly array $runnerArgs,
-        ?SourceTransaction $transaction = null,
+        private readonly SourceTransaction $transaction,
         private readonly int $timeoutSeconds = 30,
     ) {
-        $this->transaction = $transaction ?? new SourceTransaction($root);
         $this->processToken = getmypid() . '-' . bin2hex(random_bytes(6));
     }
 
@@ -83,7 +81,6 @@ final class ProofRunner
             throw new InvalidArgumentException('Mutation proof requires a positive process timeout.');
         }
 
-        $this->transaction->acquire();
         $baseline = $this->executeTests($this->runnerArgs, 0);
 
         if ($progress !== null) {
@@ -112,7 +109,7 @@ final class ProofRunner
                     $progress('mutation', $result);
                 }
 
-                if ($this->transaction->hasActiveTransaction()) {
+                if ($this->transaction->hasActiveMutation()) {
                     // The mutation could not be restored safely. Continuing
                     // would make every following result meaningless.
                     $restorationVerified = false;
@@ -288,7 +285,7 @@ final class ProofRunner
     /** @param list<string> $args */
     private function executeTests(array $args, int $sequence): ProofEvidence
     {
-        $reportPath = $this->transaction->directory() . '/run-' . $this->processToken . '-' . $sequence . '.json';
+        $reportPath = $this->root . '/' . SourceTransaction::STATE_DIRECTORY . '/run-' . $this->processToken . '-' . $sequence . '.json';
         $this->removeFile($reportPath);
         $command = array_merge(
             [PHP_BINARY, '-d', 'opcache.enable_cli=0', $this->binaryPath],

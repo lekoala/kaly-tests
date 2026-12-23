@@ -7,6 +7,7 @@ namespace Kaly\Tests\Selection;
 use function array_merge;
 use function array_values;
 use function count;
+use function basename;
 use function dirname;
 use function explode;
 use function fclose;
@@ -109,6 +110,19 @@ final class GitChanges
         usort($files, static fn (string $left, string $right): int => $left <=> $right);
 
         return $files;
+    }
+
+    /**
+     * Whether the Git index holds the current content of one file, so that
+     * `git restore` can bring it back.
+     */
+    public function matchesIndex(string $file): bool
+    {
+        $directory = dirname($file);
+        $path = ':(literal)' . basename($file);
+
+        return $this->git(['ls-files', '--cached', '-z', '--', $path], $directory) !== ''
+            && $this->git(['diff', '--name-only', '-z', '--', $path], $directory) === '';
     }
 
     /**

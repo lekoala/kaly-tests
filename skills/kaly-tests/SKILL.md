@@ -75,6 +75,10 @@ after the test passes:
 php vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php
 ```
 
+The target file must match the Git index: stage it first with `git add`. If the
+command reports a difference, review `git diff` before staging, because a killed
+proof may have left a mutation in the file.
+
 Analyze `UNDETECTED` results before strengthening the test: they can be real
 gaps, equivalent mutations or intentionally unspecified behavior. Use
 `--require-detected` only when this regression is explicitly expected to kill

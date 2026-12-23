@@ -130,6 +130,10 @@ all generated mutations on that line, use strict mode:
 php vendor/bin/kaly-tests mutate src/Booking/Price.php:42 tests/Booking/Price.test.php --require-detected
 ```
 
+The target file must match the Git index: stage it first with `git add`. If the
+command reports a difference, review `git diff` before staging, because a killed
+proof may have left a mutation in the file.
+
 Do not turn the number of killed mutations into a project-wide score and do not
 mutate broad file ranges by default. Use this as targeted evidence while the
 workspace is not edited or served concurrently. See

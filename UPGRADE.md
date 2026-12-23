@@ -3,6 +3,16 @@
 Kaly Tests is experimental (`0.x`). This file records breaking changes that
 require action in consuming projects.
 
+## Unreleased — mutation proof requires Git
+
+`mutate` refuses a target file that is untracked or differs from the Git index.
+Run `git add` on that file first; the rest of the workspace may stay dirty. In
+CI, a normal checkout already satisfies this.
+
+The automatic recovery journal is gone. If a proof run by an earlier version was
+killed, restore the source before upgrading: run `mutate` once with that
+version, or copy `.kaly-tests/proof/original.bin` back over the source file.
+
 ## Unreleased — test catalogs removed
 
 The `catalog` command, `--catalog`, `--no-catalog`, `--require-complete` and

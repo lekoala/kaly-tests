@@ -243,9 +243,11 @@ Use this for server-rendered documents, forms, authentication and navigation; us
 ## Torture a regression test with targeted mutations
 
 When a boundary or regression test matters, ask whether it would notice small
-operator changes in the implementation line it protects:
+operator changes in the implementation line it protects. The target file must
+be staged or committed, so that Git can recover it if the run is killed:
 
 ```sh
+git add src/Price.php
 php vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php
 ```
 

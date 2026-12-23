@@ -244,15 +244,16 @@ by `--mutation-timeout` (default `30` seconds), terminates the direct runner
 and the visible timed-out process tree on a best-effort basis, restores the original
 source byte for byte and finishes with another baseline on the successful path. A run containing no
 passing behavioral case or a risky assertion-free case is invalid proof
-evidence. It acquires a proof lock in
-`.kaly-tests/proof` and journals enough state to recover an interrupted
-mutation on the next invocation. A concurrent source modification is never
-overwritten silently when the conflict is detected. Because unrelated tools do
-not acquire the proof lock, use mutation mode only with exclusive local access
-to the workspace.
+evidence. The mutation target must be identical to its version in the Git
+index, so that `git restore` can recover it after a hard interruption; other
+files may be dirty. A proof lock in `.kaly-tests/proof` excludes concurrent
+proofs. A concurrent source modification is never overwritten silently when the
+conflict is detected. Because unrelated tools do not acquire the proof lock, use
+mutation mode only with exclusive local access to the workspace.
 
-Nested executions always use fresh validation. `--changed`, the `plan`
-command, `--junit`, `--events` and the hidden worker mode are rejected in mutation mode. In this mode `--json=FILE` writes a `schemaVersion: 1`,
+Nested executions always use fresh validation. `--changed`, the `plan` command,
+`--junit`, `--events` and the hidden worker mode are rejected in mutation mode.
+In this mode `--json=FILE` writes a `schemaVersion: 1`,
 `kind: "mutation-proof"` document rather than an ordinary run document. Exit `0`
 means valid proof mechanics (plus no survivors in strict mode), exit `1` means
 invalid proof mechanics or a failed strict detection requirement, and exit `2`

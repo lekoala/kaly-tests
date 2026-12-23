@@ -22,6 +22,13 @@
   exact canonical identities, selection, JSON/JUnit reports and events are
   unchanged.
 
+- `mutate` now relies on Git instead of a private recovery journal: the target
+  file must be identical to its version in the Git index (`git add` is enough;
+  other files may be dirty). The original stays in memory and is restored after
+  every mutation, and on Ctrl-C when `pcntl` is available. After a hard
+  interruption, `git diff` shows the leftover mutation and `git restore`
+  removes it. Projects without Git can no longer use `mutate`.
+
 ### Removed
 
 - Markdown test catalogs: the `catalog` command, `--catalog`, `--no-catalog`,
