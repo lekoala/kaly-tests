@@ -153,35 +153,44 @@ declared once in `tests/resources.php` (or another file passed with
 
 declare(strict_types=1);
 
-use App\FrozenClock;
 use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\TestClock;
 
 return ResourceDefinitions::create()
-    ->factory(FrozenClock::class, static fn (): FrozenClock => new FrozenClock());
+    ->factory(
+        TestClock::class,
+        static fn (): TestClock => new TestClock(new DateTimeImmutable('2026-01-01T12:00:00Z')),
+    );
 ```
 
-`src/FrozenClock.php` is an application class under the `App\` namespace mapped
-to `src/`. The test file is complete:
+`TestClock` is provided by Kaly Tests as a deterministic PSR-20 clock; projects
+using it install the suggested `psr/clock` interface package. The test file is
+complete:
 
 ```php
 <?php
 
 declare(strict_types=1);
 
-use App\FrozenClock;
+use Kaly\Tests\Resource\TestClock;
 
 use function Kaly\Tests\expect;
 use function Kaly\Tests\test;
 
 return [
-    test('Frozen clock returns the fixed timestamp', function (FrozenClock $clock): void {
-        expect($clock->now())->toBe('2026-01-01 12:00:00');
+    test('The test clock advances explicitly', function (TestClock $clock): void {
+        expect($clock->now()->format('H:i'))->toBe('12:00');
+
+        $clock->advance(new DateInterval('PT2H'));
+
+        expect($clock->now()->format('H:i'))->toBe('14:00');
     }),
 ];
 ```
 
 The default file is optional; a suite without resources needs no
-`tests/resources.php`. See [Resources and isolation](resources.md).
+`tests/resources.php`. See [Resources and isolation](resources.md) and
+[Temporal tests](temporal-tests.md).
 
 ## Selection configuration
 

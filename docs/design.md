@@ -38,6 +38,9 @@ nature of a database, mailer, HTTP client or other resource.
   setup hooks or a service locator.
 - Two scopes instead of a database-specific hook system: expensive preparation
   can be shared while scenario isolation is expressed by resource composition.
+- Time as an ordinary explicit dependency: `TestClock` is a small resource
+  implementation composed by the project, never a rewrite of system time or of
+  the runner's real-time measurements and timeouts.
 - File/module selection instead of mandatory coverage or AST analysis: project
   conventions are cheap and can include non-PHP inputs. Unknown impact widens
   rather than narrows the run.

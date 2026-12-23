@@ -533,6 +533,10 @@ initial state, the operation, the expected result and any significant side
 effect in the body. Repeated explicit setup is acceptable when it keeps each
 scenario readable; do not add a helper only to shorten tests.
 
+When the service itself reads current time, do not mix explicit expected
+instants with hidden wall-clock time: inject PSR-20 `ClockInterface` and use
+`TestClock` to move time explicitly. See [Temporal tests](temporal-tests.md).
+
 Cover exact boundaries with named dataset cases rather than a separate helper
 or assertion vocabulary. For a deadline, test immediately before, exactly at
 and immediately after it, using the smallest step the value can represent. For

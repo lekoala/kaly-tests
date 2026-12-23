@@ -214,6 +214,7 @@ $install = runProcess($installCommand, $consumer);
 checkSame(0, $install['exit'], 'A consumer can install kaly-tests without development dependencies. ' . $install['stderr']);
 $installed = json_decode((string) file_get_contents($consumer . '/vendor/composer/installed.json'), true);
 $names = array_column($installed['packages'] ?? [], 'name');
+check(!in_array('psr/clock', $names, true), 'psr/clock is not installed as a mandatory dependency.');
 check(!in_array('psr/http-message', $names, true), 'psr/http-message is not installed as a mandatory dependency.');
 check(!in_array('symfony/browser-kit', $names, true), 'symfony/browser-kit is not installed as a mandatory dependency.');
 check(!in_array('symfony/dom-crawler', $names, true), 'symfony/dom-crawler is not installed as a mandatory dependency.');

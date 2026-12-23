@@ -15,13 +15,16 @@ Resources live in `tests/resources.php` by default (or the file passed with
 declare(strict_types=1);
 
 use App\Database;
-use App\FrozenClock;
 use App\TempDirectory;
 use Kaly\Tests\Resource\ResourceDefinitions;
 use Kaly\Tests\Resource\Scope;
+use Kaly\Tests\Resource\TestClock;
 
 return ResourceDefinitions::create()
-    ->factory(FrozenClock::class, static fn (): FrozenClock => new FrozenClock())
+    ->factory(
+        TestClock::class,
+        static fn (): TestClock => new TestClock(new DateTimeImmutable('2026-01-01T12:00:00Z')),
+    )
     ->factory(
         TempDirectory::class,
         static fn (): TempDirectory => new TempDirectory(),
@@ -36,8 +39,9 @@ return ResourceDefinitions::create()
     ->tag(Database::class, 'database');
 ```
 
-`FrozenClock`, `TempDirectory` and `Database` are placeholder application
-classes under `src/`; map `App\` to `src/` in Composer as shown in
+`TestClock` is provided by Kaly Tests and uses the suggested `psr/clock`
+interface package; `TempDirectory` and `Database` are placeholder application
+classes under `src/`. Map `App\` to `src/` in Composer as shown in
 [Getting started](getting-started.md).
 
 The exact signature is:
@@ -92,9 +96,9 @@ external analysis. A first-class callable gives the composition entry a
 symbolic identity (navigation, inspection, diff readability, and the
 `resourceFactories` provenance in plan JSON keeps its target method), while
 the composition file itself stays a thin declaration of the graph. A trivial
-factory — `static fn (): Clock => new FrozenClock()` — carries no such weight:
-keeping it anonymous next to its registration is clearer, not inferior. Name
-what structures, leave anonymous what is local.
+factory that only constructs a `TestClock` at its initial instant carries no
+such weight: keeping it anonymous next to its registration is clearer, not
+inferior. Name what structures, leave anonymous what is local.
 
 
 Tags propagate through the resource dependency graph. A test that requires a
@@ -134,6 +138,13 @@ A resource is acquired lazily, at the first case that requests it. An ignored or
 skipped test acquires nothing. Worker resources are released once after the last
 case, in reverse acquisition order. Test resources are released after every
 case, also in reverse acquisition order.
+
+## Temporal tests
+
+Kaly Tests provides `Kaly\Tests\Resource\TestClock`, a frozen PSR-20 clock whose
+time changes only through `set()` and `advance()`. Register it as a Test-scope
+resource and expose the same instance through `Psr\Clock\ClockInterface` for the
+application. See [Temporal tests](temporal-tests.md).
 
 ## Two kinds of database tests
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kaly\Tests\Examples;
 
 use DateTimeImmutable;
+use Psr\Clock\ClockInterface;
 
 use function array_filter;
 use function array_values;
@@ -14,7 +15,7 @@ final class InvitationService
 {
     public function __construct(
         private readonly InvitationRepository $repository,
-        private readonly Clock $clock,
+        private readonly ClockInterface $clock,
     ) {}
 
     public function create(string $email, ?DateTimeImmutable $expiresAt = null): Invitation

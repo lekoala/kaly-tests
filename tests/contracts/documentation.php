@@ -47,6 +47,7 @@ $design = documentationFile($root . '/docs/design.md');
 $gettingStarted = documentationFile($root . '/docs/getting-started.md');
 $publicApi = documentationFile($root . '/docs/public-api.md');
 $resources = documentationFile($root . '/docs/resources.md');
+$temporalTests = documentationFile($root . '/docs/temporal-tests.md');
 $selection = documentationFile($root . '/docs/selection.md');
 $webTesting = documentationFile($root . '/docs/web-testing.md');
 $releaseProcess = documentationFile($root . '/docs/release-process.md');
@@ -125,6 +126,10 @@ foreach (['| `run` or no command |', '| `plan` |', '| `mutate FILE:LINE` / `muta
 }
 documentationCheck(str_contains($resources, 'Definitions::factory()'), 'Resources documentation contrasts kaly-di factory invocation.');
 documentationCheck(str_contains($resources, 'must be registered too, except for'), 'Resources documentation excludes runtime contexts from the registration requirement.');
+foreach (['## Installation', '## API', '## Composition', '## Example', 'psr/clock', 'Scope::Test', 'real time'] as $required) {
+    documentationCheck(str_contains($temporalTests, $required), 'Temporal documentation keeps section or contract: ' . $required);
+}
+documentationCheck(str_contains($publicApi, '`TestClock` | `Kaly\\Tests\\Resource`'), 'Public API documents TestClock.');
 documentationCheck(str_contains($resources, 'runtime-provided `RunContext` and `WorkerContext`'), 'Resources documentation names the runtime-provided context types.');
 documentationCheck(str_contains($publicApi, 'does not receive the application container'), 'Public API documents resource factory invocation.');
 documentationCheck(!str_contains($webTesting, 'bootForTests'), 'Web testing documentation does not use a hypothetical bootForTests method.');
@@ -163,6 +168,9 @@ documentationCheck(str_contains($composerJson, '"php": "^8.3"'), 'Composer requi
 documentationCheck(!str_contains($composerJson, '"scripts"'), 'Composer no longer owns repository task orchestration.');
 $composerConfig = json_decode($composerJson, true);
 documentationCheck(is_array($composerConfig), 'Composer configuration is valid JSON.');
+documentationCheck(isset($composerConfig['suggest']['psr/clock']), 'Composer keeps psr/clock as an optional suggestion.');
+documentationCheck(isset($composerConfig['require-dev']['psr/clock']), 'Composer installs psr/clock for repository validation.');
+documentationCheck(!isset($composerConfig['require']['psr/clock']), 'Composer does not make psr/clock mandatory.');
 $composerArchiveExclude = $composerConfig['archive']['exclude'] ?? null;
 documentationCheck(is_array($composerArchiveExclude), 'Composer archive exclusions use the effective archive configuration.');
 $gitattributeRules = [];

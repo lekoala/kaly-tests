@@ -2,17 +2,21 @@
 
 declare(strict_types=1);
 
-use Kaly\Tests\Examples\FrozenClock;
 use Kaly\Tests\Examples\Renderer;
 use Kaly\Tests\Examples\TempDirectory;
 use Kaly\Tests\Examples\UserView;
+use Kaly\Tests\Resource\TestClock;
 
 use function Kaly\Tests\expect;
 use function Kaly\Tests\test;
 
 return [
-    test('Frozen clock returns the fixed timestamp', function (FrozenClock $clock): void {
-        expect($clock->now())->toBe('2026-01-01 12:00:00');
+    test('Test clock starts frozen and advances explicitly', function (TestClock $clock): void {
+        expect($clock->now()->format('Y-m-d\\TH:i:sP'))->toBe('2026-01-01T12:00:00+00:00');
+
+        $clock->advance(new DateInterval('PT2H'));
+
+        expect($clock->now()->format('Y-m-d\\TH:i:sP'))->toBe('2026-01-01T14:00:00+00:00');
     }),
 
     test('Temporary directory receives a file', function (TempDirectory $directory): void {

@@ -10,7 +10,7 @@ dependency. A consuming project defines its own resources and test classes.
 composer install
 
 # The invitation domain used by the README: a real service, explicit
-# composition, test-scoped storage and worker-scoped immutable state.
+# composition, test-scoped storage and a manipulable test-scoped clock.
 php bin/kaly-tests --tests=examples/invitations
 php bin/kaly-tests --tests=examples/invitations --workers=4
 php bin/kaly-tests plan --tests=examples/invitations --changed
