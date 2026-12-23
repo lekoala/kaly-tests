@@ -22,8 +22,8 @@ use Kaly\Tests\Reporting\EventStream;
 use Kaly\Tests\Reporting\JsonPlanReporter;
 use Kaly\Tests\Reporting\JsonReporter;
 use Kaly\Tests\Reporting\JUnitReporter;
+use Kaly\Tests\Reporting\LiveProgress;
 use Kaly\Tests\Reporting\OutputPathGuard;
-use Kaly\Tests\Reporting\ProgressReporter;
 use Kaly\Tests\Reporting\PlanReporter;
 use Kaly\Tests\Reporting\TextReporter;
 use Kaly\Tests\Reporting\VisibleText;
@@ -110,7 +110,6 @@ use const STDOUT;
  *   workerTimeout: int,
  *   workerDir: ?string,
  *   events: ?string,
- *   progress: bool,
  *   target: ?string,
  *   targetLine: ?int,
  *   id: ?string,
@@ -556,16 +555,19 @@ final class Application
             }
         }
 
-        $progress = $options['progress']
-            ? new ProgressReporter(count($expectedIds), $options['workers'])
-            : null;
-        $recordCaseStart = $eventStream === null ? null : function (string $id, int $workerId) use ($eventStream): void {
-            $eventStream->emit('case:start', [
+        $live = $this->isAnsiTerminal(STDERR) ? new LiveProgress(count($expectedIds)) : null;
+        $parallel = $options['workers'] > 1;
+        $recordCaseStart = $eventStream === null && $live === null ? null : function (string $id, int $workerId) use ($eventStream, $live, $parallel): void {
+            $eventStream?->emit('case:start', [
                 'id' => $id,
                 'workerId' => $workerId,
             ]);
+
+            if (!$parallel) {
+                $live?->draw($id);
+            }
         };
-        $recordCaseResult = $eventStream === null && $progress === null ? null : function (TestResult $case) use ($eventStream, $progress): void {
+        $recordCaseResult = $eventStream === null && $live === null ? null : function (TestResult $case) use ($eventStream, $live, $parallel): void {
             $eventStream?->emit('case:result', [
                 'id' => $case->id,
                 'status' => $case->status->value,
@@ -577,7 +579,11 @@ final class Application
                 'definitionLocation' => JsonReporter::normalizeLocation($case->definitionLocation, $this->root),
                 'callbackLocation' => JsonReporter::normalizeLocation($case->callbackLocation, $this->root),
             ]);
-            $progress?->caseResult($case);
+            $live?->caseResult($case);
+
+            if ($parallel) {
+                $live?->draw();
+            }
         };
         $recordWorkerError = $eventStream === null ? null : function (string $id, string $message, ?int $workerId) use ($eventStream): void {
             $eventStream->emit('worker:error', [
@@ -587,15 +593,16 @@ final class Application
             ]);
         };
 
-        $progress?->start();
+        $live?->draw();
 
         $executionStartedAt = hrtime(true);
         $this->executionIncomplete = true;
 
         if (!$this->shutdownGuardRegistered) {
             $this->shutdownGuardRegistered = true;
-            register_shutdown_function(function (): void {
+            register_shutdown_function(function () use ($live): void {
                 if ($this->executionIncomplete) {
+                    $live?->abandon();
                     fwrite(STDERR, "kaly-tests: test execution exited before completion; the run is incomplete.
 ");
                     exit(1);
@@ -636,6 +643,7 @@ final class Application
             }
         } finally {
             $this->executionIncomplete = false;
+            $live?->erase();
         }
 
         $executionMs = (hrtime(true) - $executionStartedAt) / 1_000_000;
@@ -653,8 +661,6 @@ final class Application
             $raw->workers,
             $raw->resourceStats,
         );
-
-        $progress?->finish(count($result->missingIds()));
 
         $phases = [
             'selectionMs' => $selectionMs,
@@ -738,7 +744,6 @@ final class Application
      *   workerTimeout: int,
      *   workerDir: ?string,
      *   events: ?string,
-     *   progress: bool,
      *   target: ?string,
      *   targetLine: ?int,
      *   id: ?string,
@@ -773,7 +778,6 @@ final class Application
             'workerTimeout' => WorkerPool::DEFAULT_WORKER_TIMEOUT,
             'workerDir' => null,
             'events' => null,
-            'progress' => false,
             'target' => null,
             'targetLine' => null,
             'id' => null,
@@ -880,11 +884,6 @@ final class Application
                 continue;
             }
 
-            if ($argument === '--progress') {
-                $options['progress'] = true;
-                continue;
-            }
-
             if (str_starts_with($argument, '--slowest=')) {
                 $options['slowest'] = $this->intValue($argument, 10, '--slowest', 0);
                 $options['slowestExplicit'] = true;
@@ -952,7 +951,6 @@ final class Application
             foreach ([
                 '--junit' => $options['junit'] !== null,
                 '--events' => $options['events'] !== null,
-                '--progress' => $options['progress'],
                 '--workers' => $options['workersExplicit'],
                 '--worker-timeout' => $options['workerTimeoutExplicit'],
                 '--worker' => $options['workerDir'] !== null,
@@ -2025,12 +2023,18 @@ final class Application
             return true;
         }
 
-        if (getenv('TERM') === 'dumb' || !stream_isatty(STDOUT)) {
+        return $this->isAnsiTerminal(STDOUT);
+    }
+
+    /** @param resource $stream */
+    private function isAnsiTerminal(mixed $stream): bool
+    {
+        if (getenv('TERM') === 'dumb' || !stream_isatty($stream)) {
             return false;
         }
 
         if (function_exists('sapi_windows_vt100_support')) {
-            return sapi_windows_vt100_support(STDOUT);
+            return sapi_windows_vt100_support($stream);
         }
 
         return true;
@@ -2060,14 +2064,13 @@ Usage:
   --json=FILE           Write a JSON report (a plan document with the plan command)
   --junit=FILE          Write a JUnit XML report
   --events=FILE         Write streaming NDJSON execution events
-  --progress            Write throttled progress to stderr
   --slowest=N           Display up to N slowest cases/resources (default: 5, 0 disables)
   --slowest-ms=N        Minimum duration shown in performance sections (default: 100, 0 disables)
   --bootstrap=FILE      Load a project bootstrap before discovery
   --help                Show this help
 
 Plan inspection accepts composition and selection options plus --json; it
-rejects execution reports, events, progress and worker configuration.
+rejects execution reports, events and worker configuration.
 
 TEXT;
     }

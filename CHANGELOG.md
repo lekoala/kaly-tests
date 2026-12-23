@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- A self-updating status line on an interactive stderr shows progress, failure
+  counts and, in sequential runs, the case being executed. It is erased before
+  the report, unless a test wrote directly to the terminal, and is never
+  written to a redirected or piped stderr.
+
 ### Changed
 
 - The end of the text report is now sufficient on its own. Failed, error and
@@ -15,6 +22,11 @@
   `Resource costs` sections. The JSON document still contains every timing.
 - Mutation proof details show the first failing case instead of the beginning
   of the runner output.
+
+### Removed
+
+- `--progress`. The live status line replaces it on a terminal, and
+  `--events=FILE` remains the way to follow a run whose output is redirected.
 
 ### Fixed
 

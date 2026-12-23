@@ -195,11 +195,9 @@ writeBasicFixture($root);
 foreach ([[], ['--workers=2']] as $index => $modeArgs) {
     $parallel = in_array('--workers=2', $modeArgs, true);
     $path = $root . '/events-' . $index . '.ndjson';
-    $result = runCli($root, array_merge($modeArgs, ['--events=' . $path, '--progress']));
+    $result = runCli($root, array_merge($modeArgs, ['--events=' . $path]));
     checkSame(1, $result['exit'], 'Mixed-outcome run exits 1.');
     check(str_contains($result['stdout'], 'FAILED'), 'Text reporting stays on stdout.');
-    check(str_contains($result['stderr'], 'Running 4 case(s)'), 'Progress announces total work on stderr.');
-    check(str_contains($result['stderr'], '1 passed, 1 failed, 1 errors, 1 skipped, 0 risky'), 'Progress distinguishes outcome categories.');
     $events = readEvents($path);
     checkSame(1, count(eventsOfType($events, 'run:start')), 'Run starts exactly once.');
     checkSame(1, count(eventsOfType($events, 'selection:complete')), 'Selection completion is represented once.');
@@ -338,13 +336,12 @@ return [
     }),
 ];
 PHP_FIXTURE);
-$cleanup = runCli($cleanupRoot, ['--workers=2', '--events=cleanup.ndjson', '--progress']);
+$cleanup = runCli($cleanupRoot, ['--workers=2', '--events=cleanup.ndjson']);
 checkSame(1, $cleanup['exit'], 'Worker cleanup failure after green cases fails the run.');
 $cleanupEvents = readEvents($cleanupRoot . '/cleanup.ndjson');
 checkSame(1, count(eventsOfType($cleanupEvents, 'case:result')), 'Cleanup fixture completes its case before worker teardown.');
 check(eventsOfType($cleanupEvents, 'worker:error') !== [], 'Worker cleanup failure emits worker:error.');
 checkSame(1, eventsOfType($cleanupEvents, 'run:finish')[0]['runtimeErrors'] ?? null, 'Run finish counts worker cleanup diagnostics.');
-check(str_contains($cleanup['stderr'], '1 passed'), 'Progress reflects the completed case before cleanup failure.');
 
 // Output-path collisions and unwritable streams fail explicitly before a run is advertised complete.
 putFile($root, 'same.json', '{}');
@@ -483,10 +480,111 @@ PHP_FIXTURE);
     checkSame($zInputBefore, file_get_contents($unreadableRoot . '/tests/z-input.test.php'), 'The readable test input remains byte-for-byte unchanged.');
 }
 
-// Without opt-in flags, stdout/stderr contracts remain unchanged: no progress lines or event file.
+// Without opt-in flags, stdout/stderr contracts remain unchanged: no status line or event file.
 $default = runCli($root, []);
 checkSame(1, $default['exit'], 'Default mixed run behavior is unchanged.');
-check(!str_contains($default['stderr'], 'passed,'), 'Progress is disabled by default.');
+checkSame('', $default['stderr'], 'A redirected stderr stays empty.');
 check(!is_file($root . '/events.ndjson'), 'No implicit event stream is written.');
+
+checkSame(2, runCli($root, ['--progress'])['exit'], 'The removed --progress option is rejected.');
+
+/**
+ * Runs the CLI with a pseudo-terminal as stderr only.
+ *
+ * @param list<string> $args
+ * @return array{exit: int, stdout: string, terminal: string}|null null when PHP cannot allocate one
+ */
+function runCliOnTerminal(string $root, array $args, string $term = 'xterm'): ?array
+{
+    if (PHP_OS_FAMILY === 'Windows') {
+        return null;
+    }
+
+    $stdoutFile = $root . '/terminal-stdout.txt';
+    $environment = array_merge(getenv(), ['TERM' => $term]);
+    set_error_handler(static fn (): bool => true);
+
+    try {
+        $process = proc_open(
+            [PHP_BINARY, dirname(__DIR__, 2) . '/bin/kaly-tests', ...$args],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['file', $stdoutFile, 'w'], 2 => ['pty']],
+            $pipes,
+            $root,
+            $environment,
+        );
+
+        if (!is_resource($process)) {
+            return null;
+        }
+
+        $terminal = '';
+
+        // Linux reports the closed pseudo-terminal as a read error, not as EOF.
+        while (($chunk = fread($pipes[2], 8192)) !== false && $chunk !== '') {
+            $terminal .= $chunk;
+        }
+
+        fclose($pipes[2]);
+
+        return [
+            'exit' => proc_close($process),
+            'stdout' => (string) file_get_contents($stdoutFile),
+            'terminal' => str_replace("\r\n", "\n", $terminal),
+        ];
+    } finally {
+        restore_error_handler();
+    }
+}
+
+$terminalRoot = makeTempDir('kaly-events-terminal-');
+putFile($terminalRoot, 'tests/case.test.php', <<<'PHP_FIXTURE'
+<?php
+declare(strict_types=1);
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+return [
+    test('first', function (): void { expect(1)->toBe(2); }),
+    test('second', function (): void { expect(1)->toBe(1); }),
+];
+PHP_FIXTURE);
+$live = runCliOnTerminal($terminalRoot, []);
+
+if ($live === null) {
+    echo "Live status probe skipped: pseudo-terminals are unavailable.\n";
+} else {
+    $eraseLine = "\r\033[K";
+    $frame = static fn (string $text): string => $eraseLine . "\033[?7l" . $text . "\033[?7h";
+    checkSame(1, $live['exit'], 'The live status line preserves the exit code.');
+    checkSame(
+        $frame('[0/2] 0%')
+            . $frame("[0/2] 0% \u{00B7} tests/case.test.php::first")
+            . $frame("[1/2] 50%, 1 failed \u{00B7} tests/case.test.php::second")
+            . $eraseLine,
+        $live['terminal'],
+        'The status line names the running case, counts failures and is erased before the report.',
+    );
+    check(!str_contains($live['stdout'], "\033["), 'The live status line never reaches stdout.');
+
+    $liveParallel = runCliOnTerminal($terminalRoot, ['--workers=2']);
+    check(str_ends_with($liveParallel['terminal'] ?? '', $frame('[2/2] 100%, 1 failed') . $eraseLine), 'Parallel progress ends complete and is erased.');
+    check(!str_contains($liveParallel['terminal'] ?? '', 'case.test.php'), 'Parallel progress names no single running case.');
+
+    checkSame('', runCliOnTerminal($terminalRoot, [], 'dumb')['terminal'] ?? null, 'A dumb terminal receives no control sequence.');
+
+    putFile($terminalRoot, 'tests/case.test.php', <<<'PHP_FIXTURE'
+    <?php
+    declare(strict_types=1);
+
+    return [\Kaly\Tests\test('exits', function (): void { exit(0); })];
+    PHP_FIXTURE);
+    $aborted = runCliOnTerminal($terminalRoot, []);
+    checkSame(1, $aborted['exit'] ?? null, 'An aborted run on a terminal still fails.');
+    check(
+        str_ends_with($aborted['terminal'] ?? '', "tests/case.test.php::exits\033[?7h\nkaly-tests: test execution exited before completion; the run is incomplete.\n"),
+        'An aborted run leaves the interrupted case visible.',
+    );
+}
 
 completeContractHarness('events');
