@@ -403,12 +403,15 @@ checkContains('requires a Git repository', $withoutRepository['stderr'], 'The mi
 
 [$eolRoot, $eolSource] = mutationProject('kaly-mutation-eol-', true);
 putFile($eolRoot, '.gitattributes', "*.php text\n");
+// Keep the checkout conversion deterministic instead of inheriting the host's
+// native line ending. LF conversion cannot restore this CRLF fixture exactly.
+mutationGit($eolRoot, ['config', 'core.eol', 'lf']);
 mutationGit($eolRoot, ['add', '--renormalize', 'src/Price.php']);
 $normalizedEol = mutationCli($eolRoot, $indexArguments);
 checkSame(2, $normalizedEol['exit'], 'A source whose line endings differ from its indexed blob is refused.');
 checkContains('recoverable byte for byte', $normalizedEol['stderr'], 'The byte-exact recovery refusal is explicit.');
 checkSame($eolSource, file_get_contents($eolRoot . '/src/Price.php'), 'Line-ending normalization never rewrites the worktree source.');
-mutationGit($eolRoot, ['config', 'core.autocrlf', 'true']);
+mutationGit($eolRoot, ['config', 'core.eol', 'crlf']);
 $recoverableEol = mutationCli($eolRoot, $indexArguments);
 checkSame(0, $recoverableEol['exit'], 'Line endings restored by the active Git conversion remain provable.');
 checkSame($eolSource, file_get_contents($eolRoot . '/src/Price.php'), 'A converted CRLF source is restored byte for byte.');
