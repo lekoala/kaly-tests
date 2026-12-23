@@ -123,15 +123,15 @@ final class OutputPathGuard
 
         if (TestFile::isTest($absolute)) {
             throw new InvalidArgumentException(sprintf(
-                '%s would overwrite the test file %s. Choose another report path.',
+                '%s cannot use the test file path %s. Choose another report path.',
                 $option,
                 $absolute,
             ));
         }
 
-        if (is_file($canonicalOutputPath) && TestFile::isTest($canonicalOutputPath)) {
+        if (TestFile::isTest($canonicalOutputPath)) {
             throw new InvalidArgumentException(sprintf(
-                '%s would overwrite the test file %s. Choose another report path.',
+                '%s cannot use the test file path %s. Choose another report path.',
                 $option,
                 $canonicalOutputPath,
             ));

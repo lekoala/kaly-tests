@@ -939,6 +939,43 @@ if (PHP_OS_FAMILY !== 'Windows') {
     checkSame(2, $overwriteConventionAlias['exit'], 'The mutation report cannot use a test-convention alias.');
     checkContains('test file', $overwriteConventionAlias['stderr'], 'The convention-named alias collision is explicit.');
     checkSame($loaderBefore, file_get_contents($conventionAliasRoot . '/support/loader.inc'), 'A rejected mutation report leaves the aliased loader unchanged.');
+
+    [$danglingAliasRoot] = mutationProject('kaly-mutation-dangling-report-', true);
+    putFile($danglingAliasRoot, 'selection.php', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        use Kaly\Tests\Selection\SelectionConfig;
+
+        return SelectionConfig::create()->tests('spec');
+        PHP);
+    putFile($danglingAliasRoot, 'spec/service.test.php', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        use function Kaly\Tests\expect;
+        use function Kaly\Tests\test;
+
+        require_once dirname(__DIR__) . '/src/Price.php';
+
+        return test('boundary', static function (): void {
+            expect(isPremium(100))->toBeTrue();
+            expect(isPremium(99))->toBeFalse();
+        });
+        PHP);
+    check(symlink('spec/generated.test.php', $danglingAliasRoot . '/report.json'), 'The dangling report alias fixture is created.');
+    $overwriteDanglingAlias = mutationCli($danglingAliasRoot, [
+        'mutate', 'src/Price.php:7',
+        '--filter=/boundary/',
+        '--selection=selection.php',
+        '--json=report.json',
+    ]);
+
+    checkSame(2, $overwriteDanglingAlias['exit'], 'The mutation report cannot create a test file through a dangling alias.');
+    checkContains('test file', $overwriteDanglingAlias['stderr'], 'The dangling alias collision is explicit.');
+    check(!file_exists($danglingAliasRoot . '/spec/generated.test.php'), 'A rejected mutation report does not create the aliased test file.');
 }
 
 checkSame(2, $overwriteTarget['exit'], 'The mutation report cannot overwrite the mutation target.');
