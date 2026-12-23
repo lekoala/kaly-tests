@@ -106,12 +106,23 @@ function putFile(string $root, string $relative, string $contents): string
 
 /**
  * @param array<int, string>|string $command
+ * @param array<string, string> $environment
  * @return array{exit: int, stdout: string, stderr: string}
  */
-function runProcess(array|string $command, string $cwd): array
+function runProcess(array|string $command, string $cwd, array $environment = []): array
 {
+    $processEnvironment = null;
+
+    if ($environment !== []) {
+        $processEnvironment = getenv();
+
+        foreach ($environment as $name => $value) {
+            $processEnvironment[$name] = $value;
+        }
+    }
+
     try {
-        return run_process($command, $cwd);
+        return run_process($command, $cwd, $processEnvironment);
     } catch (RuntimeException $exception) {
         fwrite(STDERR, 'FAIL: ' . $exception->getMessage() . "\n");
         exit(1);

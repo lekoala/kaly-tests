@@ -59,10 +59,13 @@ function mutationProject(string $prefix, bool $strong): array
     return [$root, $source];
 }
 
-/** @param list<string> $args */
-function mutationGit(string $root, array $args): void
+/**
+ * @param list<string> $args
+ * @param array<string, string> $environment
+ */
+function mutationGit(string $root, array $args, array $environment = []): void
 {
-    $result = runProcess(array_merge(['git', '-C', $root], $args), $root);
+    $result = runProcess(array_merge(['git', '-C', $root], $args), $root, $environment);
     checkSame(0, $result['exit'], 'The Git fixture command succeeds: ' . implode(' ', $args));
 }
 
@@ -72,13 +75,16 @@ function mutationStage(string $root): void
     mutationGit($root, ['add', 'src/Price.php']);
 }
 
-/** @param list<string> $args */
-function mutationCli(string $root, array $args): array
+/**
+ * @param list<string> $args
+ * @param array<string, string> $environment
+ */
+function mutationCli(string $root, array $args, array $environment = []): array
 {
     return runProcess(array_merge(
         [PHP_BINARY, dirname(__DIR__, 2) . '/bin/kaly-tests'],
         $args,
-    ), $root);
+    ), $root, $environment);
 }
 
 function mutationProcessExists(int $pid): bool
@@ -400,6 +406,21 @@ removeTree($indexRoot . '/.git');
 $withoutRepository = mutationCli($indexRoot, $indexArguments);
 checkSame(2, $withoutRepository['exit'], 'A workspace without Git is refused.');
 checkContains('requires a Git repository', $withoutRepository['stderr'], 'The missing repository is explicit.');
+
+[$alternateRoot, $alternateOriginal] = mutationProject('kaly-mutation-alternate-index-', true);
+$alternateSource = $alternateOriginal . "// alternate index\n";
+putFile($alternateRoot, 'src/Price.php', $alternateSource);
+$alternateIndex = $alternateRoot . '/.git/alternate-index';
+check(copy($alternateRoot . '/.git/index', $alternateIndex), 'The alternate Git index fixture can be created.');
+$alternateEnvironment = ['GIT_INDEX_FILE' => $alternateIndex];
+mutationGit($alternateRoot, ['add', 'src/Price.php'], $alternateEnvironment);
+$alternateProof = mutationCli($alternateRoot, $indexArguments, $alternateEnvironment);
+checkSame(0, $alternateProof['exit'], 'Recovery validation uses the alternate index selected by GIT_INDEX_FILE.');
+checkSame($alternateSource, file_get_contents($alternateRoot . '/src/Price.php'), 'An alternate-index proof restores the staged source byte for byte.');
+putFile($alternateRoot, 'src/Price.php', $alternateOriginal);
+$mismatchedAlternate = mutationCli($alternateRoot, $indexArguments, $alternateEnvironment);
+checkSame(2, $mismatchedAlternate['exit'], 'The default index cannot validate bytes missing from the alternate index.');
+checkSame($alternateOriginal, file_get_contents($alternateRoot . '/src/Price.php'), 'A mismatched alternate-index refusal keeps the source untouched.');
 
 [$eolRoot, $eolSource] = mutationProject('kaly-mutation-eol-', true);
 putFile($eolRoot, '.gitattributes', "*.php text\n");

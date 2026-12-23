@@ -15,6 +15,7 @@ use function file_get_contents;
 use function getenv;
 use function hrtime;
 use function implode;
+use function in_array;
 use function is_dir;
 use function is_file;
 use function is_resource;
@@ -125,11 +126,12 @@ final class GitChanges
     {
         $directory = dirname($file);
         $path = ':(literal)' . basename($file);
+        $preservedEnvironment = ['GIT_INDEX_FILE'];
         $entries = $this->nulSeparatedTokens(
-            $this->git(['ls-files', '--cached', '--stage', '-z', '--', $path], $directory),
+            $this->git(['ls-files', '--cached', '--stage', '-z', '--', $path], $directory, $preservedEnvironment),
         );
         $flaggedEntries = $this->nulSeparatedTokens(
-            $this->git(['ls-files', '-v', '-z', '--', $path], $directory),
+            $this->git(['ls-files', '-v', '-z', '--', $path], $directory, $preservedEnvironment),
         );
 
         if (count($entries) !== 1 || count($flaggedEntries) !== 1) {
@@ -149,9 +151,9 @@ final class GitChanges
             return false;
         }
 
-        $repository = trim($this->git(['rev-parse', '--show-toplevel'], $directory));
+        $repository = trim($this->git(['rev-parse', '--show-toplevel'], $directory, $preservedEnvironment));
         $checkout = $this->nulSeparatedTokens(
-            $this->git(['checkout-index', '--temp', '--force', '-z', '--', basename($file)], $directory),
+            $this->git(['checkout-index', '--temp', '--force', '-z', '--', basename($file)], $directory, $preservedEnvironment),
         );
 
         if ($repository === '' || count($checkout) !== 1) {
@@ -417,12 +419,19 @@ final class GitChanges
         return $unique;
     }
 
-    /** @return array<string, string>|null */
-    private function repositoryIsolatedEnvironment(): ?array
+    /**
+     * @param list<string> $preservedEnvironment
+     * @return array<string, string>|null
+     */
+    private function repositoryIsolatedEnvironment(array $preservedEnvironment = []): ?array
     {
         $environment = getenv();
 
         foreach (['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GIT_PREFIX', 'GIT_EXTERNAL_DIFF'] as $name) {
+            if (in_array($name, $preservedEnvironment, true)) {
+                continue;
+            }
+
             unset($environment[$name]);
         }
 
@@ -432,8 +441,11 @@ final class GitChanges
         return $environment;
     }
 
-    /** @param list<string> $arguments */
-    private function git(array $arguments, string $root): string
+    /**
+     * @param list<string> $arguments
+     * @param list<string> $preservedEnvironment
+     */
+    private function git(array $arguments, string $root, array $preservedEnvironment = []): string
     {
         $command = array_merge(
             [
@@ -469,7 +481,7 @@ final class GitChanges
                 [1 => ['file', $stdoutFile, 'w'], 2 => ['file', $errorFile, 'w']],
                 $pipes,
                 null,
-                $this->repositoryIsolatedEnvironment(),
+                $this->repositoryIsolatedEnvironment($preservedEnvironment),
             );
 
             if (!is_resource($process)) {
