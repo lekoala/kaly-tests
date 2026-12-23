@@ -2137,11 +2137,15 @@ $plan = cli(['plan', '--tests=examples/resources']);
 checkSame(0, $plan['exit'], 'CLI plan exits successfully.');
 check(str_contains($plan['stdout'], 'Price includes VAT'), 'CLI plan lists definitions.');
 
+$temporal = cli(['--tests=examples/invitations', '--workers=2']);
+checkSame(0, $temporal['exit'], 'The temporal invitation example succeeds in parallel workers. ' . $temporal['stderr']);
+check(str_contains($temporal['stdout'], 'InvitationExpiresAfterSevenDays'), 'The temporal example advances the composed test clock.');
+
 $planJsonPath = tempnam(sys_get_temp_dir(), 'kaly-plan-') . '.json';
 $planJsonRun = cli(['plan', '--tests=examples/resources', '--json=' . $planJsonPath]);
 checkSame(0, $planJsonRun['exit'], 'CLI plan --json exits successfully.');
 $planJson = json_decode((string) file_get_contents($planJsonPath), true);
-$clockFactory = $planJson['resourceFactories'][\Kaly\Tests\Examples\FrozenClock::class] ?? null;
+$clockFactory = $planJson['resourceFactories'][\Kaly\Tests\Resource\TestClock::class] ?? null;
 checkSame('closure', $clockFactory['kind'] ?? null, 'Plan JSON exposes the factory provenance kind.');
 check(str_ends_with(str_replace('\\', '/', (string) ($clockFactory['file'] ?? '')), 'examples/resources/resources.php'), 'Plan JSON locates the factory declaration file.');
 check(is_int($clockFactory['line'] ?? null), 'Plan JSON locates the factory declaration line.');

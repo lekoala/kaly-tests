@@ -3,15 +3,18 @@
 declare(strict_types=1);
 
 use Kaly\Tests\Examples\FakeDatabase;
-use Kaly\Tests\Examples\FrozenClock;
 use Kaly\Tests\Examples\PriceCalculator;
 use Kaly\Tests\Examples\Renderer;
 use Kaly\Tests\Examples\TempDirectory;
 use Kaly\Tests\Resource\ResourceDefinitions;
+use Kaly\Tests\Resource\TestClock;
 
 return ResourceDefinitions::create()
     ->factory(PriceCalculator::class, static fn (): PriceCalculator => new PriceCalculator())
-    ->factory(FrozenClock::class, static fn (): FrozenClock => new FrozenClock())
+    ->factory(
+        TestClock::class,
+        static fn (): TestClock => new TestClock(new DateTimeImmutable('2026-01-01T12:00:00Z')),
+    )
     ->factory(
         TempDirectory::class,
         static fn (): TempDirectory => new TempDirectory(),
