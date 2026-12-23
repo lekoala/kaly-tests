@@ -146,7 +146,7 @@ if ($install['exit'] === 0) {
     }
     $parallel = runProcess([PHP_BINARY, 'vendor/bin/kaly-tests', '--tests=tests', '--workers=2'], $consumer);
     checkSame(0, $parallel['exit'], 'A dependency-free consumer parallel run passes: ' . $parallel['stderr'] . $parallel['stdout']);
-    check(str_contains($parallel['stdout'], 'passed: 3'), 'All three consumer tests pass in parallel.');
+    check(str_contains($parallel['stdout'], "\nOK  3 tests, "), 'All three consumer tests pass in parallel.');
 
     $parallelAcquisitions = is_file($acquisitionsFile) ? count(array_filter(explode("\n", (string) file_get_contents($acquisitionsFile)))) : 0;
     check($parallelAcquisitions >= 1 && $parallelAcquisitions <= 2, 'Parallel acquisition count stays within the worker count (got ' . $parallelAcquisitions . ').');

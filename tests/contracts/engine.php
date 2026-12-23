@@ -1365,9 +1365,62 @@ $failedGroupedOutputResult = new RunResult(
 );
 $failedGroupedOutputText = (new TextReporter())->report($failedGroupedOutputResult);
 checkContains(
-    "GroupedFailureTest\n\u{2717} FAILED  Text\n        id: GroupedFailureTest::testText\n        Expected 2, got 1.",
+    "\u{2717} FAILED  GroupedFailureTest::testText\n        Expected 2, got 1.",
     $failedGroupedOutputText,
     'A grouped failure prints the exact identity needed for --id.',
+);
+
+// The end of the report must be sufficient when a reader keeps only its tail.
+$tailResult = new RunResult(
+    [
+        new TestResult('TailTest::testBroken', TestStatus::Failed, 'Expected 2, got 1.', 1),
+        new TestResult('TailTest::testFine', TestStatus::Passed, '', 1),
+        new TestResult('TailTest::testLater', TestStatus::Skipped, 'not now'),
+        new TestResult('TailTest::testEmpty', TestStatus::Risky, 'No assertion was executed.'),
+    ],
+    planningErrors: [['id' => 'TailTest::testUnplanned', 'message' => 'unknown resource']],
+    durationMs: 1234.0,
+    runtimeErrors: [['id' => '<worker-1>', 'message' => 'crashed']],
+    expectedIds: ['TailTest::testGone'],
+);
+checkSame(<<<TEXT
+    TailTest
+    \u{2713} PASSED  Fine
+    - SKIPPED Later
+            not now
+
+    \u{2717} FAILED  TailTest::testBroken
+            Expected 2, got 1.
+    ! RISKY   TailTest::testEmpty
+            No assertion was executed.
+    MISSING TailTest::testGone: planned case produced no result
+    PLAN    TailTest::testUnplanned: unknown resource
+    RUNTIME <worker-1>: crashed
+
+    FAILED  4 tests: 1 passed, 1 failed, 1 risky, 1 skipped, 1 missing, 1 planning error, 1 runtime error, 2 assertions, 1.23 s (partial: --tests)
+
+    TEXT, (new TextReporter())->report($tailResult, partial: ['--tests']), 'Every cause of failure is listed once, after the passing cases and just before the verdict.');
+
+$verdict = static fn (RunResult $result): string => $result->summaryLine();
+checkSame(
+    'OK  2 tests, 3 assertions, 1.0 ms',
+    $verdict(new RunResult([new TestResult('a', TestStatus::Passed, '', 1), new TestResult('b', TestStatus::Passed, '', 2)], [], 1.0)),
+    'A fully passing verdict carries no zero counters.',
+);
+checkSame(
+    'OK  2 tests: 1 passed, 1 skipped, 1 assertion, 1.0 ms',
+    $verdict(new RunResult([new TestResult('a', TestStatus::Passed, '', 1), new TestResult('b', TestStatus::Skipped)], [], 1.0)),
+    'A successful verdict still discloses skipped cases.',
+);
+checkSame(
+    'FAILED  1 test: 1 passed, 1 planning error, 1 assertion, 1.0 ms',
+    $verdict(new RunResult([new TestResult('a', TestStatus::Passed, '', 1)], [['id' => 'b', 'message' => 'invalid']], 1.0)),
+    'A planning error is visible in the verdict even when every executed case passed.',
+);
+checkSame(
+    'FAILED  2 tests: 2 passed, 1 duplicate result, 2 assertions, 1.0 ms',
+    $verdict(new RunResult([new TestResult('a', TestStatus::Passed, '', 1), new TestResult('a', TestStatus::Passed, '', 1)], [], 1.0, expectedIds: ['a'])),
+    'A duplicate result explains the failed verdict.',
 );
 
 $ambiguousOutputResult = new RunResult(
@@ -1557,6 +1610,13 @@ $resourceThresholdText = (new TextReporter())->report($timingResult, slowestMs: 
 checkContains('AlphaResource', $resourceThresholdText, 'The resource-cost threshold keeps costly resources.');
 check(!str_contains($resourceThresholdText, 'BetaResource'), 'The resource-cost threshold omits cheap resources.');
 
+check(!str_contains((new TextReporter())->report($timingResult, phases: ['testMs' => 1.0]), 'Phases:'), 'Phase timings are omitted without a performance section.');
+checkContains(
+    "cleanup 5.0 ms)\nPhases: selection 0.0 ms, discovery 0.0 ms, planning 0.0 ms, execution 0.0 ms (acquisition 0.0 ms, test 1.0 ms, cleanup 0.0 ms)\n\n",
+    (new TextReporter())->report($timingResult, slowestMs: 10, phases: ['testMs' => 1.0]),
+    'Phase timings close the performance sections.',
+);
+
 $timingText = (new TextReporter())->report($timingResult, slowestMs: 0);
 checkContains('Slowest cases:', $timingText, 'The text report contains a slow-case section.');
 $slowStart = strpos($timingText, "Slowest cases:\n");
@@ -1574,8 +1634,8 @@ checkSame(<<<'TEXT'
 TEXT, rtrim($slowSection, "\n"), 'Slow cases use exact deterministic ordering, identities and phase durations.');
 
 $resourceSection = substr($timingText, (int) strpos($timingText, "Resource costs:\n") + strlen("Resource costs:\n"));
-$summaryStart = strpos($resourceSection, 'Tests:');
-check(is_int($summaryStart), 'The summary terminates the resource-cost section.');
+$summaryStart = strpos($resourceSection, "\n\n");
+check(is_int($summaryStart), 'A blank line terminates the performance sections.');
 $resourceSection = substr($resourceSection, 0, $summaryStart);
 checkSame(<<<'TEXT'
   12.0 ms AlphaResource (worker scope, 1 acquisition, acquisition 8.0 ms, cleanup 4.0 ms)
@@ -2255,6 +2315,13 @@ $filtered = cli(['--filter=matching'], $filterRoot);
 checkSame(0, $filtered['exit'], 'CLI --filter exits successfully.');
 check(str_contains($filtered['stdout'], 'matching case'), 'CLI --filter keeps the matching test.');
 check(!str_contains($filtered['stdout'], 'other case'), 'CLI --filter drops other tests.');
+check(preg_match('/^OK  1 test, 1 assertion, .+ \(partial: --filter\)\n\z/m', $filtered['stdout']) === 1, 'The last line names the option that narrowed the run.');
+$unfiltered = cli([], $filterRoot);
+check(preg_match('/^OK  2 tests, 2 assertions, [0-9.]+ ms\n\z/m', $unfiltered['stdout']) === 1, 'A full run closes with an unqualified verdict.');
+$targetedRun = cli(['tests/filter.test.php', '--without=database'], $filterRoot);
+check(str_ends_with($targetedRun['stdout'], "(partial: file target, --without)\n"), 'A file target and a tag exclusion are both named.');
+$identityRun = cli(['--id=tests/filter.test.php::matching case'], $filterRoot);
+check(str_ends_with($identityRun['stdout'], "(partial: --id)\n"), 'An exact identity is named.');
 $restrictedFilter = cli(['--filter=matching', '--tests=tests'], $filterRoot);
 checkSame(0, $restrictedFilter['exit'], 'CLI --filter composes with an explicit inventory.');
 check(str_contains($restrictedFilter['stdout'], 'matching case'), 'CLI --filter applies inside the explicit inventory.');

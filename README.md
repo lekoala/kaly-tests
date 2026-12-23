@@ -73,8 +73,7 @@ ExampleTest
 ✓ PASSED  VatIsIncludedInTheTotal
 ✓ PASSED  ZeroRatedItemsKeepTheirPrice
 
-Tests: 2, passed: 2, failed: 0, errors: 0, skipped: 0, risky: 0, assertions: 2, time: 1.7 ms
-Phases: selection 0.0 ms, discovery 0.5 ms, planning 0.5 ms, execution 1.9 ms (acquisition 0.0 ms, test 0.8 ms, cleanup 0.0 ms)
+OK  2 tests, 2 assertions, 1.7 ms
 ```
 
 The class form is the reference form for durable suites: the test carries a
@@ -208,7 +207,8 @@ human-readable stderr output. The final text report uses visual status prefixes
 (with color when stdout is a terminal) and lists slow cases or costly resources
 only when they take at least 100 ms by default. `--slowest-ms=N` changes that
 threshold, `--slowest-ms=0` shows every measured row and `--slowest=0` disables
-those sections.
+those sections. Failures come after the passing cases and the last line is the
+verdict, so the end of the output is enough to know the result.
 
 Direct invocation is the canonical execution path. On Windows, or wherever a
 shell proxy is inconvenient, invoke the PHP entrypoint explicitly:

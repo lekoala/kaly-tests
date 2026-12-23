@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The end of the text report is now sufficient on its own. Failed, error and
+  risky cases move after the passing ones, under their exact identity, which
+  replaces the separate `id:` line; missing results, planning errors and
+  runtime errors follow. The last line is an `OK` or `FAILED` verdict that
+  omits zero counters and names what narrowed the run, such as
+  `(partial: --filter)`. Tools that parsed the `Tests: ...` line should use
+  `--json`.
+- The `Phases` line is printed only with the `Slowest cases` or
+  `Resource costs` sections. The JSON document still contains every timing.
+- Mutation proof details show the first failing case instead of the beginning
+  of the runner output.
+
+### Fixed
+
+- The closing line now counts missing results, planning errors and runtime
+  errors. It previously could show only passing tests for a run that exited
+  with `1`.
+
 ## 0.18.0 - 2026-12-23
 
 ### Changed

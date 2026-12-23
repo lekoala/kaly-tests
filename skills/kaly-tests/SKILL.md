@@ -158,6 +158,21 @@ performance history. Resource acquisition timings include dependency
 acquisition and may overlap; do not treat them as additive exclusive costs or
 total wall-clock time.
 
+When shortening the text report, keep its end, for example with
+`2>&1 | tail -n 20`; never keep only its beginning. Where the installed
+`public-api.md` documents the closing verdict:
+
+- the last line is `OK ...`, `FAILED ...` or `No tests selected (...)`, and
+  failures are listed just above it;
+- a pipe hides the runner's exit code, so rely on that last line. If neither
+  form is present, the run did not complete: do not report it as passing;
+- compare the counts in the verdict with the failures you can see. If some were
+  cut, read more lines or use `--json=FILE` instead of guessing;
+- `(partial: ...)` names what narrowed the run. Do not report it as full
+  validation.
+
+With an older installed version, check the exit code and do not cut the output.
+
 Run the project's required integration checks across all required compositions.
 Safety nets such as the full fresh suite and the project's static analysis keep
 their normal scope even during work that uses changed-file selection locally.

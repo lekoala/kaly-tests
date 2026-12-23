@@ -104,6 +104,14 @@ them as diagnostic signals rather than additive exclusive costs or wall-clock
 time. Run the complete
 suite before integration and report what actually ran.
 
+When output must be shortened, keep its end: `| tail -n 20` always contains the
+verdict as the last line, with the failures just above it. A pipe replaces the
+runner's exit code with that of its last command, so read the verdict rather
+than `$?`, or enable `pipefail`. If the failures do not fit, the counts in the
+verdict show it; rerun one case with `--id=ID` or use `--json=FILE`. No verdict
+line means that the run did not complete, never that it passed. See
+[the report contract](public-api.md#cli).
+
 ## Explore
 
 Use `Runtime::invoke()` for temporary probes and inspection. Keep verification

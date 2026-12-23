@@ -70,12 +70,11 @@ a shell proxy is inconvenient.
 ExampleTest
 ✓ PASSED  vatIsIncludedInTheTotal
 
-Tests: 1, passed: 1, failed: 0, errors: 0, skipped: 0, risky: 0, assertions: 1, time: 2.4 ms
-Phases: selection 0.0 ms, discovery 1.1 ms, planning 1.2 ms, execution 2.4 ms (acquisition 0.0 ms, test 1.5 ms, cleanup 0.0 ms)
+OK  1 test, 1 assertion, 2.4 ms
 ```
 
-Timings vary; the line format is stable enough for humans, not a machine
-contract. Class-based cases are grouped under their class name; when a method
+The last line is always the verdict, `OK` or `FAILED`, and failures are listed
+just above it. Timings vary; use `--json` rather than parsing the text. Class-based cases are grouped under their class name; when a method
 follows the camel-case `test*` convention, that prefix is hidden in this
 display only. Fast cases like this one do not appear in `Slowest cases`
 because the default performance threshold is 100 ms.

@@ -514,7 +514,7 @@ check(!str_contains($technical['stdout'], 'DETECTED · Line 7: >= → <'), 'A ru
 
 [$utf8BoundaryRoot] = mutationProject('kaly-mutation-utf8-boundary-', false);
 // Put the first two-byte character across the detail's 800-byte cut.
-$utf8OutputPrefixBytes = strlen("\u{2717} ERROR   tests/price.test.php::guard\n        id: tests/price.test.php::guard\n        RuntimeException: ");
+$utf8OutputPrefixBytes = strlen('ERROR tests/price.test.php::guard: RuntimeException: ');
 $utf8Padding = str_repeat('A', 799 - $utf8OutputPrefixBytes);
 $utf8Tail = str_repeat('é', 8);
 putFile($utf8BoundaryRoot, 'src/Price.php', <<<PHP
@@ -569,6 +569,7 @@ foreach ($utf8Document['mutations'] ?? [] as $mutation) {
     $invalidUtf8Details++;
     checkSame(1, preg_match('//u', $detail), 'A truncated mutation detail remains valid UTF-8.');
     checkContains('…', $detail, 'The UTF-8 mutation detail exercises output truncation.');
+    checkContains('ERROR tests/price.test.php::guard: RuntimeException: ', $detail, 'The mutation detail starts with the failing case.');
 }
 
 checkSame(2, $invalidUtf8Details, 'The UTF-8 truncation fixture reaches both invalid technical mutations.');

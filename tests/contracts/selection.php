@@ -1066,6 +1066,7 @@ checkContains('booking passes', $result['stdout'], 'CLI --changed plans the sele
 $result = cli($root, ['--tests=tests', '--changed']);
 checkSame(0, $result['exit'], 'CLI --changed runs the selected tests.');
 checkContains('PASSED', $result['stdout'], 'CLI --changed reports the execution.');
+checkContains('(partial: --changed)', $result['stdout'], 'The verdict names a changed selection as partial.');
 
 git($root, ['reset', '--hard']);
 $result = cli($root, ['plan', '--tests=tests', '--changed']);
@@ -1090,6 +1091,8 @@ $result = cli($root, ['plan', '--tests=tests', '--changed']);
 checkSame(0, $result['exit'], 'An invalidated documentation path plans successfully.');
 checkContains('Full run: yes', $result['stderr'], 'An invalidated documentation path forces a full run.');
 check(!str_contains($result['stdout'], 'No tests selected'), 'The invalidated run is not an empty selection.');
+$result = cli($root, ['--tests=tests', '--changed']);
+check(!str_contains($result['stdout'], 'partial:'), 'A changed selection widened to a full run is not reported as partial.');
 
 [$root] = repository(true);
 put($root, 'tests/selection.php', <<<'PHP'

@@ -8,7 +8,10 @@ use Kaly\Tests\Resource\RunContext;
 
 use function array_any;
 use function array_keys;
+use function array_map;
+use function array_unique;
 use function count;
+use function implode;
 use function sprintf;
 
 /** @internal */
@@ -153,20 +156,54 @@ final class RunResult
         return $this->isSuccessful() ? 0 : 1;
     }
 
-    public function summaryLine(): string
+    /**
+     * The verdict that closes every executed text report. It must stay
+     * truthful when it is the only line read: every cause of an unsuccessful
+     * run is counted, and a narrowed scope is named.
+     *
+     * @param list<string> $partial what narrowed the scope of this run
+     */
+    public function summaryLine(array $partial = []): string
     {
+        $total = count($this->results);
         $counts = $this->counts();
-        $line = sprintf(
-            'Tests: %d, passed: %d, failed: %d, errors: %d, skipped: %d, risky: %d, assertions: %d, time: %.1f ms',
-            count($this->results),
-            $counts[TestStatus::Passed->value],
-            $counts[TestStatus::Failed->value],
-            $counts[TestStatus::Error->value],
-            $counts[TestStatus::Skipped->value],
-            $counts[TestStatus::Risky->value],
-            $this->assertions(),
-            $this->durationMs,
-        );
-        return $line;
+        $missing = count($this->missingIds());
+        $planningErrors = count($this->planningErrors);
+        $runtimeErrors = count($this->runtimeErrors);
+        $duplicates = $total - count(array_unique(array_map(static fn (TestResult $result): string => $result->id, $this->results)));
+
+        $outcomes = [
+            [$counts[TestStatus::Passed->value], 'passed'],
+            [$counts[TestStatus::Failed->value], 'failed'],
+            [$counts[TestStatus::Error->value], $counts[TestStatus::Error->value] === 1 ? 'error' : 'errors'],
+            [$counts[TestStatus::Risky->value], 'risky'],
+            [$counts[TestStatus::Skipped->value], 'skipped'],
+            [$missing, 'missing'],
+            [$duplicates, $duplicates === 1 ? 'duplicate result' : 'duplicate results'],
+            [$planningErrors, $planningErrors === 1 ? 'planning error' : 'planning errors'],
+            [$runtimeErrors, $runtimeErrors === 1 ? 'runtime error' : 'runtime errors'],
+        ];
+        $breakdown = [];
+
+        foreach ($outcomes as [$count, $label]) {
+            if ($count > 0) {
+                $breakdown[] = $count . ' ' . $label;
+            }
+        }
+
+        $successful = $this->isSuccessful();
+        $assertions = $this->assertions();
+        $line = ($successful ? 'OK' : 'FAILED') . '  ' . $total . ($total === 1 ? ' test' : ' tests');
+
+        if (!$successful || $counts[TestStatus::Passed->value] !== $total) {
+            $line .= ': ' . implode(', ', $breakdown);
+        }
+
+        $line .= ', ' . $assertions . ($assertions === 1 ? ' assertion' : ' assertions');
+        $line .= $this->durationMs < 1000.0
+            ? sprintf(', %.1f ms', $this->durationMs)
+            : sprintf(', %.2f s', $this->durationMs / 1000.0);
+
+        return $partial === [] ? $line : $line . ' (partial: ' . implode(', ', $partial) . ')';
     }
 }

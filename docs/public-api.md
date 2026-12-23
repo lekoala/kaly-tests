@@ -283,9 +283,9 @@ under their executing class. A method label keeps dataset suffixes and hides a
 camel-case `test` prefix only when another uppercase letter follows it; if that
 normalization would merge distinct methods, the exact method spellings are kept.
 Functional cases keep their file-prefixed identity on the case line. Failed,
-error and risky cases print their exact canonical identity on an indented `id:`
-line so ordinary visible identities can be reused with `--id`. This is
-otherwise a display transformation only: exact identities still govern
+error and risky cases are not grouped: they are listed once, after the other
+cases, under their exact canonical identity so it can be reused with `--id`.
+This is a display transformation only: exact identities still govern
 selection, machine-readable reports and events. Planning, runtime and
 missing-result diagnostics are red when color is enabled. ANSI colors are emitted when stdout
 is a terminal or when `FORCE_COLOR` has a truthy value such as `1`; `NO_COLOR`
@@ -305,6 +305,28 @@ visible form. For a control-containing case, copy the raw identity from a JSON
 or event document instead of the terminal escape sequence. JSON and event
 documents keep the original values and rely on their machine-readable encoding.
 
+The end of the text report is sufficient on its own, so a truncated log stays
+usable. After the passed and skipped cases and the optional performance
+sections, the report lists failed, error and risky cases, then missing results,
+planning errors and runtime errors. The last stdout line of an executed run is
+its verdict:
+
+```text
+OK  30 tests, 141 assertions, 2.35 s
+OK  12 tests: 11 passed, 1 skipped, 40 assertions, 85.2 ms (partial: --changed)
+FAILED  30 tests: 28 passed, 1 failed, 1 planning error, 139 assertions, 2.35 s
+```
+
+`OK` and `FAILED` match the `successful` value of the JSON document. Only
+nonzero outcomes are listed, and they are omitted when every case passed.
+`partial` names what narrowed the run: `file target`, `--id`, `--tests` (when it
+differs from the configured inventory), `--changed` (unless it fell back to a
+full run), `--filter`, `--without` or `--requires`. A run that selects nothing
+ends with `No tests selected (<reason>).` instead. Output without either line
+means that the run did not complete; the reason is on stderr. An output file
+that cannot be written is also reported on stderr, after the verdict, with
+exit `2`. The wording is meant for readers; tools should use `--json`.
+
 The final text report includes compact current-run performance visibility. By
 default, `Slowest cases` lists up to five executed cases ranked by total
 measured duration and displays acquisition, test and cleanup durations
@@ -319,7 +341,9 @@ and must not be interpreted as additive exclusive costs or total wall-clock
 time. Rows must take at least 100 ms by default; `--slowest-ms=N` changes that
 threshold for both sections and `--slowest-ms=0` disables it. `--slowest=N`
 changes the row limit for both sections and `--slowest=0` omits them. Each
-section is omitted when it has no eligible row. This reporting reuses
+section is omitted when it has no eligible row. When at least one section is
+shown, a `Phases` line adds the selection, discovery, planning and execution
+timings; they are always available in the JSON document. This reporting reuses
 measurements from the current run only and never changes selection, scheduling,
 assertions, statuses or exit codes.
 
