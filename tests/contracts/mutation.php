@@ -51,6 +51,9 @@ function mutationProject(string $prefix, bool $strong): array
         ];
         PHP);
     mutationGit($root, ['init', '--quiet']);
+    // Fixture line endings are intentional byte sequences, independent of the
+    // host platform's automatic Git conversion policy.
+    mutationGit($root, ['config', 'core.autocrlf', 'false']);
     mutationStage($root);
 
     return [$root, $source];
