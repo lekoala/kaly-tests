@@ -2322,6 +2322,12 @@ $targetedRun = cli(['tests/filter.test.php', '--without=database'], $filterRoot)
 check(str_ends_with($targetedRun['stdout'], "(partial: file target, --without)\n"), 'A file target and a tag exclusion are both named.');
 $identityRun = cli(['--id=tests/filter.test.php::matching case'], $filterRoot);
 check(str_ends_with($identityRun['stdout'], "(partial: --id)\n"), 'An exact identity is named.');
+$restrictedIdentity = cli(['--tests=examples/basic', '--id=examples/basic/hello.test.php::VAT is included in the total']);
+check(str_ends_with($restrictedIdentity['stdout'], "(partial: --id, --tests)\n"), 'An exact identity does not hide a restricted inventory.');
+$restrictedTarget = cli(['--tests=examples/basic', 'examples/basic/hello.test.php']);
+check(str_ends_with($restrictedTarget['stdout'], "(partial: file target, --tests)\n"), 'A file target does not hide a restricted inventory.');
+$defaultInventoryIdentity = cli(['--tests=tests', '--id=tests/filter.test.php::matching case'], $filterRoot);
+check(str_ends_with($defaultInventoryIdentity['stdout'], "(partial: --id)\n"), 'An explicit --tests equal to the configured inventory narrows nothing.');
 $restrictedFilter = cli(['--filter=matching', '--tests=tests'], $filterRoot);
 checkSame(0, $restrictedFilter['exit'], 'CLI --filter composes with an explicit inventory.');
 check(str_contains($restrictedFilter['stdout'], 'matching case'), 'CLI --filter applies inside the explicit inventory.');

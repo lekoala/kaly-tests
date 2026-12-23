@@ -318,7 +318,9 @@ FAILED  30 tests: 28 passed, 1 failed, 1 planning error, 139 assertions, 2.35 s
 ```
 
 `OK` and `FAILED` match the `successful` value of the JSON document. Only
-nonzero outcomes are listed, and they are omitted when every case passed.
+nonzero outcomes are listed, and they are omitted when every case passed. The
+leading count covers executed cases only: `1 test: 1 passed, 1 planning error`
+means that one case ran and that another definition could not be planned.
 `partial` names what narrowed the run: `file target`, `--id`, `--tests` (when it
 differs from the configured inventory), `--changed` (unless it fell back to a
 full run), `--filter`, `--without` or `--requires`. A run that selects nothing

@@ -672,7 +672,7 @@ final class Application
             $options['slowest'],
             $options['slowestMs'],
             $phases,
-            $this->partialScope($options, $scope, $selection),
+            $this->partialScope($options, !$this->sameDirectories($inventoryDirectories, $selectionConfig->testDirectories()), $selection),
         ));
 
         if ($options['json'] !== null) {
@@ -1932,10 +1932,9 @@ final class Application
      * narrowed.
      *
      * @param CliOptions $options
-     * @param array{selection: string, inventoryRestricted: bool, filtered: bool} $scope
      * @return list<string>
      */
-    private function partialScope(array $options, array $scope, ?Selection $selection): array
+    private function partialScope(array $options, bool $inventoryRestricted, ?Selection $selection): array
     {
         $partial = [];
 
@@ -1943,7 +1942,9 @@ final class Application
             $partial[] = '--id';
         } elseif ($options['target'] !== null) {
             $partial[] = 'file target';
-        } elseif ($scope['inventoryRestricted']) {
+        }
+
+        if ($inventoryRestricted) {
             $partial[] = '--tests';
         }
 
