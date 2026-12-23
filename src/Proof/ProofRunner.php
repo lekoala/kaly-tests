@@ -350,6 +350,8 @@ final class ProofRunner
 
                     if (is_array($error) && is_string($error['id'] ?? null) && is_string($error['message'] ?? null)) {
                         $firstProblem = $error['id'] . ': ' . $error['message'];
+                    } elseif (is_string($error)) {
+                        $firstProblem = 'MISSING ' . $error . ': planned case produced no result';
                     }
 
                     break;

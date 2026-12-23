@@ -6,6 +6,7 @@ declare(strict_types=1);
  * Independent CLI contract for targeted mutation proofs.
  */
 
+require dirname(__DIR__, 2) . '/vendor/autoload.php';
 require __DIR__ . '/Harness.php';
 
 echo "Mutation contract harness running.\n";
@@ -573,6 +574,41 @@ foreach ($utf8Document['mutations'] ?? [] as $mutation) {
 }
 
 checkSame(2, $invalidUtf8Details, 'The UTF-8 truncation fixture reaches both invalid technical mutations.');
+
+// A stub runner isolates the report shape: only the missing identity explains
+// this failure, and the text output is too long to still show it.
+[$missingRoot] = mutationProject('kaly-mutation-missing-', false);
+putFile($missingRoot, 'runner.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    foreach ($argv as $argument) {
+        if (str_starts_with($argument, '--json=')) {
+            file_put_contents(substr($argument, 7), json_encode([
+                'planningErrors' => [],
+                'runtimeErrors' => [],
+                'missing' => ['tests/price.test.php::lost', 'tests/price.test.php::other'],
+                'tests' => [['id' => 'tests/price.test.php::boundary', 'status' => 'passed']],
+            ]));
+        }
+    }
+
+    echo str_repeat("PASSED padding\n", 200);
+    exit(1);
+    PHP);
+$missingProof = (new \Kaly\Tests\Proof\ProofRunner(
+    $missingRoot,
+    $missingRoot . '/runner.php',
+    [],
+    new \Kaly\Tests\Proof\SourceTransaction($missingRoot, $missingRoot . '/src/Price.php'),
+))->run((new \Kaly\Tests\Proof\ChallengeGenerator())->generate($missingRoot . '/src/Price.php', 7, 7));
+checkContains('(missing)', (string) $missingProof->baseline->structuralError, 'A missing case invalidates the proof baseline.');
+checkSame(
+    'MISSING tests/price.test.php::lost: planned case produced no result',
+    $missingProof->baseline->detail,
+    'The proof detail names the missing case instead of the beginning of the runner output.',
+);
 
 [$skipDriftRoot] = mutationProject('kaly-mutation-skip-drift-', false);
 putFile($skipDriftRoot, 'src/Price.php', <<<'PHP'
