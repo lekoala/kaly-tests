@@ -151,8 +151,9 @@ final class SourceTransaction
 
         if (!$git->matchesIndex($this->file)) {
             throw new InvalidArgumentException(sprintf(
-                '%s differs from the Git index. Review it with git diff: an interrupted proof may have left a mutation. '
-                . 'Then stage your changes with git add, or discard them with git restore.',
+                '%s differs from the Git index byte content or uses a Git assume-unchanged/skip-worktree flag. '
+                . 'Review it with git diff and git ls-files -v: an interrupted proof may have left a mutation. '
+                . 'Then stage your changes with git add, or discard them with git restore, and clear those flags.',
                 $this->file,
             ));
         }

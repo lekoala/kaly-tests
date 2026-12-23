@@ -29,9 +29,11 @@
   identity on an indented `id:` line for direct `--id` reuse.
 
 - `mutate` now relies on Git instead of a private recovery journal: the target
-  file must be identical to its version in the Git index (`git add` is enough;
-  other files may be dirty). The original stays in memory and is restored after
-  every mutation, and on Ctrl-C when `pcntl` is available. After a hard
+  file must be recoverable byte for byte from the Git index, without
+  `assume-unchanged` or `skip-worktree` hiding its state (`git add` is enough
+  for ordinary text files; other files may be dirty). The original stays in
+  memory and is restored after every mutation, and Ctrl-C both restores it and
+  terminates the active test process when `pcntl` is available. After a hard
   interruption, `git diff` shows the leftover mutation and `git restore`
   removes it. Projects without Git can no longer use `mutate`.
 

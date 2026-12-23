@@ -293,6 +293,8 @@ putFile($interruptRoot, 'tests/price.test.php', <<<'PHP'
 
     return [
         test('slow boundary', function (): void {
+            $mutated = !str_contains((string) file_get_contents(dirname(__DIR__) . '/src/Price.php'), '>= 100');
+            file_put_contents(__DIR__ . '/' . ($mutated ? 'mutant' : 'baseline') . '.pid', (string) getmypid());
             usleep(500000);
             expect(isPremium(100))->toBeTrue();
             expect(isPremium(99))->toBeFalse();
@@ -314,12 +316,19 @@ function mutationInterrupt(string $root, string $source, int $signal): int
         $root,
     );
     check(is_resource($process), 'The proof process to interrupt can start.');
+
+    foreach (['baseline.pid', 'mutant.pid'] as $pidFile) {
+        if (is_file($root . '/tests/' . $pidFile)) {
+            unlink($root . '/tests/' . $pidFile);
+        }
+    }
+
     $observedMutation = false;
 
     for ($i = 0; $i < 1000; $i++) {
         $current = file_get_contents($root . '/src/Price.php');
 
-        if (is_string($current) && $current !== $source) {
+        if (is_string($current) && $current !== $source && is_file($root . '/tests/mutant.pid')) {
             $observedMutation = true;
             break;
         }
@@ -327,7 +336,7 @@ function mutationInterrupt(string $root, string $source, int $signal): int
         usleep(5000);
     }
 
-    check($observedMutation, 'The interrupted process reaches a real mutated source state.');
+    check($observedMutation, 'The interrupted process reaches a real mutated test process.');
     proc_terminate($process, $signal);
     $exit = proc_close($process);
     // The orphaned test run still reads the fixture for a moment.
@@ -352,6 +361,9 @@ checkSame($interruptSource, file_get_contents($interruptRoot . '/src/Price.php')
 if (function_exists('pcntl_async_signals')) {
     mutationInterrupt($interruptRoot, $interruptSource, SIGINT);
     checkSame($interruptSource, file_get_contents($interruptRoot . '/src/Price.php'), 'Ctrl-C restores the original source.');
+    $mutantPid = (int) file_get_contents($interruptRoot . '/tests/mutant.pid');
+    check($mutantPid > 0, 'The interrupted mutant test process exposes its PID.');
+    check(!mutationProcessExists($mutantPid), 'Ctrl-C terminates the interrupted mutant test process.');
 }
 
 [$indexRoot, $indexSource] = mutationProject('kaly-mutation-index-', true);
@@ -366,12 +378,33 @@ mutationStage($indexRoot);
 $staged = mutationCli($indexRoot, $indexArguments);
 checkSame(0, $staged['exit'], 'A staged but uncommitted source can be proven while other files are untracked.');
 checkSame($editedSource, file_get_contents($indexRoot . '/src/Price.php'), 'The staged local edit is restored byte for byte.');
+mutationGit($indexRoot, ['update-index', '--assume-unchanged', 'src/Price.php']);
+$hiddenEdit = $editedSource . "// hidden edit\n";
+putFile($indexRoot, 'src/Price.php', $hiddenEdit);
+$hiddenByFlag = mutationCli($indexRoot, $indexArguments);
+checkSame(2, $hiddenByFlag['exit'], 'An assume-unchanged source cannot hide a local modification.');
+checkContains('assume-unchanged/skip-worktree', $hiddenByFlag['stderr'], 'The hidden-index-flag refusal is explicit.');
+checkSame($hiddenEdit, file_get_contents($indexRoot . '/src/Price.php'), 'A hidden local edit is never overwritten.');
+putFile($indexRoot, 'src/Price.php', $editedSource);
+checkSame(2, mutationCli($indexRoot, $indexArguments)['exit'], 'A byte-identical assume-unchanged source is still refused.');
+mutationGit($indexRoot, ['update-index', '--no-assume-unchanged', 'src/Price.php']);
+mutationGit($indexRoot, ['update-index', '--skip-worktree', 'src/Price.php']);
+checkSame(2, mutationCli($indexRoot, $indexArguments)['exit'], 'A skip-worktree source is refused.');
+mutationGit($indexRoot, ['update-index', '--no-skip-worktree', 'src/Price.php']);
 mutationGit($indexRoot, ['rm', '--cached', '--quiet', 'src/Price.php']);
 checkSame(2, mutationCli($indexRoot, $indexArguments)['exit'], 'An untracked source is refused.');
 removeTree($indexRoot . '/.git');
 $withoutRepository = mutationCli($indexRoot, $indexArguments);
 checkSame(2, $withoutRepository['exit'], 'A workspace without Git is refused.');
 checkContains('requires a Git repository', $withoutRepository['stderr'], 'The missing repository is explicit.');
+
+[$eolRoot, $eolSource] = mutationProject('kaly-mutation-eol-', true);
+putFile($eolRoot, '.gitattributes', "*.php text\n");
+mutationGit($eolRoot, ['add', '--renormalize', 'src/Price.php']);
+$normalizedEol = mutationCli($eolRoot, $indexArguments);
+checkSame(2, $normalizedEol['exit'], 'A source whose line endings differ from its indexed blob is refused.');
+checkContains('Git index byte content', $normalizedEol['stderr'], 'The byte-exact recovery refusal is explicit.');
+checkSame($eolSource, file_get_contents($eolRoot . '/src/Price.php'), 'Line-ending normalization never rewrites the worktree source.');
 
 [$conflictRoot, $conflictSource] = mutationProject('kaly-mutation-conflict-', true);
 putFile($conflictRoot, 'tests/price.test.php', <<<'PHP'

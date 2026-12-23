@@ -102,7 +102,8 @@ campaigns and Git-diff targeting are outside the current scope.
 For each invocation, Kaly Tests:
 
 1. acquires an exclusive workspace proof lock;
-2. checks that the target file is identical to its version in the Git index;
+2. checks that the target file is recoverable byte for byte from the Git index
+   and is not hidden by `assume-unchanged` or `skip-worktree`;
 3. runs the selected tests as the baseline;
 4. applies one mutation at a time;
 5. checks that the mutated file remains syntactically valid PHP;
@@ -129,9 +130,12 @@ JUnit, events and plan inspection are rejected in mutation mode.
 
 ## Restoration and interruption safety
 
-The target file must be tracked and identical to its version in the Git index.
-Only that file matters: the rest of the workspace may be dirty, and the change
-does not need to be committed. Stage the code you just wrote, then prove it:
+The target file must be tracked and byte-identical to the blob in the Git index.
+Files marked `assume-unchanged` or `skip-worktree` are refused even when
+`git diff` hides their state, and text normalization that makes the worktree
+bytes differ from the indexed blob must be resolved first. Only that file
+matters: the rest of the workspace may be dirty, and the change does not need
+to be committed. Stage the code you just wrote, then prove it:
 
 ```sh
 git add src/Price.php
@@ -140,7 +144,8 @@ php vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php
 
 During the proof, the original bytes stay in memory and are written back after
 every mutation, so ordinary restoration never goes through Git. An error or,
-when the `pcntl` extension is available, Ctrl-C also restores the file.
+when the `pcntl` extension is available, Ctrl-C also restores the file and
+terminates the active test process.
 
 Git is the safety net for a hard interruption such as a killed process. The
 mutation is then visible in `git diff`, and `git restore src/Price.php` brings
@@ -189,5 +194,5 @@ replacement, status and optional failure witness.
 - `1`: the baseline or final baseline was invalid, a mutation was structurally
   invalid, restoration failed, or `--require-detected` saw a surviving mutation;
 - `2`: the invocation was invalid, no supported operator exists in the target,
-  another proof already uses the workspace, or the target differs from the Git
-  index.
+  another proof already uses the workspace, or the target is not recoverable
+  byte for byte from the Git index.

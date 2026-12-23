@@ -11,7 +11,12 @@ CI, a normal checkout already satisfies this.
 
 The automatic recovery journal is gone. If a proof run by an earlier version was
 killed, restore the source before upgrading: run `mutate` once with that
-version, or copy `.kaly-tests/proof/original.bin` back over the source file.
+version. To copy `.kaly-tests/proof/original.bin` manually, first verify in
+`.kaly-tests/proof/transaction.json` that the current source hash still matches
+`mutatedHash` (or `originalHash` when nothing remains to restore) and that the
+backup hash matches `originalHash`. If either differs, keep the current file
+and reconcile it manually: copying the backup could erase local changes made
+after the interruption.
 
 ## Unreleased — test catalogs removed
 

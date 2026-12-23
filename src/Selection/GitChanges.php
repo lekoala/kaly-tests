@@ -113,16 +113,58 @@ final class GitChanges
     }
 
     /**
-     * Whether the Git index holds the current content of one file, so that
-     * `git restore` can bring it back.
+     * Whether the Git index can bring back the exact current bytes of one file.
+     *
+     * A lexical diff is not sufficient here: assume-unchanged and skip-worktree
+     * hide modifications, while text normalization can make different worktree
+     * bytes compare equal. The proof therefore reads the indexed blob itself
+     * and refuses entries carrying either flag.
      */
     public function matchesIndex(string $file): bool
     {
         $directory = dirname($file);
         $path = ':(literal)' . basename($file);
+        $entries = $this->nulSeparatedTokens(
+            $this->git(['ls-files', '--cached', '--stage', '-z', '--', $path], $directory),
+        );
+        $flaggedEntries = $this->nulSeparatedTokens(
+            $this->git(['ls-files', '-v', '-z', '--', $path], $directory),
+        );
 
-        return $this->git(['ls-files', '--cached', '-z', '--', $path], $directory) !== ''
-            && $this->git(['diff', '--name-only', '-z', '--', $path], $directory) === '';
+        if (count($entries) !== 1 || count($flaggedEntries) !== 1) {
+            return false;
+        }
+
+        $entryParts = explode("\t", $entries[0], 2);
+        $flagParts = explode(' ', $flaggedEntries[0], 2);
+
+        if (count($entryParts) !== 2 || count($flagParts) !== 2 || $flagParts[0] !== 'H') {
+            return false;
+        }
+
+        $metadata = explode(' ', $entryParts[0]);
+
+        if (count($metadata) !== 3 || $metadata[2] !== '0') {
+            return false;
+        }
+
+        $indexedBytes = $this->git(['cat-file', 'blob', $metadata[1]], $directory);
+
+        return file_get_contents($file) === $indexedBytes;
+    }
+
+    /** @return list<string> */
+    private function nulSeparatedTokens(string $output): array
+    {
+        $tokens = [];
+
+        foreach (explode("\0", $output) as $token) {
+            if ($token !== '') {
+                $tokens[] = $token;
+            }
+        }
+
+        return $tokens;
     }
 
     /**
