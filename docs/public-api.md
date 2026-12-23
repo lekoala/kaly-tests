@@ -59,6 +59,7 @@ supporting analyzers narrow the variables used in the condition, like a native
 | `Scope` | `Kaly\Tests\Resource` | Enum cases `Test` (`test`) and `Worker` (`worker`) |
 | `RunContext` | `Kaly\Tests\Resource` | `final readonly class`: `string $id`, `string $composition`, `int $workerCount` |
 | `WorkerContext` | `Kaly\Tests\Resource` | `final readonly class`: `RunContext $run`, `int $id`, `int $pid` |
+| `TestClock` | `Kaly\Tests\Resource` | `__construct(DateTimeImmutable $now)`, `set(DateTimeImmutable $now): void`, `advance(DateInterval $interval): void`, `now(): DateTimeImmutable` |
 | `Runtime` | `Kaly\Tests` | `__construct(ResourceDefinitions $resources)`, `invoke(Closure $callback): mixed` |
 | `SelectionConfig` | `Kaly\Tests\Selection` | `create(): self`, `tests(string ...$directories): self`, `map(string $source, string $target): self`, `invalidateOn(string ...$paths): self`, `moduleRoot(string $root): self`, `module(string $module, string ...$dependsOn): self` |
 | `WebClient` | `Kaly\Tests\Web` | `__construct(RequestHandlerInterface $handler, ServerRequestFactoryInterface $serverRequestFactory, StreamFactoryInterface $streamFactory, array $server = [], array $allowedOrigins = [])`, `visit(string $uri): self`, `request(string $method, string $uri, array $parameters = [], ?string $content = null, array $server = []): self`, `followRedirect(): self`, `followLink(string $selector): self`, `response(): ResponseInterface`, `currentUrl(): string`, `document(): WebDocument`, `form(string $identifier): WebForm`, `formSelector(string $selector): WebForm` |
@@ -107,6 +108,12 @@ receive a value typed by the successful chain.
 A `ResourceDefinitions` factory declares dependencies through typed parameters
 resolved as other resources; it does not receive the application container as an
 implicit argument.
+
+`TestClock` is optional PSR-20 support. `psr/clock` is a Composer suggestion
+rather than a mandatory dependency; projects using the class install that small
+interface package because `TestClock` implements `Psr\Clock\ClockInterface`.
+Its exact frozen-time, composition and scoping semantics are documented in
+[Temporal tests](temporal-tests.md).
 
 The `Kaly\Tests\Web` types are optional support. They require the
 PSR-7/PSR-15/PSR-17 interfaces plus Symfony BrowserKit, DomCrawler and
@@ -476,12 +483,13 @@ representation. A plan never acquires resources or produces a JUnit report.
     },
     "resourceScopes": {
         "Kaly\\Tests\\Examples\\InvitationRepository": "test",
-        "Kaly\\Tests\\Examples\\Clock": "worker",
+        "Kaly\\Tests\\Resource\\TestClock": "test",
+        "Psr\\Clock\\ClockInterface": "test",
         "Kaly\\Tests\\Examples\\InvitationService": "test"
     },
     "totals": {
-        "definitions": 20,
-        "cases": 20,
+        "definitions": 21,
+        "cases": 21,
         "planningErrors": 0
     },
     "tests": [
@@ -490,7 +498,8 @@ representation. A plan never acquires resources or produces a JUnit report.
             "file": "examples/invitations/ServiceTest.php",
             "resources": [
                 "Kaly\\Tests\\Examples\\InvitationRepository",
-                "Kaly\\Tests\\Examples\\Clock",
+                "Kaly\\Tests\\Resource\\TestClock",
+                "Psr\\Clock\\ClockInterface",
                 "Kaly\\Tests\\Examples\\InvitationService"
             ],
             "tags": [],
@@ -498,15 +507,15 @@ representation. A plan never acquires resources or produces a JUnit report.
             "caseIds": [
                 "ServiceTest::testEachScenarioStartsWithAnEmptyInvitationStore"
             ],
-            "line": 33,
+            "line": 47,
             "declarationLocation": {
                 "file": "examples/invitations/ServiceTest.php",
-                "line": 33
+                "line": 47
             },
             "callbackLocation": {
                 "file": "examples/invitations/ServiceTest.php",
-                "startLine": 33,
-                "endLine": 36
+                "startLine": 47,
+                "endLine": 50
             },
             "skip": null,
             "declarationKind": "method",
@@ -583,6 +592,8 @@ path may still replace an existing untracked non-PHP report from a previous run.
   Application containers remain a consumer-side composition choice inside
   factories (see [resources.md](resources.md)); Kaly DI, Symfony DI or any
   PSR-11 container can be used there without being an engine dependency.
+  Optional temporal, response and web integrations keep their PSR and Symfony
+  interface packages as Composer suggestions rather than engine requirements.
 - Default execution is sequential (`--workers=1`). Explicit parallelism via
   `--workers=N` uses a supervisor and persistent child workers communicating
   over per-run NDJSON files. Under `--workers > 1`, each test case is treated

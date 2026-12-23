@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- `Kaly\Tests\Resource\TestClock`, a frozen PSR-20 clock for deterministic
+  temporal tests with exactly `set()`, `advance()` and `now()`. `psr/clock` is
+  an optional Composer suggestion for projects using it. The invitation
+  examples now inject `Psr\Clock\ClockInterface` into the service while the
+  test manipulates the same Test-scope `TestClock` instance, and the temporal
+  testing guide documents composition, scoping and the unchanged real-time
+  behavior of runner measurements and timeouts.
+
 ### Fixed
 
 - Symbolic `--id=Class::method` selection now composes resources and selection

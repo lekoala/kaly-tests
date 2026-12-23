@@ -123,18 +123,22 @@ typed resources it needs:
 
 ```php
 use App\Invitations\InvitationService;
+use Kaly\Tests\Resource\TestClock;
 use Kaly\Tests\TestCase;
 
 use function Kaly\Tests\expect;
 
 final class InvitationTest extends TestCase
 {
-    public function testAnExpiredInvitationCannotBeAccepted(InvitationService $invitations): void
-    {
-        $invitation = $invitations->create(
-            'ada@example.com',
-            expiresAt: new DateTimeImmutable('2026-01-01T00:00:00+00:00'),
-        );
+    public function testInvitationExpiresAfterSevenDays(
+        InvitationService $invitations,
+        TestClock $clock,
+    ): void {
+        $invitation = $invitations->create('ada@example.com');
+
+        expect($invitations->findExpired())->toBe([]);
+
+        $clock->advance(new DateInterval('P7D'));
 
         expect($invitations->accept($invitation->id))->toBeFalse();
     }
@@ -144,18 +148,20 @@ final class InvitationTest extends TestCase
 The application owns the composition in `tests/resources.php`:
 
 ```php
-use App\Invitations\Clock;
-use App\Invitations\FixedClock;
 use App\Invitations\InvitationRepository;
 use App\Invitations\InvitationService;
 use Kaly\Tests\Resource\ResourceDefinitions;
-use Kaly\Tests\Resource\Scope;
+use Kaly\Tests\Resource\TestClock;
+use Psr\Clock\ClockInterface;
 
 return ResourceDefinitions::create()
     ->factory(
-        Clock::class,
-        static fn (): Clock => new FixedClock(new DateTimeImmutable('2026-01-02T12:00:00+00:00')),
-        scope: Scope::Worker,
+        TestClock::class,
+        static fn (): TestClock => new TestClock(new DateTimeImmutable('2026-01-01T12:00:00Z')),
+    )
+    ->factory(
+        ClockInterface::class,
+        static fn (TestClock $clock): ClockInterface => $clock,
     )
     ->factory(
         InvitationRepository::class,
@@ -163,18 +169,21 @@ return ResourceDefinitions::create()
     )
     ->factory(
         InvitationService::class,
-        static fn (InvitationRepository $repository, Clock $clock): InvitationService => new InvitationService(
+        static fn (InvitationRepository $repository, ClockInterface $clock): InvitationService => new InvitationService(
             $repository,
             $clock,
         ),
     );
 ```
 
-`Scope::Worker` is for immutable or safely reusable preparation within one
-worker. `Scope::Test` is the default and gives each case fresh mutable state.
-The complete runnable version of this example is in
-[`examples/invitations`](examples/invitations); it requires a development
-checkout because example support classes use `autoload-dev`.
+`TestClock` implements the optional PSR-20 `ClockInterface` (`composer
+require psr/clock`). The test and the application receive the same
+instance through two resource ids, while `Scope::Test` gives each case a fresh
+frozen clock, including in parallel workers. `Scope::Worker` remains for
+immutable or safely reusable preparation within one worker. See
+[Temporal tests](docs/temporal-tests.md). The complete runnable version of
+this example is in [`examples/invitations`](examples/invitations); it requires
+a development checkout because example support classes use `autoload-dev`.
 
 ## Validate and observe
 
@@ -302,6 +311,7 @@ includes when introducing the first tests. See [Analyze tests with Mago](docs/ge
 - [Getting started](docs/getting-started.md) — installation and first project setup
 - [Writing tests](docs/writing-tests.md) — definitions, datasets, assertions and failures
 - [Resources and isolation](docs/resources.md) — composition, scopes and cleanup
+- [Temporal tests](docs/temporal-tests.md) — deterministic PSR-20 clock composition
 - [Workspace selection](docs/selection.md) — changed-file selection, planning and targeting
 - [Exploration](docs/exploration.md) — temporary verification with `Runtime`
 - [Targeted mutation proof](docs/mutation-proof.md) — operator challenges for focused tests
@@ -316,8 +326,9 @@ includes when introducing the first tests. See [Analyze tests with Mago](docs/ge
 
 PHP 8.3 or later and Composer — Kaly Tests has no mandatory dependency beyond
 PHP itself. Git is needed when using changed-file selection. External services
-are required only by the resources your project declares, and the optional
-semantic web client keeps its PSR and Symfony dependencies explicit suggestions.
+are required only by the resources your project declares. `psr/clock` and the
+semantic web client's PSR and Symfony packages remain explicit optional
+suggestions.
 
 ## Agent skill for applications
 

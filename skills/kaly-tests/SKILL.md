@@ -49,6 +49,12 @@ midnight may not exist. Read the installed `writing-tests.md` for examples.
   that is safe to share within a worker. Worker resources can depend only on
   other Worker resources and built-in contexts. Returning a shared object from
   a Test factory does not reset its state.
+- For time-dependent behavior, prefer application code that accepts PSR-20
+  `ClockInterface` over direct `time()` or current-time construction. When the
+  installed version provides `Kaly\Tests\Resource\TestClock`, compose it as a
+  Test-scope resource, expose the same instance through `ClockInterface`, and
+  manipulate time explicitly with `set()` or `advance()`; never sleep to cross
+  a boundary. Read the installed `temporal-tests.md` when available.
 - Use disposable external state. Where supported, use `RunContext` and
   `WorkerContext` to give concurrent runs and workers distinct namespaces.
   Reset mutable state for each case and arrange cleanup for partial setup as
