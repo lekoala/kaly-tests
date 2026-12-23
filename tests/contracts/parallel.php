@@ -561,7 +561,7 @@ PHP);
     checkSame(1, $oneSlow['exit'], 'A run with --slowest=1 preserves the test outcome.');
     $slowMatches = [];
     check(
-        preg_match('/Slowest cases:\n(?<section>.*?)(?:Resource costs:|Tests:)/s', $oneSlow['stdout'], $slowMatches) === 1,
+        preg_match('/Slowest cases:\n(?<section>.*?)(?:Resource costs:|Phases:)/s', $oneSlow['stdout'], $slowMatches) === 1,
         'The CLI slow-case section can be isolated.',
     );
     checkSame(

@@ -170,7 +170,7 @@ TEST);
 $bin = dirname(__DIR__, 2) . '/bin/kaly-tests';
 $run = runProcess([PHP_BINARY, $bin, '--filter=/http response/', '--workers=2', '--json=report.json', '--junit=report.xml'], $root);
 checkSame(0, $run['exit'], 'HTTP assertions execute successfully in parallel.');
-check(str_contains($run['stdout'], 'assertions: 5'), 'Runner reports exactly five HTTP assertions.');
+check(str_contains($run['stdout'], '5 assertions'), 'Runner reports exactly five HTTP assertions.');
 $report = json_decode((string) file_get_contents($root . '/report.json'), true);
 checkSame(5, $report['totals']['assertions'] ?? null, 'JSON reporting preserves HTTP assertion counts.');
 check(str_contains((string) file_get_contents($root . '/report.xml'), '<testsuite'), 'JUnit output is written for HTTP assertions.');

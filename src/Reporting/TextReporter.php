@@ -8,6 +8,8 @@ use Kaly\Tests\Execution\RunResult;
 use Kaly\Tests\Execution\TestResult;
 use Kaly\Tests\Execution\TestStatus;
 
+use function array_filter;
+use function array_map;
 use function array_slice;
 use function count;
 use function explode;
@@ -34,26 +36,24 @@ final class TextReporter
         private readonly bool $color = false,
     ) {}
 
+    /**
+     * The report is ordered so its end is sufficient on its own: passed and
+     * skipped cases, then timings, then everything that made the run
+     * unsuccessful, then the verdict as the last line.
+     *
+     * @param array<string, float> $phases
+     * @param list<string> $partial what narrowed the scope of this run
+     */
     public function report(
         RunResult $result,
         int $slowest = 5,
         int $slowestMs = self::DEFAULT_SLOWEST_MS,
+        array $phases = [],
+        array $partial = [],
     ): string
     {
         /** @var list<string> $lines */
         $lines = [];
-
-        foreach ($result->planningErrors as $error) {
-            $lines[] = $this->paint(sprintf('PLAN    %s: %s', VisibleText::of($error['id']), VisibleText::of($error['message'])), '31');
-        }
-
-        foreach ($result->runtimeErrors as $error) {
-            $lines[] = $this->paint(sprintf('RUNTIME %s: %s', VisibleText::of($error['id']), VisibleText::of($error['message'])), '31');
-        }
-
-        foreach ($result->missingIds() as $id) {
-            $lines[] = $this->paint(sprintf('MISSING %s: planned case produced no result', VisibleText::of($id)), '31');
-        }
 
         /** @var list<array{class: ?string, label: string, rawLabel: string, method: string, rawMethod: string}> $displayCases */
         $displayCases = [];
@@ -70,14 +70,21 @@ final class TextReporter
                 continue;
             }
 
-            $classGroups[$display['class']][] = $index;
             $methodVariants[$display['class']][$display['method']][$display['rawMethod']] = true;
+
+            if (!$this->isUnsuccessful($case)) {
+                $classGroups[$display['class']][] = $index;
+            }
         }
 
         /** @var array<string, true> $emittedClasses */
         $emittedClasses = [];
 
         foreach ($result->results as $index => $case) {
+            if ($this->isUnsuccessful($case)) {
+                continue;
+            }
+
             $display = $displayCases[$index];
 
             if ($display['class'] === null) {
@@ -106,48 +113,82 @@ final class TextReporter
             }
         }
 
-        $lines[] = '';
+        $sections = [
+            $lines,
+            ($result->runContext?->workerCount ?? 1) > 1 ? $this->workerLines($result) : [],
+            $slowest > 0 ? $this->performanceLines($result, $slowest, $slowestMs, $phases) : [],
+            $this->failureLines($result),
+            [$this->paint($result->summaryLine($partial), $result->isSuccessful() ? '32' : '31')],
+        ];
 
-        $hasWorkerSummary = ($result->runContext?->workerCount ?? 1) > 1 && count($result->workers) > 0;
-
-        if ($hasWorkerSummary) {
-            foreach ($result->workers as $worker) {
-                $lines[] = sprintf(
-                    'Worker #%d (pid %d): %d cases, %.1f ms (busy %.1f ms, idle %.1f ms) [%s]',
-                    $worker['id'],
-                    $worker['pid'],
-                    $worker['cases'],
-                    $worker['durationMs'],
-                    $worker['busyMs'],
-                    $worker['idleMs'],
-                    $worker['status'],
-                );
-            }
-        }
-
-        if ($slowest > 0) {
-            $performanceLines = $this->performanceLines($result, $slowest, $slowestMs);
-
-            if ($performanceLines !== [] && $hasWorkerSummary) {
-                $lines[] = '';
-            }
-
-            foreach ($performanceLines as $line) {
-                $lines[] = $line;
-            }
-
-            if ($performanceLines !== []) {
-                $lines[] = '';
-            }
-        }
-
-        $lines[] = $result->summaryLine();
-
-        return implode("\n", $lines) . "\n";
+        return implode("\n\n", array_map(
+            static fn (array $section): string => implode("\n", $section),
+            array_filter($sections, static fn (array $section): bool => $section !== []),
+        )) . "\n";
     }
 
     /** @return list<string> */
-    private function performanceLines(RunResult $result, int $limit, int $thresholdMs): array
+    private function workerLines(RunResult $result): array
+    {
+        $lines = [];
+
+        foreach ($result->workers as $worker) {
+            $lines[] = sprintf(
+                'Worker #%d (pid %d): %d cases, %.1f ms (busy %.1f ms, idle %.1f ms) [%s]',
+                $worker['id'],
+                $worker['pid'],
+                $worker['cases'],
+                $worker['durationMs'],
+                $worker['busyMs'],
+                $worker['idleMs'],
+                $worker['status'],
+            );
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Run-level diagnostics come last: they are usually the cause of the
+     * failed or missing cases listed above them.
+     *
+     * @return list<string>
+     */
+    private function failureLines(RunResult $result): array
+    {
+        $lines = [];
+
+        foreach ($result->results as $case) {
+            if ($this->isUnsuccessful($case)) {
+                $this->appendCaseLines($lines, $case, VisibleText::of($case->id));
+            }
+        }
+
+        foreach ($result->missingIds() as $id) {
+            $lines[] = $this->paint(sprintf('MISSING %s: planned case produced no result', VisibleText::of($id)), '31');
+        }
+
+        foreach ($result->planningErrors as $error) {
+            $lines[] = $this->paint(sprintf('PLAN    %s: %s', VisibleText::of($error['id']), VisibleText::of($error['message'])), '31');
+        }
+
+        foreach ($result->runtimeErrors as $error) {
+            $lines[] = $this->paint(sprintf('RUNTIME %s: %s', VisibleText::of($error['id']), VisibleText::of($error['message'])), '31');
+        }
+
+        return $lines;
+    }
+
+    private function isUnsuccessful(TestResult $case): bool
+    {
+        return in_array($case->status, [TestStatus::Failed, TestStatus::Error, TestStatus::Risky], true);
+    }
+
+    /**
+     * @param array<string, float> $phases
+     * @return list<string>
+     */
+    private function performanceLines(RunResult $result, int $limit, int $thresholdMs, array $phases): array
     {
         $cases = [];
 
@@ -226,6 +267,10 @@ final class TextReporter
             }
         }
 
+        if ($lines !== [] && $phases !== []) {
+            $lines[] = $this->phasesLine($phases);
+        }
+
         return $lines;
     }
 
@@ -235,10 +280,6 @@ final class TextReporter
     private function appendCaseLines(array &$lines, TestResult $case, string $label): void
     {
         $lines[] = sprintf('%s %s', $this->statusPrefix($case->status), $label);
-
-        if (in_array($case->status, [TestStatus::Failed, TestStatus::Error, TestStatus::Risky], true)) {
-            $lines[] = '        id: ' . VisibleText::of($case->id);
-        }
 
         if ($case->message !== '') {
             // Failure line feeds are report layout; controls inside each line stay visible.
@@ -308,7 +349,7 @@ final class TextReporter
     }
 
     /** @param array<string, float> $phases */
-    public function phasesLine(array $phases): string
+    private function phasesLine(array $phases): string
     {
         return sprintf(
             'Phases: selection %.1f ms, discovery %.1f ms, planning %.1f ms, execution %.1f ms '

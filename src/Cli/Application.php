@@ -667,8 +667,13 @@ final class Application
         ];
 
         $reporter = new TextReporter(color: $this->stdoutSupportsColor());
-        fwrite(STDOUT, $reporter->report($result, $options['slowest'], $options['slowestMs']));
-        fwrite(STDOUT, $reporter->phasesLine($phases) . "\n");
+        fwrite(STDOUT, $reporter->report(
+            $result,
+            $options['slowest'],
+            $options['slowestMs'],
+            $phases,
+            $this->partialScope($options, $scope, $selection),
+        ));
 
         if ($options['json'] !== null) {
             $this->writeJson(
@@ -1919,6 +1924,46 @@ final class Application
                 || $options['without'] !== []
                 || $options['requires'] !== [],
         ];
+    }
+
+    /**
+     * Names what narrowed this run, so a green verdict cannot be read as a
+     * full validation. A changed selection that fell back to a full run is not
+     * narrowed.
+     *
+     * @param CliOptions $options
+     * @param array{selection: string, inventoryRestricted: bool, filtered: bool} $scope
+     * @return list<string>
+     */
+    private function partialScope(array $options, array $scope, ?Selection $selection): array
+    {
+        $partial = [];
+
+        if ($options['id'] !== null) {
+            $partial[] = '--id';
+        } elseif ($options['target'] !== null) {
+            $partial[] = 'file target';
+        } elseif ($scope['inventoryRestricted']) {
+            $partial[] = '--tests';
+        }
+
+        if ($selection !== null && !$selection->fullRun) {
+            $partial[] = '--changed';
+        }
+
+        if ($options['filter'] !== null) {
+            $partial[] = '--filter';
+        }
+
+        if ($options['without'] !== []) {
+            $partial[] = '--without';
+        }
+
+        if ($options['requires'] !== []) {
+            $partial[] = '--requires';
+        }
+
+        return $partial;
     }
 
     private function exitWithEventReportingStatus(int $exitCode, ?EventStream $eventStream): int

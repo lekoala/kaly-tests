@@ -38,6 +38,7 @@ use function restore_error_handler;
 use function set_error_handler;
 use function stream_get_contents;
 use function strlen;
+use function strtoupper;
 use function substr;
 use function sys_get_temp_dir;
 use function tempnam;
@@ -322,7 +323,7 @@ final class ProofRunner
             $this->removeFile($reportPath);
         }
 
-        $detail = $this->outputDetail($process['stdout'], $process['stderr']);
+        $firstProblem = null;
         $structuralError = null;
         $witnessId = null;
         $witnessMessage = null;
@@ -345,6 +346,12 @@ final class ProofRunner
 
                 if (is_array($errors) && $errors !== []) {
                     $structuralError = 'The test run is structurally invalid (' . $key . ').';
+                    $error = $errors[0] ?? null;
+
+                    if (is_array($error) && is_string($error['id'] ?? null) && is_string($error['message'] ?? null)) {
+                        $firstProblem = $error['id'] . ': ' . $error['message'];
+                    }
+
                     break;
                 }
             }
@@ -387,6 +394,11 @@ final class ProofRunner
                         $passedCases++;
                     }
 
+                    if ($firstProblem === null && $status !== 'passed' && $status !== 'skipped') {
+                        $message = is_string($test['message'] ?? null) ? $test['message'] : '';
+                        $firstProblem = strtoupper($status) . ' ' . $id . ': ' . $message;
+                    }
+
                     if ($status === 'risky') {
                         $riskyCases++;
                     }
@@ -412,7 +424,7 @@ final class ProofRunner
             $structuralError,
             $witnessId,
             $witnessMessage,
-            $detail,
+            $this->boundedDetail($firstProblem ?? $process['stderr'] . "\n" . $process['stdout']),
             $caseStatuses,
             $failureKinds,
             array_keys($executedFiles),
@@ -741,9 +753,9 @@ Mutation proof process exceeded the {$timeoutSeconds} second timeout.");
         return $total;
     }
 
-    private function outputDetail(string $stdout, string $stderr): ?string
+    private function boundedDetail(string $detail): ?string
     {
-        $detail = trim($stderr . "\n" . $stdout);
+        $detail = trim($detail);
 
         if ($detail === '') {
             return null;
