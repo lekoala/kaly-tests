@@ -164,7 +164,9 @@ foreach ([$readme, $agentGuide, $gettingStarted, $publicApi, $selection] as $doc
 
 documentationCheck(!str_contains($composerJson, 'lekoala/kaly-di'), 'Composer has no mandatory Kaly DI dependency.');
 documentationCheck(!str_contains($composerJson, 'psr/container'), 'Composer has no mandatory psr/container dependency.');
-documentationCheck(str_contains($composerJson, '"php": "^8.3"'), 'Composer requires PHP 8.3 as its only mandatory dependency.');
+documentationCheck(str_contains($composerJson, '"php": "^8.4"'), 'Composer requires PHP 8.4 as its only mandatory dependency.');
+documentationCheck(!str_contains($composerJson, 'masterminds/html5'), 'Composer no longer constrains the transitive HTML5 parser directly.');
+documentationCheck(!str_contains($webTesting, 'masterminds/html5:^2.8'), 'Web installation no longer requires a direct HTML5 parser constraint.');
 documentationCheck(!str_contains($composerJson, '"scripts"'), 'Composer no longer owns repository task orchestration.');
 $composerConfig = json_decode($composerJson, true);
 documentationCheck(is_array($composerConfig), 'Composer configuration is valid JSON.');
@@ -214,9 +216,11 @@ documentationCheck(str_contains($contributingText, 'Dependency installation and 
 documentationCheck(str_contains($gettingStarted, 'not mandatory target names'), 'Getting started keeps verification recipes semantic rather than runner-specific.');
 documentationCheck(str_contains(documentationFile($root . '/tests/README.md'), 'not mandatory task-runner targets'), 'Tests README keeps validation recipes semantic rather than runner-specific.');
 documentationCheck(!str_contains($ciWorkflow, 'kaly-di'), 'CI no longer exercises a Kaly DI compatibility matrix.');
-foreach (['8.3', '8.4', '8.5', '8.6', 'windows-latest', 'php tests/run.php', 'php bin/kaly-tests --tests=tests/unit', 'php -d zend.assertions=-1 tests/run.php', 'php tests/postgres.php', 'php vendor/bin/mago analyze src'] as $required) {
+foreach (['8.4', '8.5', '8.6', 'windows-latest', 'php tests/run.php', 'php bin/kaly-tests --tests=tests/unit', 'php -d zend.assertions=-1 tests/run.php', 'php tests/postgres.php', 'php vendor/bin/mago analyze src'] as $required) {
     documentationCheck(str_contains($ciWorkflow, $required), 'CI preserves coverage: ' . $required);
 }
+documentationCheck(!str_contains($ciWorkflow, "'8.3'"), 'CI no longer exercises unsupported PHP 8.3.');
+documentationCheck(str_contains($ciWorkflow, 'PHP 8.4 / lowest dependencies'), 'CI runs lowest dependencies on the minimum supported PHP version.');
 
 foreach ([
     '## Repeatable release checklist',

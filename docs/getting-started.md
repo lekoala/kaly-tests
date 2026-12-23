@@ -13,7 +13,7 @@ Install the published package as a development dependency:
 composer require --dev lekoala/kaly-tests
 ```
 
-Use PHP 8.3 or later. Kaly Tests has no mandatory dependency beyond PHP
+Use PHP 8.4 or later. Kaly Tests has no mandatory dependency beyond PHP
 itself. Git is required for changed-file selection, not
 for running the full suite. Resource-specific requirements belong to the
 consuming application.

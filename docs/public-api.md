@@ -586,7 +586,7 @@ path may still replace an existing untracked non-PHP report from a previous run.
 
 ## Compatibility
 
-- Minimum PHP: 8.3. There is no mandatory dependency beyond PHP itself:
+- Minimum PHP: 8.4. There is no mandatory dependency beyond PHP itself:
   resource resolution and invocation are engine-owned, with a single
   interpretation of factory signatures shared by planning and acquisition.
   Application containers remain a consumer-side composition choice inside

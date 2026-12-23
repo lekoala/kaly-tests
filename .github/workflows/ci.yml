@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.3', '8.4', '8.5', '8.6']
+        php: ['8.4', '8.5', '8.6']
     name: PHP ${{ matrix.php }}
     steps:
       - uses: actions/checkout@v7
@@ -34,12 +34,12 @@ jobs:
   lowest:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    name: PHP 8.3 / lowest dependencies
+    name: PHP 8.4 / lowest dependencies
     steps:
       - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.3'
+          php-version: '8.4'
           tools: composer:v2
           coverage: none
       - run: composer update --prefer-lowest --prefer-dist --no-interaction

@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- PHP 8.4 is now the minimum supported version. The 0.17 release remains the
+  last PHP 8.3-compatible line, so Composer can continue to select it for
+  projects that have not upgraded. CI now covers PHP 8.4, 8.5 and 8.6, with
+  lowest dependencies also validated on PHP 8.4.
+
+### Removed
+
+- The direct development constraint and installation instructions for
+  `masterminds/html5`. On PHP 8.4, the supported Symfony DomCrawler lines use
+  PHP's native HTML5 parser, so the parser floor that avoided PHP 8.3
+  deprecations is no longer relevant.
+
 ## 0.17.0 - 2026-12-23
 
 ### Added

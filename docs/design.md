@@ -101,5 +101,5 @@ document.
 The architecture does not by itself establish a universal speed advantage,
 sound impact analysis, long-term maintenance savings, framework-specific
 support or safe concurrency for shared external services. The CI workflow
-declares PHP 8.3, 8.4, 8.5 and 8.6; local runs do not substitute for that
+declares PHP 8.4, 8.5 and 8.6; local runs do not substitute for that
 matrix.
