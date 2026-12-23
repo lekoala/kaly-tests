@@ -143,8 +143,9 @@ corrupted backup, or unexpected current content stops recovery with a manual
 intervention diagnostic. Mutation targets must be workspace files; test
 definitions, runner internals, proof state and report paths that would
 overwrite protected files are rejected. Report paths are validated before the
-baseline and again before writing: an existing PHP file is refused even when
-custom selection or a symlink hides it from the lexical inventory, and baseline
+baseline and again before writing: a test-convention path is refused even
+before it exists, an existing PHP file is refused even when custom selection or
+a symlink hides it from the lexical inventory, and baseline
 `definitionLocation`/`callbackLocation` metadata protects the concrete source
 files that participated in the evidence.
 

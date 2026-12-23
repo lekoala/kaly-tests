@@ -111,6 +111,8 @@ final class OutputPathGuard
      *
      * Mutation JSON is not executable PHP, so an existing PHP path is unsafe
      * even when custom selection or a symlink kept it out of the lexical inventory.
+     * A test-convention path is unsafe even before it exists because discovery
+     * would treat that name as a test input.
      *
      * @param array<string, string> $protectedInputs Input label => path
      */
@@ -118,6 +120,14 @@ final class OutputPathGuard
     {
         $absolute = $this->validate($path, $option, $protectedInputs);
         $canonicalOutputPath = $this->canonicalExistingPath($absolute);
+
+        if (TestFile::isTest($absolute)) {
+            throw new InvalidArgumentException(sprintf(
+                '%s would overwrite the test file %s. Choose another report path.',
+                $option,
+                $absolute,
+            ));
+        }
 
         if (is_file($canonicalOutputPath) && TestFile::isTest($canonicalOutputPath)) {
             throw new InvalidArgumentException(sprintf(

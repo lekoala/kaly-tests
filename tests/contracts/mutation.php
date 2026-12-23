@@ -893,6 +893,52 @@ if (PHP_OS_FAMILY !== 'Windows') {
     checkSame(2, $overwriteSymlinkedProvider['exit'], 'The mutation report cannot overwrite a symlinked test provider.');
     checkContains('PHP file', $overwriteSymlinkedProvider['stderr'], 'The symlinked provider collision is explicit.');
     checkSame($providerBefore, file_get_contents($symlinkProviderRoot . '/spec/provider.php'), 'A rejected mutation report leaves the symlinked provider unchanged.');
+
+    [$conventionAliasRoot] = mutationProject('kaly-mutation-alias-report-', true);
+    putFile($conventionAliasRoot, 'selection.php', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        use Kaly\Tests\Selection\SelectionConfig;
+
+        return SelectionConfig::create()->tests('spec');
+        PHP);
+    putFile($conventionAliasRoot, 'support/definitions.php', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        use function Kaly\Tests\expect;
+        use function Kaly\Tests\test;
+
+        require_once dirname(__DIR__) . '/src/Price.php';
+
+        return test('boundary', static function (): void {
+            expect(isPremium(100))->toBeTrue();
+            expect(isPremium(99))->toBeFalse();
+        });
+        PHP);
+    putFile($conventionAliasRoot, 'support/loader.inc', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        return require __DIR__ . '/definitions.php';
+        PHP);
+    check(mkdir($conventionAliasRoot . '/spec'), 'The custom inventory directory is created.');
+    check(symlink('../support/loader.inc', $conventionAliasRoot . '/spec/alias.test.php'), 'The convention-named alias fixture is created.');
+    $loaderBefore = file_get_contents($conventionAliasRoot . '/support/loader.inc');
+    $overwriteConventionAlias = mutationCli($conventionAliasRoot, [
+        'mutate', 'src/Price.php:7',
+        '--filter=/boundary/',
+        '--selection=selection.php',
+        '--json=spec/alias.test.php',
+    ]);
+
+    checkSame(2, $overwriteConventionAlias['exit'], 'The mutation report cannot use a test-convention alias.');
+    checkContains('test file', $overwriteConventionAlias['stderr'], 'The convention-named alias collision is explicit.');
+    checkSame($loaderBefore, file_get_contents($conventionAliasRoot . '/support/loader.inc'), 'A rejected mutation report leaves the aliased loader unchanged.');
 }
 
 checkSame(2, $overwriteTarget['exit'], 'The mutation report cannot overwrite the mutation target.');
