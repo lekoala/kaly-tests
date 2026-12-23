@@ -227,6 +227,23 @@ return test('resource target passes', function (AcquisitionProbe $probe): void {
 });
 PHP);
 
+put($root, 'tests/Addressing/SymbolicResourceTest.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+
+use Kaly\Tests\TestCase;
+
+use function Kaly\Tests\expect;
+
+final class SymbolicResourceTest extends TestCase
+{
+    public function testUsesResource(AcquisitionProbe $probe): void
+    {
+        expect($probe)->toBeInstanceOf(AcquisitionProbe::class);
+    }
+}
+PHP);
+
 put($root, 'tests/Addressing/AmbiguousLine.test.php', <<<'PHP'
 <?php
 declare(strict_types=1);
@@ -459,6 +476,11 @@ checkSame($target, $run['tests'][0]['callbackLocation']['file'] ?? null, 'The ex
 $result = cli($root, ['tests/Addressing/ResourceTarget.test.php']);
 checkSame(0, $result['exit'], 'A targeted file uses the inherited resource composition.');
 check(is_file($root . '/tests/acquired.txt'), 'A real targeted run acquires the composed resource.');
+unlink($root . '/tests/acquired.txt');
+
+$result = cli($root, ['--id=SymbolicResourceTest::testUsesResource']);
+checkSame(0, $result['exit'], 'A symbolic class identity uses the inherited resource composition.');
+check(is_file($root . '/tests/acquired.txt'), 'A symbolic class identity acquires the composed resource.');
 unlink($root . '/tests/acquired.txt');
 
 // Declaration and callback-body lines select exactly one definition.

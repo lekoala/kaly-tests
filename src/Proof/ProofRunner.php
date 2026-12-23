@@ -281,6 +281,7 @@ final class ProofRunner
             $evidence->detail,
             $evidence->caseStatuses,
             $evidence->failureKinds,
+            $evidence->executedFiles,
         );
     }
 
@@ -322,6 +323,8 @@ final class ProofRunner
         $caseStatuses = [];
         /** @var array<string, ?string> $failureKinds */
         $failureKinds = [];
+        /** @var array<string, true> $executedFiles */
+        $executedFiles = [];
 
         if ($report === null) {
             $structuralError = $process['exit'] === 124
@@ -364,6 +367,14 @@ final class ProofRunner
                     $caseStatuses[$id] = $status;
                     $failureKinds[$id] = $failureKind;
 
+                    foreach (['definitionLocation', 'callbackLocation'] as $locationKey) {
+                        $location = $test[$locationKey] ?? null;
+
+                        if (is_array($location) && is_string($location['file'] ?? null)) {
+                            $executedFiles[$location['file']] = true;
+                        }
+                    }
+
                     if ($status === 'passed') {
                         $passedCases++;
                     }
@@ -396,6 +407,7 @@ final class ProofRunner
             $detail,
             $caseStatuses,
             $failureKinds,
+            array_keys($executedFiles),
         );
     }
 

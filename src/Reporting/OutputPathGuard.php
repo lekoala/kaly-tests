@@ -107,6 +107,48 @@ final class OutputPathGuard
     }
 
     /**
+     * Validates a report that must never replace a PHP source file.
+     *
+     * Mutation JSON is not executable PHP, so an existing PHP path is unsafe
+     * even when custom selection or a symlink kept it out of the lexical inventory.
+     * A test-convention path is unsafe even before it exists because discovery
+     * would treat that name as a test input.
+     *
+     * @param array<string, string> $protectedInputs Input label => path
+     */
+    public function validateNonPhpOutput(string $path, string $option, array $protectedInputs = []): string
+    {
+        $absolute = $this->validate($path, $option, $protectedInputs);
+        $canonicalOutputPath = $this->canonicalExistingPath($absolute);
+
+        if (TestFile::isTest($absolute)) {
+            throw new InvalidArgumentException(sprintf(
+                '%s cannot use the test file path %s. Choose another report path.',
+                $option,
+                $absolute,
+            ));
+        }
+
+        if (TestFile::isTest($canonicalOutputPath)) {
+            throw new InvalidArgumentException(sprintf(
+                '%s cannot use the test file path %s. Choose another report path.',
+                $option,
+                $canonicalOutputPath,
+            ));
+        }
+
+        if (is_file($canonicalOutputPath) && str_ends_with(strtolower($canonicalOutputPath), '.php')) {
+            throw new InvalidArgumentException(sprintf(
+                '%s would overwrite the PHP file %s. Choose another report path.',
+                $option,
+                $canonicalOutputPath,
+            ));
+        }
+
+        return $absolute;
+    }
+
+    /**
      * Writes a final report through an exclusively created temporary file.
      *
      * Progressive outputs such as NDJSON event streams must not use this

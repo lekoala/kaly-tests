@@ -10,6 +10,7 @@ final class ProofEvidence
     /**
      * @param array<string, string> $caseStatuses
      * @param array<string, ?string> $failureKinds
+     * @param list<string> $executedFiles
      */
     public function __construct(
         public readonly int $exitCode,
@@ -21,6 +22,7 @@ final class ProofEvidence
         public readonly ?string $detail,
         public readonly array $caseStatuses = [],
         public readonly array $failureKinds = [],
+        public readonly array $executedFiles = [],
     ) {}
 
     /** @return array<string, mixed> */

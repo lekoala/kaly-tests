@@ -86,7 +86,10 @@ check(str_contains($failure->reason(), 'got {"id":1}'), 'JSON failures include a
 $recursive = new stdClass();
 $recursive->self = $recursive;
 $failure = failure(static fn () => expectResponse(new Response(200, [], '{}'))->toHaveJson($recursive));
-check(str_contains($failure->reason(), '512 levels'), 'Recursive expected JSON values become bounded assertion failures.');
+check(str_contains($failure->reason(), 'recursive object structures'), 'Recursive expected JSON values become bounded assertion failures.');
+$shared = new stdClass();
+$shared->id = 1;
+expectResponse(new Response(200, [], '{"a":{"id":1},"b":{"id":1}}'))->toHaveJson(['a' => $shared, 'b' => $shared]);
 
 $subset = new Response(200, [], '{"id":1,"name":"Bike","extra":true,"nested":{"a":1,"b":2},"list":[{"x":1,"y":2},{"x":3}]}');
 expectResponse($subset)->toHaveJsonSubset([
@@ -110,6 +113,8 @@ $failure = failure(static fn () => expectResponse(new Response(200, [], '{"list"
 check(str_contains($failure->reason(), 'to have 1 items, got 2'), 'Subset lists are strict in length.');
 $failure = failure(static fn () => expectResponse(new Response(200, [], '{"list":[1,2]}'))->toHaveJsonSubset(['list' => [2,1]]));
 check(str_contains($failure->reason(), 'JSON value at $.list.0'), 'Subset lists are strict in order.');
+$failure = failure(static fn () => expectResponse(new Response(200, [], '{"self":{}}'))->toHaveJsonSubset($recursive));
+check(str_contains($failure->reason(), 'recursive object structures'), 'Recursive expected JSON subsets become bounded assertion failures.');
 $resource = fopen('php://memory', 'rb');
 check(is_resource($resource), 'An invalid expected JSON fixture must exist.');
 $failure = failure(static fn () => expectResponse(new Response(200, [], '{"bad":1}'))->toHaveJsonSubset(['bad' => $resource]));

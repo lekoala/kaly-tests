@@ -20,6 +20,7 @@ use function json_decode;
 use function json_encode;
 use function json_last_error;
 use function ksort;
+use function spl_object_id;
 use function sprintf;
 use function str_contains;
 use function strlen;
@@ -191,7 +192,10 @@ final class ResponseExpectation
         return $this;
     }
 
-    private function assertJsonSubset(mixed $actual, mixed $expected, string $path, int $depth = 0): void
+    /**
+     * @param array<int, true> $expectedObjectPath Object ids on the current expected-value branch
+     */
+    private function assertJsonSubset(mixed $actual, mixed $expected, string $path, int $depth = 0, array $expectedObjectPath = []): void
     {
         if ($depth >= self::JSON_MAX_DEPTH) {
             throw new UnexpectedValueException('toHaveJsonSubset() supports JSON-compatible structures up to 512 levels deep.');
@@ -200,6 +204,16 @@ final class ResponseExpectation
         $object = $expected instanceof stdClass || (is_array($expected) && !array_is_list($expected));
 
         if ($object) {
+            if ($expected instanceof stdClass) {
+                $objectId = spl_object_id($expected);
+
+                if (isset($expectedObjectPath[$objectId])) {
+                    throw new UnexpectedValueException('toHaveJsonSubset() cannot compare recursive object structures.');
+                }
+
+                $expectedObjectPath[$objectId] = true;
+            }
+
             $properties = $expected instanceof stdClass ? get_object_vars($expected) : $expected;
 
             if (!$actual instanceof stdClass) {
@@ -217,7 +231,7 @@ final class ResponseExpectation
                 if (!array_key_exists($key, $actualProperties)) {
                     throw new UnexpectedValueException(sprintf('Expected JSON property %s to exist.', $child));
                 }
-                $this->assertJsonSubset($actualProperties[$key], $value, $child, $depth + 1);
+                $this->assertJsonSubset($actualProperties[$key], $value, $child, $depth + 1, $expectedObjectPath);
             }
 
             return;
@@ -242,7 +256,7 @@ final class ResponseExpectation
             }
 
             foreach ($expected as $index => $value) {
-                $this->assertJsonSubset($actual[$index], $value, $path . '.' . $index, $depth + 1);
+                $this->assertJsonSubset($actual[$index], $value, $path . '.' . $index, $depth + 1, $expectedObjectPath);
             }
 
             return;
@@ -307,13 +321,23 @@ final class ResponseExpectation
         return $contents;
     }
 
-    /** @return array{0: string, 1: mixed} */
-    private function jsonStructure(mixed $value, int $depth = 0): array
+    /**
+     * @param array<int, true> $objectPath Object ids on the current value branch
+     * @return array{0: string, 1: mixed}
+     */
+    private function jsonStructure(mixed $value, int $depth = 0, array $objectPath = []): array
     {
         if ($value instanceof stdClass) {
             $this->assertJsonDepth($depth);
+            $objectId = spl_object_id($value);
 
-            return ['object', $this->jsonObjectStructure(get_object_vars($value), $depth + 1)];
+            if (isset($objectPath[$objectId])) {
+                throw new UnexpectedValueException('toHaveJson() cannot compare recursive object structures.');
+            }
+
+            $objectPath[$objectId] = true;
+
+            return ['object', $this->jsonObjectStructure(get_object_vars($value), $depth + 1, $objectPath)];
         }
 
         if (is_array($value)) {
@@ -323,13 +347,13 @@ final class ResponseExpectation
                 $items = [];
 
                 foreach ($value as $item) {
-                    $items[] = $this->jsonStructure($item, $depth + 1);
+                    $items[] = $this->jsonStructure($item, $depth + 1, $objectPath);
                 }
 
                 return ['list', $items];
             }
 
-            return ['object', $this->jsonObjectStructure($value, $depth + 1)];
+            return ['object', $this->jsonObjectStructure($value, $depth + 1, $objectPath)];
         }
 
         if ($value === null || is_bool($value) || is_int($value) || is_float($value) || is_string($value)) {
@@ -341,14 +365,15 @@ final class ResponseExpectation
 
     /**
      * @param array<array-key, mixed> $properties
+     * @param array<int, true> $objectPath
      * @return array<string, mixed>
      */
-    private function jsonObjectStructure(array $properties, int $depth): array
+    private function jsonObjectStructure(array $properties, int $depth, array $objectPath): array
     {
         $normalized = [];
 
         foreach ($properties as $key => $value) {
-            $normalized[(string) $key] = $this->jsonStructure($value, $depth);
+            $normalized[(string) $key] = $this->jsonStructure($value, $depth, $objectPath);
         }
 
         ksort($normalized, SORT_STRING);

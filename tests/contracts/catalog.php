@@ -443,12 +443,28 @@ checkSame(
 
 $invalidPlanningRoot = makeTempDir('kaly-catalog-invalid-planning');
 putFile($invalidPlanningRoot, 'tests/catalog.md', catalogDocument());
+putFile($invalidPlanningRoot, 'tests/BrokenCatalogTest.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    use Kaly\Tests\Test;
+    use Kaly\Tests\TestCase;
+
+    final class BrokenCatalogTest extends TestCase
+    {
+        #[Test('Q04')]
+        public function broken(MissingCatalogResource $resource): void
+        {
+        }
+    }
+    PHP);
 putFile($invalidPlanningRoot, 'tests/one.test.php', <<<'PHP'
     <?php
 
     declare(strict_types=1);
 
-    return \Kaly\Tests\test('Q04', function (MissingCatalogResource $resource): void {});
+    return \Kaly\Tests\test('U01.plain', function (MissingCatalogResource $resource): void {});
     PHP);
 $result = runCatalogCli($invalidPlanningRoot, ['catalog', '--json=invalid-planning.json']);
 checkSame(1, $result['exit'], 'Planning failures make catalog inspection invalid.');
@@ -463,6 +479,13 @@ checkSame(
     'invalid-inventory',
     $invalidPlanning['diagnostics'][0]['type'] ?? null,
     'Invalid planning includes actionable diagnostics.',
+);
+$invalidPlanningFiles = array_column($invalidPlanning['diagnostics'] ?? [], 'file');
+sort($invalidPlanningFiles);
+checkSame(
+    ['tests/BrokenCatalogTest.php', 'tests/one.test.php'],
+    $invalidPlanningFiles,
+    'Planning diagnostics use real test files for class-based and functional definitions.',
 );
 
 $sideEffectRoot = makeTempDir('kaly-catalog-planning');

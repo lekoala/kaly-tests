@@ -781,6 +781,203 @@ $overwriteFilteredTest = mutationCli($targetSafetyRoot, [
     '--json=tests/price.test.php',
 ]);
 
+[$classSelectionRoot] = mutationProject('kaly-mutation-class-report-', true);
+putFile($classSelectionRoot, 'selection.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    use Kaly\Tests\Selection\SelectionConfig;
+
+    return SelectionConfig::create()->tests('spec');
+    PHP);
+putFile($classSelectionRoot, 'spec/ServiceTest.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    use Kaly\Tests\TestCase;
+
+    use function Kaly\Tests\expect;
+
+    require_once dirname(__DIR__) . '/src/Price.php';
+
+    final class ServiceTest extends TestCase
+    {
+        public function testOk(): void
+        {
+            expect(isPremium(100))->toBeTrue();
+            expect(isPremium(99))->toBeFalse();
+        }
+    }
+    PHP);
+$classTestBefore = file_get_contents($classSelectionRoot . '/spec/ServiceTest.php');
+$overwriteClassIdentityTest = mutationCli($classSelectionRoot, [
+    'mutate', 'src/Price.php:7',
+    '--id=ServiceTest::testOk',
+    '--json=spec/ServiceTest.php',
+]);
+
+[$sharedCallbackRoot] = mutationProject('kaly-mutation-callback-report-', true);
+putFile($sharedCallbackRoot, 'tests/shared-callback.inc', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    use function Kaly\Tests\expect;
+
+    require_once dirname(__DIR__) . '/src/Price.php';
+
+    return static function (): void {
+        expect(isPremium(100))->toBeTrue();
+        expect(isPremium(99))->toBeFalse();
+    };
+    PHP);
+putFile($sharedCallbackRoot, 'tests/price.test.php', <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    use function Kaly\Tests\test;
+
+    return test('boundary', require __DIR__ . '/shared-callback.inc');
+    PHP);
+$sharedCallbackBefore = file_get_contents($sharedCallbackRoot . '/tests/shared-callback.inc');
+$overwriteSharedCallback = mutationCli($sharedCallbackRoot, [
+    'mutate', 'src/Price.php:7',
+    '--id=tests/price.test.php::boundary',
+    '--json=tests/shared-callback.inc',
+]);
+
+if (PHP_OS_FAMILY !== 'Windows') {
+    [$symlinkProviderRoot] = mutationProject('kaly-mutation-provider-report-', true);
+    putFile($symlinkProviderRoot, 'selection.php', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        use Kaly\Tests\Selection\SelectionConfig;
+
+        return SelectionConfig::create()->tests('spec');
+        PHP);
+    putFile($symlinkProviderRoot, 'spec/helper.php', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        use function Kaly\Tests\expect;
+        use function Kaly\Tests\test;
+
+        require_once dirname(__DIR__) . '/src/Price.php';
+
+        return test('boundary', static function (): void {
+            expect(isPremium(100))->toBeTrue();
+            expect(isPremium(99))->toBeFalse();
+        });
+        PHP);
+    putFile($symlinkProviderRoot, 'spec/provider.php', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        return require __DIR__ . '/helper.php';
+        PHP);
+    check(symlink('provider.php', $symlinkProviderRoot . '/spec/service.test.php'), 'The symlinked provider fixture is created.');
+    $providerBefore = file_get_contents($symlinkProviderRoot . '/spec/provider.php');
+    $overwriteSymlinkedProvider = mutationCli($symlinkProviderRoot, [
+        'mutate', 'src/Price.php:7',
+        '--id=spec/service.test.php::boundary',
+        '--json=spec/provider.php',
+    ]);
+
+    checkSame(2, $overwriteSymlinkedProvider['exit'], 'The mutation report cannot overwrite a symlinked test provider.');
+    checkContains('PHP file', $overwriteSymlinkedProvider['stderr'], 'The symlinked provider collision is explicit.');
+    checkSame($providerBefore, file_get_contents($symlinkProviderRoot . '/spec/provider.php'), 'A rejected mutation report leaves the symlinked provider unchanged.');
+
+    [$conventionAliasRoot] = mutationProject('kaly-mutation-alias-report-', true);
+    putFile($conventionAliasRoot, 'selection.php', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        use Kaly\Tests\Selection\SelectionConfig;
+
+        return SelectionConfig::create()->tests('spec');
+        PHP);
+    putFile($conventionAliasRoot, 'support/definitions.php', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        use function Kaly\Tests\expect;
+        use function Kaly\Tests\test;
+
+        require_once dirname(__DIR__) . '/src/Price.php';
+
+        return test('boundary', static function (): void {
+            expect(isPremium(100))->toBeTrue();
+            expect(isPremium(99))->toBeFalse();
+        });
+        PHP);
+    putFile($conventionAliasRoot, 'support/loader.inc', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        return require __DIR__ . '/definitions.php';
+        PHP);
+    check(mkdir($conventionAliasRoot . '/spec'), 'The custom inventory directory is created.');
+    check(symlink('../support/loader.inc', $conventionAliasRoot . '/spec/alias.test.php'), 'The convention-named alias fixture is created.');
+    $loaderBefore = file_get_contents($conventionAliasRoot . '/support/loader.inc');
+    $overwriteConventionAlias = mutationCli($conventionAliasRoot, [
+        'mutate', 'src/Price.php:7',
+        '--filter=/boundary/',
+        '--selection=selection.php',
+        '--json=spec/alias.test.php',
+    ]);
+
+    checkSame(2, $overwriteConventionAlias['exit'], 'The mutation report cannot use a test-convention alias.');
+    checkContains('test file', $overwriteConventionAlias['stderr'], 'The convention-named alias collision is explicit.');
+    checkSame($loaderBefore, file_get_contents($conventionAliasRoot . '/support/loader.inc'), 'A rejected mutation report leaves the aliased loader unchanged.');
+
+    [$danglingAliasRoot] = mutationProject('kaly-mutation-dangling-report-', true);
+    putFile($danglingAliasRoot, 'selection.php', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        use Kaly\Tests\Selection\SelectionConfig;
+
+        return SelectionConfig::create()->tests('spec');
+        PHP);
+    putFile($danglingAliasRoot, 'spec/service.test.php', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        use function Kaly\Tests\expect;
+        use function Kaly\Tests\test;
+
+        require_once dirname(__DIR__) . '/src/Price.php';
+
+        return test('boundary', static function (): void {
+            expect(isPremium(100))->toBeTrue();
+            expect(isPremium(99))->toBeFalse();
+        });
+        PHP);
+    check(symlink('spec/generated.test.php', $danglingAliasRoot . '/report.json'), 'The dangling report alias fixture is created.');
+    $overwriteDanglingAlias = mutationCli($danglingAliasRoot, [
+        'mutate', 'src/Price.php:7',
+        '--filter=/boundary/',
+        '--selection=selection.php',
+        '--json=report.json',
+    ]);
+
+    checkSame(2, $overwriteDanglingAlias['exit'], 'The mutation report cannot create a test file through a dangling alias.');
+    checkContains('test file', $overwriteDanglingAlias['stderr'], 'The dangling alias collision is explicit.');
+    check(!file_exists($danglingAliasRoot . '/spec/generated.test.php'), 'A rejected mutation report does not create the aliased test file.');
+}
+
 checkSame(2, $overwriteTarget['exit'], 'The mutation report cannot overwrite the mutation target.');
 checkContains('mutation target', $overwriteTarget['stderr'], 'The mutation target report collision is explicit.');
 checkSame(2, $overwriteSelectedTest['exit'], 'The mutation report cannot overwrite the selected test file.');
@@ -789,6 +986,12 @@ checkSame(2, $overwriteIdentityTest['exit'], 'The mutation report cannot overwri
 checkContains('test input file', $overwriteIdentityTest['stderr'], 'The identity input collision is explicit.');
 checkSame(2, $overwriteFilteredTest['exit'], 'The mutation report cannot overwrite a test resolved through --filter.');
 checkContains('test input file', $overwriteFilteredTest['stderr'], 'The filtered input collision is explicit.');
+checkSame(2, $overwriteClassIdentityTest['exit'], 'The mutation report cannot overwrite a class-based test resolved through --id.');
+checkContains('test file', $overwriteClassIdentityTest['stderr'], 'The class identity report collision is explicit.');
+checkSame($classTestBefore, file_get_contents($classSelectionRoot . '/spec/ServiceTest.php'), 'A rejected mutation report leaves the class-based test unchanged.');
+checkSame(2, $overwriteSharedCallback['exit'], 'The mutation report cannot overwrite an executed shared callback file.');
+checkContains('executed test source file', $overwriteSharedCallback['stderr'], 'The executed source collision is explicit.');
+checkSame($sharedCallbackBefore, file_get_contents($sharedCallbackRoot . '/tests/shared-callback.inc'), 'A rejected mutation report leaves the shared callback unchanged.');
 checkSame($mutationTargetBefore, file_get_contents($targetSafetyRoot . '/src/Price.php'), 'A rejected mutation report leaves the target unchanged.');
 checkSame($mutationTestBefore, file_get_contents($targetSafetyRoot . '/tests/price.test.php'), 'A rejected mutation report leaves the selected test unchanged.');
 

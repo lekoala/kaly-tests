@@ -186,7 +186,7 @@ portable explicit-PHP equivalent, particularly useful on Windows.
 | `--workers=N` | `1` | Run up to `N` persistent worker processes (`1` stays sequential in-process) |
 | `--worker-timeout=SEC` | `600` | Worker inactivity watchdog in seconds (`0` disables) |
 | `--json=FILE` | none | Write a JSON report; with the `plan` command, a plan document |
-| `--junit=FILE` | none | Write a JUnit XML report grouped by composition and logical test file; execution-only, rejected by `plan` |
+| `--junit=FILE` | none | Write a JUnit XML report grouped by composition and file/class suites; execution-only, rejected by `plan` |
 | `--events=FILE` | none | Write streaming public NDJSON execution events |
 | `--progress` | off | Write throttled human-readable execution progress to stderr |
 | `--slowest=N` | `5` | Display up to `N` slowest executed cases and costliest resources in the final text report (`0` disables these sections) |
@@ -386,8 +386,10 @@ presentation metadata only and never changes execution identity.
 
 `--junit=FILE` writes JUnit XML generated from the consolidated supervisor
 result. `<testsuites>` is named after the composition and `<testsuite>` elements
-are grouped by logical test file (never by worker process), so CI test
-identities remain stable across sequential and parallel runs.
+are grouped by the first identity component: the logical test file for
+functional definitions or the fully qualified class name for class-based methods
+(never by worker process), so CI test identities remain stable across sequential
+and parallel runs.
 
 `emptyReason` is `no_workspace_changes`, `no_relevant_changes`,
 `excluded_by_filters` or `no_tests_found`, or `null` for a non-empty run.
