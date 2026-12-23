@@ -113,7 +113,7 @@ final class GitChanges
     }
 
     /**
-     * Whether the Git index can bring back the exact current bytes of one file.
+     * Whether the Git index can bring back the expected bytes of one file.
      *
      * A lexical diff is not sufficient here: assume-unchanged and skip-worktree
      * hide modifications, while text normalization can make different worktree
@@ -121,7 +121,7 @@ final class GitChanges
      * indexed content exactly as a restore would and refuses entries carrying
      * either flag.
      */
-    public function matchesIndex(string $file): bool
+    public function canRestore(string $file, string $expectedBytes): bool
     {
         $directory = dirname($file);
         $path = ':(literal)' . basename($file);
@@ -173,7 +173,7 @@ final class GitChanges
         $temporaryPath = rtrim(str_replace('\\', '/', $repository), '/') . '/' . $temporary;
 
         try {
-            return is_file($temporaryPath) && file_get_contents($temporaryPath) === file_get_contents($file);
+            return is_file($temporaryPath) && file_get_contents($temporaryPath) === $expectedBytes;
         } finally {
             if (is_file($temporaryPath)) {
                 unlink($temporaryPath);
@@ -417,7 +417,7 @@ final class GitChanges
         return $unique;
     }
 
-    /** @return array<string, string> */
+    /** @return array<string, string>|null */
     private function repositoryIsolatedEnvironment(): ?array
     {
         $environment = getenv();

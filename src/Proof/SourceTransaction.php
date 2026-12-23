@@ -66,8 +66,8 @@ final class SourceTransaction
 
         $this->file = $path;
         $this->lockHandle = $this->lock($root . '/' . self::STATE_DIRECTORY);
-        $this->assertRecoverable();
         $this->original = $this->read();
+        $this->assertRecoverable($this->original);
         $this->restoreOnExit();
     }
 
@@ -139,7 +139,7 @@ final class SourceTransaction
         return $handle;
     }
 
-    private function assertRecoverable(): void
+    private function assertRecoverable(string $original): void
     {
         $git = new GitChanges();
 
@@ -149,7 +149,7 @@ final class SourceTransaction
             );
         }
 
-        if (!$git->matchesIndex($this->file)) {
+        if (!$git->canRestore($this->file, $original)) {
             throw new InvalidArgumentException(sprintf(
                 '%s is not recoverable byte for byte from the Git index or uses a Git assume-unchanged/skip-worktree flag. '
                 . 'Review it with git diff and git ls-files -v: an interrupted proof may have left a mutation. '
