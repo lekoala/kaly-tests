@@ -12,6 +12,7 @@ use function array_slice;
 use function count;
 use function explode;
 use function implode;
+use function in_array;
 use function preg_match;
 use function sprintf;
 use function str_ends_with;
@@ -234,6 +235,10 @@ final class TextReporter
     private function appendCaseLines(array &$lines, TestResult $case, string $label): void
     {
         $lines[] = sprintf('%s %s', $this->statusPrefix($case->status), $label);
+
+        if (in_array($case->status, [TestStatus::Failed, TestStatus::Error, TestStatus::Risky], true)) {
+            $lines[] = '        id: ' . VisibleText::of($case->id);
+        }
 
         if ($case->message !== '') {
             // Failure line feeds are report layout; controls inside each line stay visible.

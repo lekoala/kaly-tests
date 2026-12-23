@@ -107,12 +107,12 @@ final class OutputPathGuard
     }
 
     /**
-     * Validates a report that must never replace a PHP source file.
+     * Validates a machine-readable output that must never replace a PHP source file.
      *
-     * Mutation JSON is not executable PHP, so an existing PHP path is unsafe
-     * even when custom selection or a symlink kept it out of the lexical inventory.
-     * A test-convention path is unsafe even before it exists because discovery
-     * would treat that name as a test input.
+     * JSON, XML and NDJSON outputs are not executable PHP, so an existing PHP
+     * path is unsafe even when custom selection or a symlink kept it out of the
+     * lexical inventory. A test-convention path is unsafe even before it exists
+     * because discovery would treat that name as a test input.
      *
      * @param array<string, string> $protectedInputs Input label => path
      */

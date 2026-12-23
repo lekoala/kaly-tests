@@ -1356,6 +1356,20 @@ checkContains(
 );
 checkSame(1, substr_count($groupedOutputText, 'GroupedOutputTest'), 'Interleaved parallel results do not repeat a class heading.');
 
+$failedGroupedOutputResult = new RunResult(
+    [
+        new TestResult('GroupedFailureTest::testText', TestStatus::Failed, 'Expected 2, got 1.'),
+    ],
+    planningErrors: [],
+    durationMs: 0.0,
+);
+$failedGroupedOutputText = (new TextReporter())->report($failedGroupedOutputResult);
+checkContains(
+    "GroupedFailureTest\n\u{2717} FAILED  Text\n        id: GroupedFailureTest::testText\n        Expected 2, got 1.",
+    $failedGroupedOutputText,
+    'A grouped failure prints the exact identity needed for --id.',
+);
+
 $ambiguousOutputResult = new RunResult(
     [
         new TestResult('AmbiguousOutputTest::testFoo', TestStatus::Passed),
