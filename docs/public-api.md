@@ -54,7 +54,7 @@ supporting analyzers narrow the variables used in the condition, like a native
 | `Dataset` | `Kaly\Tests` | method attribute, `__construct(array $cases)` |
 | `Skip` | `Kaly\Tests` | class or method attribute, `__construct(string $reason)` |
 | `ResponseExpectation` | `Kaly\Tests\Assertion` | `toHaveStatus(int $expected)`, `toHaveHeader(string $name, string $expected)`, `notToHaveHeader(string $name)`, `toHaveLocation(string $expected)`, `toHaveBody(string $expected)`, `toHaveBodyContaining(string $expected)`, `toHaveJson(mixed $expected)`, `toHaveJsonSubset(mixed $expected)` |
-| `Expectation<TActual>` | `Kaly\Tests\Assertion` | `toBe`, `notToBe`, `toEqual`, `notToEqual`, `toBeTrue`, `toBeFalse`, `toBeNull`, `notToBeNull`, `toBeInstanceOf(string $class)`, `toBeEmpty()`, `notToBeEmpty()`, `toHaveCount(int $expected)`, `toContain(mixed $needle)`, `notToContain(mixed $needle)`, `toHaveKey(int\|string $key)`, `notToHaveKey(int\|string $key)`, `toMatch(string $pattern)`, `toStartWith(string $prefix)`, `toEndWith(string $suffix)`, `toBeGreaterThan`, `toBeGreaterThanOrEqual`, `toBeLessThan`, `toBeLessThanOrEqual` (`int\|float`), `toBeString`, `toBeInt`, `toBeFloat`, `toBeArray`, `toBeBool`, `toBeFile`, `toBeDirectory`, `toThrow(string $expectedClass, ?string $messageContains = null)`, `value()` |
+| `Expectation<TActual>` | `Kaly\Tests\Assertion` | `toBe`, `notToBe`, `toEqual`, `notToEqual`, `toBeTrue`, `toBeFalse`, `toBeNull`, `notToBeNull`, `toBeInstanceOf(string $class)`, `toBeEmpty()`, `notToBeEmpty()`, `toHaveCount(int $expected)`, `toContain(mixed $needle)`, `notToContain(mixed $needle)`, `toHaveKey(int\|string $key)`, `notToHaveKey(int\|string $key)`, `toMatch(string $pattern)`, `toStartWith(string $prefix)`, `toEndWith(string $suffix)`, `toBeGreaterThan`, `toBeGreaterThanOrEqual`, `toBeLessThan`, `toBeLessThanOrEqual` (`int\|float`), `toBeString`, `toBeInt`, `toBeFloat`, `toBeArray`, `toBeBool`, `toBeFile`, `toBeDirectory`, `toThrow(string $expectedClass, ?string $messageContains = null)`, property `value` |
 | `ResourceDefinitions` | `Kaly\Tests\Resource` | `create(): self`, `factory(string $id, Closure $factory, ?Closure $release = null, Scope $scope = Scope::Test): self`, `tag(string $id, string ...$tags): self` |
 | `Scope` | `Kaly\Tests\Resource` | Enum cases `Test` (`test`) and `Worker` (`worker`) |
 | `RunContext` | `Kaly\Tests\Resource` | `final readonly class`: `string $id`, `string $composition`, `int $workerCount` |
@@ -62,7 +62,7 @@ supporting analyzers narrow the variables used in the condition, like a native
 | `TestClock` | `Kaly\Tests\Resource` | `__construct(DateTimeImmutable $now)`, `set(DateTimeImmutable $now): void`, `advance(DateInterval $interval): void`, `now(): DateTimeImmutable` |
 | `Runtime` | `Kaly\Tests` | `__construct(ResourceDefinitions $resources)`, `invoke(Closure $callback): mixed` |
 | `SelectionConfig` | `Kaly\Tests\Selection` | `create(): self`, `tests(string ...$directories): self`, `map(string $source, string $target): self`, `invalidateOn(string ...$paths): self`, `moduleRoot(string $root): self`, `module(string $module, string ...$dependsOn): self` |
-| `WebClient` | `Kaly\Tests\Web` | `__construct(RequestHandlerInterface $handler, ServerRequestFactoryInterface $serverRequestFactory, StreamFactoryInterface $streamFactory, array $server = [], array $allowedOrigins = [])`, `visit(string $uri): self`, `request(string $method, string $uri, array $parameters = [], ?string $content = null, array $server = []): self`, `followRedirect(): self`, `followLink(string $selector): self`, `response(): ResponseInterface`, `currentUrl(): string`, `document(): WebDocument`, `form(string $identifier): WebForm`, `formSelector(string $selector): WebForm` |
+| `WebClient` | `Kaly\Tests\Web` | `__construct(RequestHandlerInterface $handler, ServerRequestFactoryInterface $serverRequestFactory, StreamFactoryInterface $streamFactory, array $server = [], array $allowedOrigins = [])`, `visit(string $uri): self`, `request(string $method, string $uri, array $parameters = [], ?string $content = null, array $server = []): self`, `followRedirect(): self`, `followLink(string $selector): self`, properties `response`, `currentUrl` and `document`, `form(string $identifier): WebForm`, `formSelector(string $selector): WebForm` |
 | `MeasuredRequestHandler` | `Kaly\Tests\Web` | `MeasuredRequestHandler<T>`, `__construct(RequestHandlerInterface $handler, Closure(ServerRequestInterface): T $open, Closure(T, ServerRequestInterface, ?ResponseInterface, ?Throwable): void $close)`, `handle(ServerRequestInterface $request): ResponseInterface` |
 | `WebDocument` | `Kaly\Tests\Web` | `count(string $selector): int`, `has(string $selector): bool`, `attribute(string $selector, string $attribute): ?string`, `text(string $selector): string`, `form(string $identifier): WebForm`, `formSelector(string $selector): WebForm` |
 | `WebForm` | `Kaly\Tests\Web` | `values(): array`, `value(string $name): mixed`, `hasField(string $name): bool`, `isDisabled(string $name): bool`, `attribute(string $name, string $attribute): ?string`, `submit(array $values = [], ?string $submitter = null): WebClient` |
@@ -100,9 +100,9 @@ without widening an existing input refinement; this does not mutate the value
 or narrow the original variable passed to `expect()`. Strict identity and
 loose equality, behavioral preconditions and negative forms do not currently
 publish a positive type, and `notToBeNull()` cannot currently subtract `null`
-from an arbitrary static union. `value()` performs no assertion and returns
-the encapsulated value as `TActual`; assigning it is the supported way to
-receive a value typed by the successful chain.
+from an arbitrary static union. The `value` property performs no assertion and
+returns the encapsulated value as `TActual`; assigning it is the supported way
+to receive a value typed by the successful chain.
 
 `map()` takes directories or exact files on both sides, matched on a path boundary.
 A `ResourceDefinitions` factory declares dependencies through typed parameters
@@ -149,7 +149,7 @@ its message.
 
 | Exception | Namespace | Meaning |
 | --- | --- | --- |
-| `AssertionFailure` | `Kaly\Tests\Assertion` | An assertion failed; extends `RuntimeException` |
+| `AssertionFailure` | `Kaly\Tests\Assertion` | An assertion failed; extends `RuntimeException`; properties `reason`, `callerFile` and `callerLine`, plus `location()` |
 | `CheckFailure` | `Kaly\Tests\Assertion` | An external check reported by `check()` did not hold; extends `RuntimeException` |
 | `ResourceException` | `Kaly\Tests\Resource` | Resource definition, acquisition or cleanup failure, or an invalid `Runtime` signature |
 | `SelectionError` | `Kaly\Tests\Selection` | Invalid selection configuration or Git context |

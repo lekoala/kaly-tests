@@ -11,6 +11,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
 
+use function array_any;
 use function array_keys;
 use function array_merge;
 use function array_shift;
@@ -536,15 +537,13 @@ final class ChangedSelector
     {
         $prefix = ($moduleRoot === '' ? '' : $moduleRoot . '/') . $reference . '/';
 
-        foreach ($changes as $change) {
-            foreach ($this->changeEndpoints($change->oldPath, $change->path) as $path) {
-                if (str_starts_with($path, $prefix)) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
+        return array_any(
+            $changes,
+            fn (Change $change): bool => array_any(
+                $this->changeEndpoints($change->oldPath, $change->path),
+                static fn (string $path): bool => str_starts_with($path, $prefix),
+            ),
+        );
     }
 
     /**
@@ -620,33 +619,27 @@ final class ChangedSelector
     {
         $path = TestSource::canonicalPath($path);
 
-        foreach ($testDirectories as $directory) {
-            $directory = TestSource::canonicalPath($directory);
+        return array_any(
+            $testDirectories,
+            static function (string $directory) use ($path): bool {
+                $directory = TestSource::canonicalPath($directory);
 
-            if ($directory === '') {
-                return true;
-            }
-
-            if ($path === $directory || str_starts_with($path, $directory . '/')) {
-                return true;
-            }
-        }
-
-        return false;
+                return $directory === '' || $path === $directory || str_starts_with($path, $directory . '/');
+            },
+        );
     }
 
     /** @param list<string> $invalidation */
     private function matchesInvalidation(string $path, array $invalidation): bool
     {
-        foreach ($invalidation as $prefix) {
-            $prefix = rtrim($prefix, '/');
+        return array_any(
+            $invalidation,
+            static function (string $prefix) use ($path): bool {
+                $prefix = rtrim($prefix, '/');
 
-            if ($prefix === '.' || $path === $prefix || str_starts_with($path, $prefix . '/')) {
-                return true;
-            }
-        }
-
-        return false;
+                return $prefix === '.' || $path === $prefix || str_starts_with($path, $prefix . '/');
+            },
+        );
     }
 
     private function isDocumentation(string $path): bool
@@ -672,13 +665,10 @@ final class ChangedSelector
     /** @param list<array{source: string, target: string}> $maps */
     private function matchesAnyMap(string $path, array $maps): bool
     {
-        foreach ($maps as $map) {
-            if ($this->matchesPath($path, $map['source'])) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any(
+            $maps,
+            fn (array $map): bool => $this->matchesPath($path, $map['source']),
+        );
     }
 
     /**
@@ -755,14 +745,10 @@ final class ChangedSelector
 
             foreach ($dependencies as $consumerKey => $declared) {
                 $consumer = (string) $consumerKey;
-                $dependsOnCurrent = false;
-
-                foreach ($declared as $dependency) {
-                    if ($dependency === $current) {
-                        $dependsOnCurrent = true;
-                        break;
-                    }
-                }
+                $dependsOnCurrent = array_any(
+                    $declared,
+                    static fn (string $dependency): bool => $dependency === $current,
+                );
 
                 if ($dependsOnCurrent && !isset($seen[$consumer])) {
                     $seen[$consumer] = true;
@@ -833,13 +819,10 @@ final class ChangedSelector
     /** @param list<string> $testDirectories */
     private function hasTestDirectory(array $testDirectories, string $root): bool
     {
-        foreach ($testDirectories as $directory) {
-            if (is_dir($root . '/' . $directory)) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any(
+            $testDirectories,
+            static fn (string $directory): bool => is_dir($root . '/' . $directory),
+        );
     }
 
     /** @param list<string> $testDirectories @return list<string> */

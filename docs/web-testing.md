@@ -119,11 +119,11 @@ return [
             ->form('checkout')
             ->submit(['email' => 'ada@example.test']);
 
-        expectResponse($web->response())->toHaveStatus(303);
+        expectResponse($web->response)->toHaveStatus(303);
 
         $web->followRedirect();
 
-        expectResponse($web->response())->toHaveStatus(200);
+        expectResponse($web->response)->toHaveStatus(200);
         expect($orders->count())->toBe(1);
     }),
 ];
@@ -138,7 +138,7 @@ A semantic web test should prove application behavior without becoming a second,
 | Fragile default | Preferred semantic proof |
 | --- | --- |
 | `text('main')->toContain('Product saved.')` | Verify the business effect and the feedback channel; reserve exact text for translation or copy contracts |
-| `count('.field-error')` | `document()->attribute('input[name="sku"]', 'aria-invalid')` plus the absence of that state on valid fields |
+| `count('.field-error')` | `$web->document->attribute('input[name="sku"]', 'aria-invalid')` plus the absence of that state on valid fields |
 | `formSelector('form.stack')` | `form('login')` when the form has a significant stable native name |
 | Ordered comparison of field names | Unordered presence/inventory unless field order is explicitly the contract |
 | Manual reconstruction of a valid POST | Submit the rendered form |
@@ -173,10 +173,10 @@ BrowserKit remains the single owner of cookies, redirects, current URL and navig
 
 ## Documents
 
-`document()` parses the current response only when inspection is requested. The parsed document is reused until the next navigation and then invalidated.
+The `$web->document` property parses the current response only when inspection is requested. The parsed document is reused until the next navigation and then invalidated.
 
 ```php
-$document = $web->document();
+$document = $web->document;
 
 expect($document->count('main'))->toBe(1);
 expect($document->attribute('html', 'lang'))->toBe('fr');
@@ -294,7 +294,7 @@ Malformed transport contracts remain available through the lower-level `request(
 Redirects are explicit by default:
 
 ```php
-expectResponse($web->response())->toHaveStatus(303);
+expectResponse($web->response)->toHaveStatus(303);
 $web->followRedirect();
 ```
 
@@ -309,7 +309,7 @@ Use ordinary `expect()` and `expectResponse()` assertions. There is no parallel 
 expect($document->has('.alert.alert-success'))->toBeTrue();
 
 // Stronger when creation is the contract:
-expectResponse($web->response())->toHaveStatus(303);
+expectResponse($web->response)->toHaveStatus(303);
 expect($orders->count())->toBe(1);
 ```
 

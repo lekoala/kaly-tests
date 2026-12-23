@@ -3,7 +3,7 @@
 Kaly Tests is experimental (`0.x`). This file records breaking changes that
 require action in consuming projects.
 
-## Unreleased — PHP 8.4 required
+## 0.18.0 — PHP 8.4 required
 
 Kaly Tests now requires PHP 8.4. Projects remaining on PHP 8.3 can stay on the
 0.17 line; fresh Composer resolution on that platform continues to select the
@@ -13,6 +13,37 @@ required for this change.
 The direct `masterminds/html5` installation floor is gone because PHP 8.4's
 native HTML5 parser is used by the supported Symfony DomCrawler lines. Keep
 that package only if your project needs it for another purpose.
+
+## 0.18.0 — PHP 8.4 property access
+
+Terminal state accessors are properties rather than methods. Runtime behavior,
+including lazy parsing and stale-response errors, is unchanged.
+
+```php
+// Before
+expectResponse($web->response())->toHaveStatus(303);
+$document = $web->document();
+$url = $web->currentUrl();
+$typed = expect($value)->toBeString()->value();
+$reason = $failure->reason();
+
+// Now
+expectResponse($web->response)->toHaveStatus(303);
+$document = $web->document;
+$url = $web->currentUrl;
+$typed = expect($value)->toBeString()->value;
+$reason = $failure->reason;
+```
+
+`AssertionFailure::callerFile()` and `callerLine()` likewise become properties.
+`location()` remains a method because it formats the location. Form methods such
+as `values()` are unchanged: they neighbor `value($name)` and describe lookups,
+not terminal object state.
+
+The internal `TestDefinition` state accessors are `private(set)` properties.
+They are marked `@internal`, but integrations that nevertheless inspect
+definitions should replace calls such as `$definition->name()` and
+`$definition->cases()` with property access.
 
 ## 0.17.0 — mutation proof requires Git
 

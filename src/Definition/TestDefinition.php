@@ -32,24 +32,24 @@ use const DEBUG_BACKTRACE_IGNORE_ARGS;
 final class TestDefinition
 {
     /** @var list<array{name: ?string, arguments: array<int|string, mixed>}> */
-    private array $cases = [];
+    public private(set) array $cases = [];
 
     /** @var class-string|null */
-    private ?string $testClass = null;
+    public private(set) ?string $testClass = null;
 
     /** @var class-string|null */
-    private ?string $declaringClass = null;
+    public private(set) ?string $declaringClass = null;
 
-    private ?string $testMethod = null;
+    public private(set) ?string $testMethod = null;
 
-    private ?string $skipReason = null;
+    public private(set) ?string $skipReason = null;
 
-    private readonly ?string $declarationFile;
+    public private(set) readonly ?string $declarationFile;
 
-    private readonly ?int $declarationLine;
+    public private(set) readonly ?int $declarationLine;
 
     public function __construct(
-        private readonly string $name,
+        public private(set) readonly string $name,
         private readonly ?Closure $callback,
         ?string $declarationFile = null,
         ?int $declarationLine = null,
@@ -154,12 +154,6 @@ final class TestDefinition
     }
 
     /** @internal */
-    public function name(): string
-    {
-        return $this->name;
-    }
-
-    /** @internal */
     public function callback(): Closure
     {
         if ($this->callback === null) {
@@ -224,27 +218,6 @@ final class TestDefinition
     }
 
     /**
-     * @internal
-     * @return class-string|null
-     */
-    public function testClass(): ?string
-    {
-        return $this->testClass;
-    }
-
-    /**
-     * The class that declares the test method. It differs from the executed
-     * class for an inherited contract method, and equals it otherwise.
-     *
-     * @internal
-     * @return class-string|null
-     */
-    public function declaringClass(): ?string
-    {
-        return $this->declaringClass;
-    }
-
-    /**
      * The canonical execution identity of a class-based test: the fully
      * qualified executed class and method, without any file component.
      *
@@ -257,12 +230,6 @@ final class TestDefinition
         }
 
         return $this->testClass . '::' . $this->testMethod;
-    }
-
-    /** @internal */
-    public function testMethod(): ?string
-    {
-        return $this->testMethod;
     }
 
     /**
@@ -283,35 +250,8 @@ final class TestDefinition
     }
 
     /** @internal */
-    public function declarationFile(): ?string
-    {
-        return $this->declarationFile;
-    }
-
-    /** @internal */
-    public function declarationLine(): ?int
-    {
-        return $this->declarationLine;
-    }
-
-    /**
-     * @internal
-     * @return list<array{name: ?string, arguments: array<int|string, mixed>}>
-     */
-    public function cases(): array
-    {
-        return $this->cases;
-    }
-
-    /** @internal */
     public function hasCases(): bool
     {
         return $this->cases !== [];
-    }
-
-    /** @internal */
-    public function skipReason(): ?string
-    {
-        return $this->skipReason;
     }
 }

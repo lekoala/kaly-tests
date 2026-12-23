@@ -12,6 +12,7 @@ use ReflectionClass;
 use ReflectionMethod;
 use Throwable;
 
+use function array_any;
 use function array_pop;
 use function array_unique;
 use function array_values;
@@ -82,14 +83,10 @@ final class ClassDiscovery
             // inheritance contract, while ordinary classes opt in per method
             // with #[Test]. A class without any #[Test] method and without
             // the inheritance contract is a helper, never a test class.
-            $hasAttributedMethod = false;
-
-            foreach ($class->getMethods() as $method) {
-                if ($method->getAttributes(Test::class) !== []) {
-                    $hasAttributedMethod = true;
-                    break;
-                }
-            }
+            $hasAttributedMethod = array_any(
+                $class->getMethods(),
+                static fn (ReflectionMethod $method): bool => $method->getAttributes(Test::class) !== [],
+            );
 
             if (!$inheritsTestCase && !$hasAttributedMethod) {
                 continue;

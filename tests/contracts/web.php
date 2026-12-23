@@ -216,14 +216,21 @@ function createWebFixture(array $allowedOrigins = []): array
     return [$handler, new WebClient($handler, $factory, $factory, [], $allowedOrigins)];
 }
 
+foreach (['response', 'currentUrl', 'document'] as $propertyName) {
+    $property = new ReflectionProperty(WebClient::class, $propertyName);
+    check($property->isPublic(), 'WebClient::$' . $propertyName . ' is public.');
+    check($property->hasHooks(), 'WebClient::$' . $propertyName . ' is a hooked property.');
+    check($property->isVirtual(), 'WebClient::$' . $propertyName . ' is computed rather than stored independently.');
+}
+
 [$handler, $web] = createWebFixture();
 $web->visit('/');
-checkSame(200, $web->response()->getStatusCode(), 'A PSR-15 response is exposed without a server or socket.');
-checkSame('http://localhost/', $web->currentUrl(), 'BrowserKit resolves the initial relative URL.');
+checkSame(200, $web->response->getStatusCode(), 'A PSR-15 response is exposed without a server or socket.');
+checkSame('http://localhost/', $web->currentUrl, 'BrowserKit resolves the initial relative URL.');
 checkSame(1, count($handler->records), 'The application handler executes inside the test process.');
 checkSame('localhost', $handler->records[0]['host'], 'The in-process request carries the resolved host.');
 
-$document = $web->document();
+$document = $web->document;
 checkSame(1, $document->count('main'), 'Document counts use exact CSS selector results.');
 check($document->has('[aria-current="page"]'), 'Document inspection reads semantic state.');
 checkSame('fr', $document->attribute('html', 'lang'), 'Document attributes are readable.');
@@ -273,7 +280,7 @@ check(str_contains($failure->getMessage(), 'Ambiguous') || str_contains($failure
 checkSame(null, $form->attribute('email', 'aria-invalid'), 'Missing field attributes remain distinct from empty values through the form accessor.');
 checkSame('email', $form->attribute('email', 'name'), 'Form field attributes can be inspected without rebuilding a CSS selector.');
 
-$staleDocument = $web->document();
+$staleDocument = $web->document;
 $staleForm = $web->form('profile');
 $form->submit([
     'email' => 'new@example.test',
@@ -284,8 +291,8 @@ $form->submit([
     'color' => 'blue',
     'tags' => ['b'],
 ]);
-checkSame(303, $web->response()->getStatusCode(), 'Redirects remain explicit by default.');
-checkSame('/profile?saved=1', $web->response()->getHeaderLine('location'), 'The original redirect response remains inspectable.');
+checkSame(303, $web->response->getStatusCode(), 'Redirects remain explicit by default.');
+checkSame('/profile?saved=1', $web->response->getHeaderLine('location'), 'The original redirect response remains inspectable.');
 $submitted = $handler->records[1];
 checkSame('POST', $submitted['method'], 'The form method comes from the rendered document.');
 checkSame('/save-profile', $submitted['path'], 'The form action comes from the rendered document.');
@@ -317,15 +324,15 @@ $failure = webFailure(static fn () => $staleForm->submit([]));
 check(str_contains($failure->getMessage(), 'stale'), 'A form cannot be submitted after later navigation.');
 
 $web->followRedirect();
-checkSame(200, $web->response()->getStatusCode(), 'Explicit redirect navigation reaches its target.');
-checkSame('Profile saved', $web->document()->text('main'), 'The redirected document is parsed freshly.');
+checkSame(200, $web->response->getStatusCode(), 'Explicit redirect navigation reaches its target.');
+checkSame('Profile saved', $web->document->text('main'), 'The redirected document is parsed freshly.');
 checkSame('abc', $handler->records[2]['cookies']['session'] ?? null, 'Session cookies are owned by BrowserKit and sent on later same-origin requests.');
 checkSame('GET', $handler->records[2]['method'], 'A 303 redirect converts the follow-up request to GET.');
 checkSame([], $handler->records[2]['parsed'] ?? [], 'A 303 redirect does not resubmit the form body.');
 
 [$linkHandler, $linkWeb] = createWebFixture();
 $linkWeb->visit('/')->followLink('#profile-link');
-checkSame(403, $linkWeb->response()->getStatusCode(), 'Explicit CSS link navigation follows the actual anchor.');
+checkSame(403, $linkWeb->response->getStatusCode(), 'Explicit CSS link navigation follows the actual anchor.');
 checkSame('/profile', $linkHandler->records[1]['path'], 'The link href is used without text heuristics.');
 checkSame(['from' => 'home'], $linkHandler->records[1]['query'], 'Relative links preserve their query string.');
 
@@ -337,12 +344,12 @@ checkSame('/search', $search['path'], 'GET forms use their rendered action.');
 check(!isset($search['query']['existing']), 'GET form submission replaces the action query like a real browser.');
 checkSame('semantic web', $search['query']['q'] ?? null, 'GET form controls become query parameters.');
 checkSame('', $search['body'], 'GET forms do not receive a form body.');
-check(str_contains($getWeb->currentUrl(), '#results'), 'GET form submission preserves the action fragment while replacing its query.');
+check(str_contains($getWeb->currentUrl, '#results'), 'GET form submission preserves the action fragment while replacing its query.');
 checkSame('', $search['fragment'], 'The action fragment is not sent in the HTTP request target.');
 
 [$redirectHandler, $redirectWeb] = createWebFixture();
 $redirectWeb->request('POST', '/post-redirect', ['x' => '1']);
-checkSame(307, $redirectWeb->response()->getStatusCode(), 'A method-preserving redirect is initially explicit.');
+checkSame(307, $redirectWeb->response->getStatusCode(), 'A method-preserving redirect is initially explicit.');
 $redirectWeb->followRedirect();
 $redirected = $redirectHandler->records[1];
 checkSame('POST', $redirected['method'], 'BrowserKit preserves the method for a 307 redirect.');
@@ -350,7 +357,7 @@ checkSame(['x' => '1'], $redirected['parsed'], 'BrowserKit preserves urlencoded 
 
 $failure = webFailure(static fn () => $web->visit('http://external.test/echo'));
 check(str_contains($failure->getMessage(), 'Cross-origin'), 'Cross-origin navigation is refused by default.');
-$failure = webFailure(static fn () => $web->response());
+$failure = webFailure(static fn () => $web->response);
 check(str_contains($failure->getMessage(), 'did not complete'), 'A failed navigation does not leave a valid-looking stale response.');
 
 [$externalHandler, $externalWeb] = createWebFixture(['http://external.test']);
@@ -442,7 +449,7 @@ checkSame('yes', $legendHandler->records[count($legendHandler->records) - 1]['pa
 [$queryHandler, $queryWeb] = createWebFixture();
 $queryWeb->request('GET', '/search?lang=fr', ['q' => 'example']);
 checkSame('example', $queryHandler->records[0]['query']['q'] ?? null, 'Structured GET parameters reach the PSR-15 handler.');
-check(str_contains($queryWeb->currentUrl(), 'q=example'), 'BrowserKit navigation state contains the normalized structured query.');
+check(str_contains($queryWeb->currentUrl, 'q=example'), 'BrowserKit navigation state contains the normalized structured query.');
 
 // A failed navigation cannot resurrect an earlier redirect destination.
 [$redirectFailureHandler, $redirectFailureWeb] = createWebFixture();
@@ -458,8 +465,8 @@ checkSame($countAfterFailure, count($redirectFailureHandler->records), 'Followin
 // Non-seekable response bodies are buffered once and exposed as a seekable PSR-7 response.
 [$streamHandler, $streamWeb] = createWebFixture();
 $streamWeb->visit('/stream');
-checkSame('streamed', $streamWeb->document()->text('main'), 'A non-seekable response body remains available to document parsing.');
-checkSame('streamed', strip_tags((string) $streamWeb->response()->getBody()), 'A non-seekable response is replaced by a readable buffered response.');
+checkSame('streamed', $streamWeb->document->text('main'), 'A non-seekable response body remains available to document parsing.');
+checkSame('streamed', strip_tags((string) $streamWeb->response->getBody()), 'A non-seekable response is replaced by a readable buffered response.');
 
 // Request measurements open and close outside the application handler, once per in-process HTTP request.
 [$measurementHandler] = createWebFixture();
@@ -595,13 +602,13 @@ return [
     test('web resource submits the rendered form', function (WebClient $web, RunnerWebHandler $handler): void {
         $web->visit('/')->form('login')->submit(['email' => 'ada@example.test']);
 
-        expectResponse($web->response())->toHaveStatus(303);
+        expectResponse($web->response)->toHaveStatus(303);
         expect($handler->requests)->toBe(2);
     }),
     test('web resources are isolated per test', function (WebClient $web, RunnerWebHandler $handler): void {
         expect($handler->requests)->toBe(0);
         $web->visit('/');
-        expectResponse($web->response())->toHaveStatus(200);
+        expectResponse($web->response)->toHaveStatus(200);
         expect($handler->requests)->toBe(1);
     }),
 ];

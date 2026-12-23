@@ -40,26 +40,21 @@ use function strlen;
 final class Expectation
 {
     /**
-     * @param TActual $actual
+     * @param TActual $value
      */
     public function __construct(
-        private readonly mixed $actual,
+        /** @var TActual */
+        public private(set) readonly mixed $value,
         private readonly string $context = '',
     ) {}
-
-    /** @return TActual */
-    public function value(): mixed
-    {
-        return $this->actual;
-    }
 
     /** @return $this */
     public function toBe(mixed $expected): self
     {
         Assertions::increment();
 
-        if ($this->actual !== $expected) {
-            $this->fail(sprintf('Expected %s, got %s.', Export::value($expected), Export::value($this->actual)));
+        if ($this->value !== $expected) {
+            $this->fail(sprintf('Expected %s, got %s.', Export::value($expected), Export::value($this->value)));
         }
 
         return $this;
@@ -70,7 +65,7 @@ final class Expectation
     {
         Assertions::increment();
 
-        if ($this->actual === $expected) {
+        if ($this->value === $expected) {
             $this->fail(sprintf('Expected a value other than %s.', Export::value($expected)));
         }
 
@@ -85,11 +80,11 @@ final class Expectation
         // Loose comparison is the assertion contract; both null and mixed operands are intentional.
         // @mago-expect analysis:mixed-operand
         // @mago-expect analysis:possibly-null-operand
-        if ($this->actual != $expected) {
+        if ($this->value != $expected) {
             $this->fail(sprintf(
                 'Expected %s (loose equality), got %s.',
                 Export::value($expected),
-                Export::value($this->actual),
+                Export::value($this->value),
             ));
         }
 
@@ -103,7 +98,7 @@ final class Expectation
 
         // @mago-expect analysis:mixed-operand
         // @mago-expect analysis:possibly-null-operand
-        if ($this->actual == $expected) {
+        if ($this->value == $expected) {
             $this->fail(sprintf('Expected a value not loosely equal to %s.', Export::value($expected)));
         }
 
@@ -142,7 +137,7 @@ final class Expectation
     {
         Assertions::increment();
 
-        if ($this->actual === null) {
+        if ($this->value === null) {
             $this->fail('Expected a value other than null.');
         }
 
@@ -159,11 +154,11 @@ final class Expectation
     {
         Assertions::increment();
 
-        if (!is_object($this->actual) || !($this->actual instanceof $class)) {
+        if (!is_object($this->value) || !($this->value instanceof $class)) {
             $this->fail(sprintf(
                 'Expected an instance of %s, got %s.',
                 $class,
-                get_debug_type($this->actual),
+                get_debug_type($this->value),
             ));
         }
 
@@ -176,7 +171,7 @@ final class Expectation
         Assertions::increment();
 
         if (!$this->isEmpty()) {
-            $this->fail(sprintf('Expected an empty value, got %s.', Export::value($this->actual)));
+            $this->fail(sprintf('Expected an empty value, got %s.', Export::value($this->value)));
         }
 
         return $this;
@@ -188,7 +183,7 @@ final class Expectation
         Assertions::increment();
 
         if ($this->isEmpty()) {
-            $this->fail(sprintf('Expected a non-empty value, got %s.', Export::value($this->actual)));
+            $this->fail(sprintf('Expected a non-empty value, got %s.', Export::value($this->value)));
         }
 
         return $this;
@@ -199,14 +194,14 @@ final class Expectation
     {
         Assertions::increment();
 
-        if (!is_array($this->actual) && !($this->actual instanceof Countable)) {
+        if (!is_array($this->value) && !($this->value instanceof Countable)) {
             $this->fail(sprintf(
                 'toHaveCount() expects an array or Countable, got %s.',
-                get_debug_type($this->actual),
+                get_debug_type($this->value),
             ));
         }
 
-        $actual = count($this->actual);
+        $actual = count($this->value);
 
         if ($actual !== $expected) {
             $this->fail(sprintf('Expected count %d, got %d.', $expected, $actual));
@@ -223,7 +218,7 @@ final class Expectation
         if (!$this->contains($needle)) {
             $this->fail(sprintf(
                 'Expected %s to contain %s.',
-                get_debug_type($this->actual),
+                get_debug_type($this->value),
                 Export::value($needle),
             ));
         }
@@ -239,7 +234,7 @@ final class Expectation
         if ($this->contains($needle)) {
             $this->fail(sprintf(
                 'Expected %s not to contain %s.',
-                get_debug_type($this->actual),
+                get_debug_type($this->value),
                 Export::value($needle),
             ));
         }
@@ -253,7 +248,7 @@ final class Expectation
         Assertions::increment();
 
         if (!$this->hasKey($key)) {
-            $this->fail(sprintf('Expected array to have key %s. Actual: %s', Export::value($key), Export::value($this->actual)));
+            $this->fail(sprintf('Expected array to have key %s. Actual: %s', Export::value($key), Export::value($this->value)));
         }
 
         return $this;
@@ -276,12 +271,12 @@ final class Expectation
     {
         Assertions::increment();
 
-        if (!is_string($this->actual)) {
-            $this->fail(sprintf('toMatch() expects a string, got %s.', get_debug_type($this->actual)));
+        if (!is_string($this->value)) {
+            $this->fail(sprintf('toMatch() expects a string, got %s.', get_debug_type($this->value)));
         }
 
-        if (preg_match($pattern, $this->actual) !== 1) {
-            $this->fail(sprintf('Expected string to match %s. Actual: %s', $pattern, Export::value($this->actual)));
+        if (preg_match($pattern, $this->value) !== 1) {
+            $this->fail(sprintf('Expected string to match %s. Actual: %s', $pattern, Export::value($this->value)));
         }
 
         return $this;
@@ -292,12 +287,12 @@ final class Expectation
     {
         Assertions::increment();
 
-        if (!is_string($this->actual)) {
-            $this->fail(sprintf('toStartWith() expects a string, got %s.', get_debug_type($this->actual)));
+        if (!is_string($this->value)) {
+            $this->fail(sprintf('toStartWith() expects a string, got %s.', get_debug_type($this->value)));
         }
 
-        if (!str_starts_with($this->actual, $prefix)) {
-            $this->fail(sprintf('Expected string to start with %s. Actual: %s', Export::value($prefix), Export::value($this->actual)));
+        if (!str_starts_with($this->value, $prefix)) {
+            $this->fail(sprintf('Expected string to start with %s. Actual: %s', Export::value($prefix), Export::value($this->value)));
         }
 
         return $this;
@@ -308,12 +303,12 @@ final class Expectation
     {
         Assertions::increment();
 
-        if (!is_string($this->actual)) {
-            $this->fail(sprintf('toEndWith() expects a string, got %s.', get_debug_type($this->actual)));
+        if (!is_string($this->value)) {
+            $this->fail(sprintf('toEndWith() expects a string, got %s.', get_debug_type($this->value)));
         }
 
-        if (!str_ends_with($this->actual, $suffix)) {
-            $this->fail(sprintf('Expected string to end with %s. Actual: %s', Export::value($suffix), Export::value($this->actual)));
+        if (!str_ends_with($this->value, $suffix)) {
+            $this->fail(sprintf('Expected string to end with %s. Actual: %s', Export::value($suffix), Export::value($this->value)));
         }
 
         return $this;
@@ -349,7 +344,7 @@ final class Expectation
      */
     public function toBeString(): self
     {
-        return $this->toBeTypeOf('string', is_string($this->actual));
+        return $this->toBeTypeOf('string', is_string($this->value));
     }
 
     /**
@@ -358,7 +353,7 @@ final class Expectation
      */
     public function toBeInt(): self
     {
-        return $this->toBeTypeOf('int', is_int($this->actual));
+        return $this->toBeTypeOf('int', is_int($this->value));
     }
 
     /**
@@ -367,7 +362,7 @@ final class Expectation
      */
     public function toBeFloat(): self
     {
-        return $this->toBeTypeOf('float', is_float($this->actual));
+        return $this->toBeTypeOf('float', is_float($this->value));
     }
 
     /**
@@ -376,7 +371,7 @@ final class Expectation
      */
     public function toBeArray(): self
     {
-        return $this->toBeTypeOf('array', is_array($this->actual));
+        return $this->toBeTypeOf('array', is_array($this->value));
     }
 
     /**
@@ -385,7 +380,7 @@ final class Expectation
      */
     public function toBeBool(): self
     {
-        return $this->toBeTypeOf('bool', is_bool($this->actual));
+        return $this->toBeTypeOf('bool', is_bool($this->value));
     }
 
     /** @return $this */
@@ -393,8 +388,8 @@ final class Expectation
     {
         Assertions::increment();
 
-        if (!is_string($this->actual) || !is_file($this->actual)) {
-            $this->fail(sprintf('Expected an existing file, got %s.', Export::value($this->actual)));
+        if (!is_string($this->value) || !is_file($this->value)) {
+            $this->fail(sprintf('Expected an existing file, got %s.', Export::value($this->value)));
         }
 
         return $this;
@@ -405,8 +400,8 @@ final class Expectation
     {
         Assertions::increment();
 
-        if (!is_string($this->actual) || !is_dir($this->actual)) {
-            $this->fail(sprintf('Expected an existing directory, got %s.', Export::value($this->actual)));
+        if (!is_string($this->value) || !is_dir($this->value)) {
+            $this->fail(sprintf('Expected an existing directory, got %s.', Export::value($this->value)));
         }
 
         return $this;
@@ -425,12 +420,12 @@ final class Expectation
     {
         Assertions::increment();
 
-        if (!is_callable($this->actual)) {
-            $this->fail(sprintf('toThrow() expects a callable, got %s.', get_debug_type($this->actual)));
+        if (!is_callable($this->value)) {
+            $this->fail(sprintf('toThrow() expects a callable, got %s.', get_debug_type($this->value)));
         }
 
         try {
-            ($this->actual)();
+            ($this->value)();
         } catch (AssertionFailure | SkipSignal $signal) {
             throw $signal;
         } catch (Throwable $exception) {
@@ -460,41 +455,41 @@ final class Expectation
 
     private function contains(mixed $needle): bool
     {
-        if (is_string($this->actual)) {
+        if (is_string($this->value)) {
             if (!is_string($needle)) {
                 $this->fail('toContain() requires a string needle for a string value.');
             }
 
-            return str_contains($this->actual, $needle);
+            return str_contains($this->value, $needle);
         }
 
-        if (is_array($this->actual)) {
-            return in_array($needle, $this->actual, true);
+        if (is_array($this->value)) {
+            return in_array($needle, $this->value, true);
         }
 
-        $this->fail(sprintf('toContain() expects a string or an array, got %s.', get_debug_type($this->actual)));
+        $this->fail(sprintf('toContain() expects a string or an array, got %s.', get_debug_type($this->value)));
     }
 
     private function hasKey(int|string $key): bool
     {
-        if (!is_array($this->actual)) {
-            $this->fail(sprintf('toHaveKey() expects an array, got %s.', get_debug_type($this->actual)));
+        if (!is_array($this->value)) {
+            $this->fail(sprintf('toHaveKey() expects an array, got %s.', get_debug_type($this->value)));
         }
 
-        return array_key_exists($key, $this->actual);
+        return array_key_exists($key, $this->value);
     }
 
     private function isEmpty(): bool
     {
-        if (is_string($this->actual)) {
-            return $this->actual === '';
+        if (is_string($this->value)) {
+            return $this->value === '';
         }
 
-        if (is_array($this->actual) || $this->actual instanceof Countable) {
-            return count($this->actual) === 0;
+        if (is_array($this->value) || $this->value instanceof Countable) {
+            return count($this->value) === 0;
         }
 
-        $this->fail(sprintf('toBeEmpty() expects a string, an array or a Countable, got %s.', get_debug_type($this->actual)));
+        $this->fail(sprintf('toBeEmpty() expects a string, an array or a Countable, got %s.', get_debug_type($this->value)));
     }
 
     /**
@@ -505,14 +500,14 @@ final class Expectation
     {
         Assertions::increment();
 
-        if (!is_int($this->actual) && !is_float($this->actual)) {
-            $this->fail(sprintf('Expected a number, got %s.', get_debug_type($this->actual)));
+        if (!is_int($this->value) && !is_float($this->value)) {
+            $this->fail(sprintf('Expected a number, got %s.', get_debug_type($this->value)));
         }
 
-        if (!$passes($this->actual, $expected)) {
+        if (!$passes($this->value, $expected)) {
             $this->fail(sprintf(
                 'Expected %s to be %s %s.',
-                Export::value($this->actual),
+                Export::value($this->value),
                 $description,
                 Export::value($expected),
             ));
@@ -527,7 +522,7 @@ final class Expectation
         Assertions::increment();
 
         if (!$passes) {
-            $this->fail(sprintf('Expected a %s, got %s.', $type, get_debug_type($this->actual)));
+            $this->fail(sprintf('Expected a %s, got %s.', $type, get_debug_type($this->value)));
         }
 
         return $this;

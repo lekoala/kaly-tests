@@ -128,7 +128,7 @@ final class Discovery
                 // never a component of the identity. Functional definitions
                 // keep the file-prefixed form because closures are anonymous.
                 $canonical = $definition->canonicalIdentity();
-                $id = $canonical ?? $relative . '::' . $definition->name();
+                $id = $canonical ?? $relative . '::' . $definition->name;
 
                 if (isset($ids[$id])) {
                     throw new DiscoveryError(sprintf(

@@ -113,7 +113,7 @@ final class Planner
         $scope = $definition->reflectionScope();
 
         if ($definition->isMethod()) {
-            $this->assertInstantiableTestClass($definition->testClass(), $test->id);
+            $this->assertInstantiableTestClass($definition->testClass, $test->id);
         }
 
         foreach ($parameters as $parameter) {
@@ -135,7 +135,7 @@ final class Planner
         }
 
         $cases = $definition->hasCases()
-            ? $definition->cases()
+            ? $definition->cases
             : [['name' => null, 'arguments' => []]];
 
         /** @var list<array<string, mixed>> $provided */
@@ -239,7 +239,7 @@ final class Planner
             $test->file,
             $definition,
             $casePlans,
-            $definition->skipReason(),
+            $definition->skipReason,
         );
     }
 

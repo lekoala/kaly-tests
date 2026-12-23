@@ -244,7 +244,7 @@ $web->visit('/checkout')
     ->form('checkout')
     ->submit(['email' => 'ada@example.test']);
 
-expectResponse($web->response())->toHaveStatus(303);
+expectResponse($web->response)->toHaveStatus(303);
 ```
 
 Use this for server-rendered documents, forms, authentication and navigation; use a real browser when JavaScript, rendering or layout matters. See [Semantic web testing](docs/web-testing.md).
