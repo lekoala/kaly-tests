@@ -324,7 +324,7 @@ includes when introducing the first tests. See [Analyze tests with Mago](docs/ge
 
 ## Requirements
 
-PHP 8.3 or later and Composer — Kaly Tests has no mandatory dependency beyond
+PHP 8.4 or later and Composer — Kaly Tests has no mandatory dependency beyond
 PHP itself. Git is needed when using changed-file selection. External services
 are required only by the resources your project declares. `psr/clock` and the
 semantic web client's PSR and Symfony packages remain explicit optional

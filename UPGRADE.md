@@ -3,6 +3,17 @@
 Kaly Tests is experimental (`0.x`). This file records breaking changes that
 require action in consuming projects.
 
+## Unreleased — PHP 8.4 required
+
+Kaly Tests now requires PHP 8.4. Projects remaining on PHP 8.3 can stay on the
+0.17 line; fresh Composer resolution on that platform continues to select the
+highest compatible release automatically. No test or resource API migration is
+required for this change.
+
+The direct `masterminds/html5` installation floor is gone because PHP 8.4's
+native HTML5 parser is used by the supported Symfony DomCrawler lines. Keep
+that package only if your project needs it for another purpose.
+
 ## 0.17.0 — mutation proof requires Git
 
 `mutate` refuses a target file that is untracked or differs from the Git index.

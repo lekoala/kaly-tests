@@ -17,7 +17,7 @@
         }
     ],
     "require": {
-        "php": "^8.3"
+        "php": "^8.4"
     },
     "suggest": {
         "psr/clock": "Required only when using TestClock for temporal tests",
@@ -30,7 +30,6 @@
     },
     "require-dev": {
         "carthage-software/mago": "^1.66.3",
-        "masterminds/html5": "^2.8",
         "nyholm/psr7": "^1.8",
         "psr/clock": "^1.0",
         "psr/http-factory": "^1.1",
