@@ -283,10 +283,10 @@ camel-case `test` prefix only when another uppercase letter follows it; if that
 normalization would merge distinct methods, the exact method spellings are kept.
 Functional cases keep their file-prefixed identity on the case line. Failed,
 error and risky cases print their exact canonical identity on an indented `id:`
-line so it can be reused with `--id`. This is otherwise a display transformation
-only: exact identities still govern selection, machine-readable reports and
-events. Planning, runtime and missing-result
-diagnostics are red when color is enabled. ANSI colors are emitted when stdout
+line so ordinary visible identities can be reused with `--id`. This is
+otherwise a display transformation only: exact identities still govern
+selection, machine-readable reports and events. Planning, runtime and
+missing-result diagnostics are red when color is enabled. ANSI colors are emitted when stdout
 is a terminal or when `FORCE_COLOR` has a truthy value such as `1`; `NO_COLOR`
 takes precedence. Redirected output remains uncolored by default. The explicit
 force is useful when a process launcher runs the PHP child process through a
@@ -299,9 +299,10 @@ visible `\u{XXXX}` sequences, so test data cannot erase or recolor the rest of
 the output through a terminal control sequence. Line feeds inside failure
 messages remain report line breaks, while control characters within each line
 stay visible. Rendered labels are display text rather than a reversible
-selector encoding; unsuccessful cases print their exact identity. JSON and
-event documents keep the original values and rely on their machine-readable
-encoding.
+selector encoding; unsuccessful cases print their exact identity in that
+visible form. For a control-containing case, copy the raw identity from a JSON
+or event document instead of the terminal escape sequence. JSON and event
+documents keep the original values and rely on their machine-readable encoding.
 
 The final text report includes compact current-run performance visibility. By
 default, `Slowest cases` lists up to five executed cases ranked by total
