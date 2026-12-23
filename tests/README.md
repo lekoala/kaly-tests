@@ -50,7 +50,6 @@ external targets are never traversed or chmodded.
 
 The native suite currently covers representative pure component behavior:
 
-- Markdown catalog parsing, including malformed scenario identifiers.
 - Selection behavior over real temporary Git repositories, with repository
   creation and cleanup expressed as an explicit test resource.
 

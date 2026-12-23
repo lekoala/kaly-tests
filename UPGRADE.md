@@ -3,6 +3,37 @@
 Kaly Tests is experimental (`0.x`). This file records breaking changes that
 require action in consuming projects.
 
+## Unreleased — mutation proof requires Git
+
+`mutate` refuses a target file that is untracked or differs from the Git index.
+Run `git add` on that file first; the rest of the workspace may stay dirty. In
+CI, a normal checkout already satisfies this.
+
+The automatic recovery journal is gone. If a proof run by an earlier version was
+killed, restore the source before upgrading: run `mutate` once with that
+version. To copy `.kaly-tests/proof/original.bin` manually, first verify in
+`.kaly-tests/proof/transaction.json` that the current source hash still matches
+`mutatedHash` (or `originalHash` when nothing remains to restore) and that the
+backup hash matches `originalHash`. If either differs, keep the current file
+and reconcile it manually: copying the backup could erase local changes made
+after the interruption.
+
+## Unreleased — test catalogs removed
+
+The `catalog` command, `--catalog`, `--no-catalog`, `--require-complete` and
+scenario targeting through `--id=Q04` no longer exist. `tests/catalog.md` is no
+longer loaded, and plan and run JSON no longer carry a `catalog` field.
+
+Existing tests keep running: a definition named `Q04` is an ordinary test whose
+report line shows only that name. To migrate:
+
+- move the catalog title into the test, preferably as a method name such as
+  `testAnExpiredInvitationCannotBeAccepted`;
+- turn each unimplemented scenario into a method marked
+  `#[Skip('Not implemented yet')]`, or keep it in a plain Markdown document;
+- target tests by their exact identity instead of a scenario identifier, and
+  remove the catalog options from scripts and CI.
+
 ## 0.16.0 — zero mandatory dependencies
 
 The engine no longer requires `lekoala/kaly-di` or `psr/container`. No code

@@ -75,6 +75,10 @@ after the test passes:
 php vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php
 ```
 
+The target file must match the Git index: stage it first with `git add`. If the
+command reports a difference, review `git diff` before staging, because a killed
+proof may have left a mutation in the file.
+
 Analyze `UNDETECTED` results before strengthening the test: they can be real
 gaps, equivalent mutations or intentionally unspecified behavior. Use
 `--require-detected` only when this regression is explicitly expected to kill
@@ -128,9 +132,8 @@ Use the project's discovered task interface for focused diagnosis, or invoke
 `php vendor/bin/kaly-tests` directly when no project wrapper exists. When the
 installed runner supports direct targets, pass a test file or `FILE:LINE`, or
 use `--id=ID` with an exact case identity from the plan or report, including
-any dataset suffix. When the project has an active catalog, `--id=Q04` targets the definition that
-implements that scenario, with all its cases. Prefer these targets to rerunning
-the full suite or writing a throwaway script while iterating.
+any dataset suffix. Prefer these targets to rerunning the full suite or writing
+a throwaway script while iterating.
 
 Use `plan --changed` to inspect candidate cases and resources, then
 `--changed` to execute the selection when it covers the behavior. Use
@@ -153,14 +156,8 @@ Run the project's required integration checks across all required compositions.
 Safety nets such as the full fresh suite and the project's static analysis keep
 their normal scope even during work that uses changed-file selection locally.
 
-## Optional catalogs and fresh evidence
+## Fresh evidence
 
-- If the project uses a supported test catalog, follow its scenario identifier
-  conventions and name the implementing definition with the exact catalog ID.
-  Keep the behavioral intent and the PHP assertions in sync. Use
-  the `catalog` command with the full configured inventory to inspect
-  implementation presence. That inspection plans definitions; use a test run to verify
-  behavior. Read the installed `catalog.md` for details.
 - Treat every verdict as fresh evidence for the explicit scope that produced
   it. Do not infer full-project validation from a scoped run, and do not rely on
   persistent validation memory: an interrupted, incomplete or failed run is not
@@ -169,5 +166,4 @@ their normal scope even during work that uses changed-file selection locally.
 
 Report which commands ran, which behavior and compositions they covered, and
 the results. Call out failures, skipped or risky cases, and required checks you
-could not run. When applicable, distinguish catalog findings and scoped execution
-from full fresh validation.
+could not run. When applicable, distinguish scoped execution from full fresh validation.

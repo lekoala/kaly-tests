@@ -102,12 +102,13 @@ campaigns and Git-diff targeting are outside the current scope.
 For each invocation, Kaly Tests:
 
 1. acquires an exclusive workspace proof lock;
-2. recovers a previously interrupted mutation transaction when possible;
+2. checks that the target file is recoverable byte for byte from the Git index
+   and is not hidden by `assume-unchanged` or `skip-worktree`;
 3. runs the selected tests as the baseline;
 4. applies one mutation at a time;
 5. checks that the mutated file remains syntactically valid PHP;
 6. runs the selected tests in a new process;
-7. restores the original bytes and verifies their hash;
+7. restores the original bytes and verifies them;
 8. runs the selected tests again as the final baseline.
 
 A mutation is `DETECTED` only when a genuine assertion failure occurs in the
@@ -125,34 +126,43 @@ valid proof evidence. Restoration
 failure stops later mutations and skips the final baseline. A failing or
 different final baseline invalidates the proof because restoration or unrelated
 workspace state cannot be trusted. Nested executions always use fresh validation;
-JUnit, events, plan inspection and catalog inspection are rejected in mutation mode.
+JUnit, events and plan inspection are rejected in mutation mode.
 
 ## Restoration and interruption safety
 
-The original source is copied byte for byte to `.kaly-tests/proof/original.bin`
-before mutation. `.kaly-tests/proof/transaction.json` is a minimal versioned
-journal containing only the workspace-relative source path and the expected
-original and mutated hashes; the backup location is runner-owned and is never
-read from the journal. Source replacement uses a verified temporary file and
-atomic rename where the platform supports it, preserving the existing
-permission bits. After a hard interruption, the next mutation invocation
-attempts recovery before generating new mutations. Recovery canonicalizes the
-source path, refuses workspace escapes and proof-state files, and verifies the
-fixed backup hash before replacing anything. An invalid journal, missing or
-corrupted backup, or unexpected current content stops recovery with a manual
-intervention diagnostic. Mutation targets must be workspace files; test
-definitions, runner internals, proof state and report paths that would
-overwrite protected files are rejected. Report paths are validated before the
-baseline and again before writing: a test-convention path is refused even
-before it exists, an existing PHP file is refused even when custom selection or
-a symlink hides it from the lexical inventory, and baseline
-`definitionLocation`/`callbackLocation` metadata protects the concrete source
-files that participated in the evidence.
+The target file must be tracked and byte-identical to the content Git can
+restore from the index. Files marked `assume-unchanged` or `skip-worktree`
+are refused even when `git diff` hides their state, and text normalization
+that makes the worktree bytes differ from the restorable indexed content must
+be resolved first. Only that file matters: the rest of the workspace may be dirty, and the change does not need
+to be committed. Stage the code you just wrote, then prove it:
 
-If the current file changed concurrently and matches neither hash, Kaly Tests
-refuses to overwrite it silently. The conflicting file is left untouched and
-the byte-exact original remains available at the backup path. Resolve that
-conflict manually before running the proof again.
+```sh
+git add src/Price.php
+php vendor/bin/kaly-tests mutate src/Price.php:42 tests/Price.test.php
+```
+
+During the proof, the original bytes stay in memory and are written back after
+every mutation, so ordinary restoration never goes through Git. An error or,
+when the `pcntl` extension is available, Ctrl-C also restores the file and
+terminates the active test process.
+
+Git is the safety net for a hard interruption such as a killed process. The
+mutation is then visible in `git diff`, and `git restore src/Price.php` brings
+the original back. The next proof refuses to start while the file differs from
+the index. Review the diff before staging it: it may be a leftover mutation.
+
+If the file changes while a mutation is applied, Kaly Tests does not overwrite
+it and stops the proof. The file may then contain both the mutation and the
+other change; review it with `git diff`.
+
+Mutation targets must be workspace files; test definitions, runner internals
+and report paths that would overwrite protected files are rejected. Report
+paths are validated before the baseline and again before writing: a
+test-convention path is refused even before it exists, an existing PHP file is
+refused even when custom selection or a symlink hides it from the lexical
+inventory, and baseline `definitionLocation`/`callbackLocation` metadata
+protects the concrete source files that participated in the evidence.
 
 This tool intentionally edits the real workspace for a short time. Use it only
 in a local workspace with exclusive access; do not run it while a web server or
@@ -184,5 +194,5 @@ replacement, status and optional failure witness.
 - `1`: the baseline or final baseline was invalid, a mutation was structurally
   invalid, restoration failed, or `--require-detected` saw a surviving mutation;
 - `2`: the invocation was invalid, no supported operator exists in the target,
-  another proof already uses the workspace, or interrupted recovery found an
-  unsafe concurrent modification.
+  another proof already uses the workspace, or the target is not recoverable
+  byte for byte from the Git index.

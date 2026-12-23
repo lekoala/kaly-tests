@@ -200,7 +200,6 @@ php vendor/bin/kaly-tests                  # full suite
 php vendor/bin/kaly-tests plan             # plan without executing
 php vendor/bin/kaly-tests --changed        # working-tree selection
 php vendor/bin/kaly-tests --changed=main   # also include committed branch changes
-php vendor/bin/kaly-tests catalog          # inspect lightweight specification implementations
 php vendor/bin/kaly-tests --help
 ```
 
@@ -226,11 +225,6 @@ you write reports or use mutation proofs:
 
 The selector ignores `.kaly-tests/` even when it is not ignored by Git, so
 runner artifacts cannot turn the next `--changed` run into a full run.
-
-When important behavior deserves a lightweight specification, `tests/catalog.md`
-can connect stable scenario identifiers to ordinary PHP definitions and expose
-missing implementations. Catalog inspection is optional and does not execute
-tests. See [Test catalogs](catalog.md).
 
 ## Project verification recipes
 

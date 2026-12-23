@@ -75,8 +75,7 @@ final class MutationCommand
                 $this->assertSafeReportPath($jsonPath, $file, $runnerArgs);
             }
 
-            $transaction = new SourceTransaction($this->root);
-            $transaction->acquire();
+            $transaction = new SourceTransaction($this->root, $file);
             $challenges = (new ChallengeGenerator())->generate($file, $startLine, $endLine);
 
             if ($challenges === []) {
@@ -208,7 +207,7 @@ final class MutationCommand
 
     private function assertAllowedRunnerArgument(string $argument): void
     {
-        if (in_array($argument, ['run', 'plan', 'catalog', 'mutate'], true)) {
+        if (in_array($argument, ['run', 'plan', 'mutate'], true)) {
             throw new InvalidArgumentException('The ' . $argument . ' command cannot be nested in mutation mode.');
         }
 
@@ -388,12 +387,6 @@ final class MutationCommand
             throw new InvalidArgumentException('Mutation targets must be existing files inside the workspace.');
         }
 
-        $proofState = $root . '/.kaly-tests/proof';
-
-        if ($this->withinPath($target, $proofState)) {
-            throw new InvalidArgumentException('Mutation proof state files cannot be mutation targets.');
-        }
-
         $engineSource = realpath(dirname(__DIR__));
 
         if ($engineSource !== false && $this->withinPath($target, $engineSource)) {
@@ -424,12 +417,9 @@ final class MutationCommand
      */
     private function assertSafeReportPath(string $path, string $target, array $runnerArgs, array $additionalInputs = []): void
     {
-        $proofState = $this->root . '/.kaly-tests/proof';
         $protectedInputs = [
             'the mutation target' => $target,
-            'proof recovery state' => $proofState . '/transaction.json',
-            'the proof backup' => $proofState . '/original.bin',
-            'the proof lock' => $proofState . '/proof.lock',
+            'the proof lock' => $this->root . '/' . SourceTransaction::STATE_DIRECTORY . '/proof.lock',
         ] + $additionalInputs;
         $inventoryPaths = [];
 
@@ -445,7 +435,6 @@ final class MutationCommand
                 '--resources=' => 'the resource definitions',
                 '--selection=' => 'the selection configuration',
                 '--bootstrap=' => 'the project bootstrap',
-                '--catalog=' => 'the active catalog',
             ] as $prefix => $label) {
                 if (str_starts_with($argument, $prefix)) {
                     $protectedInputs[$label] = $this->absolute(substr($argument, strlen($prefix)));

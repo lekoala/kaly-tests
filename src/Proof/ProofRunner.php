@@ -15,6 +15,7 @@ use function count;
 use function explode;
 use function fclose;
 use function file_get_contents;
+use function function_exists;
 use function getmypid;
 use function implode;
 use function is_array;
@@ -24,6 +25,8 @@ use function is_resource;
 use function is_string;
 use function json_decode;
 use function microtime;
+use function pcntl_async_signals;
+use function pcntl_signal;
 use function proc_close;
 use function proc_get_status;
 use function proc_terminate;
@@ -44,6 +47,8 @@ use function usleep;
 
 use const JSON_THROW_ON_ERROR;
 use const PHP_OS_FAMILY;
+use const SIGINT;
+use const SIGTERM;
 
 /**
  * Orchestrates baseline, independent mutations, restoration and final baseline.
@@ -52,8 +57,12 @@ use const PHP_OS_FAMILY;
  */
 final class ProofRunner
 {
-    private readonly SourceTransaction $transaction;
     private readonly string $processToken;
+
+    /** @var resource|null */
+    private mixed $activeProcess = null;
+
+    private int $activeProcessPid = 0;
 
     /**
      * @param list<string> $runnerArgs Ordinary kaly-tests selection and configuration arguments
@@ -62,10 +71,9 @@ final class ProofRunner
         private readonly string $root,
         private readonly string $binaryPath,
         private readonly array $runnerArgs,
-        ?SourceTransaction $transaction = null,
+        private readonly SourceTransaction $transaction,
         private readonly int $timeoutSeconds = 30,
     ) {
-        $this->transaction = $transaction ?? new SourceTransaction($root);
         $this->processToken = getmypid() . '-' . bin2hex(random_bytes(6));
     }
 
@@ -83,7 +91,7 @@ final class ProofRunner
             throw new InvalidArgumentException('Mutation proof requires a positive process timeout.');
         }
 
-        $this->transaction->acquire();
+        $this->registerInterruptHandlers();
         $baseline = $this->executeTests($this->runnerArgs, 0);
 
         if ($progress !== null) {
@@ -112,7 +120,7 @@ final class ProofRunner
                     $progress('mutation', $result);
                 }
 
-                if ($this->transaction->hasActiveTransaction()) {
+                if ($this->transaction->hasActiveMutation()) {
                     // The mutation could not be restored safely. Continuing
                     // would make every following result meaningless.
                     $restorationVerified = false;
@@ -288,7 +296,7 @@ final class ProofRunner
     /** @param list<string> $args */
     private function executeTests(array $args, int $sequence): ProofEvidence
     {
-        $reportPath = $this->transaction->directory() . '/run-' . $this->processToken . '-' . $sequence . '.json';
+        $reportPath = $this->root . '/' . SourceTransaction::STATE_DIRECTORY . '/run-' . $this->processToken . '-' . $sequence . '.json';
         $this->removeFile($reportPath);
         $command = array_merge(
             [PHP_BINARY, '-d', 'opcache.enable_cli=0', $this->binaryPath],
@@ -465,7 +473,16 @@ final class ProofRunner
             fclose($pipes[0]);
         }
 
-        [$exit, $timedOut] = $this->closeProcess($process, $timeoutSeconds);
+        $initialStatus = proc_get_status($process);
+        $this->activeProcess = $process;
+        $this->activeProcessPid = is_array($initialStatus) && is_int($initialStatus['pid'] ?? null) ? $initialStatus['pid'] : 0;
+
+        try {
+            [$exit, $timedOut] = $this->closeProcess($process, $timeoutSeconds);
+        } finally {
+            $this->activeProcess = null;
+            $this->activeProcessPid = 0;
+        }
         $stdout = (string) file_get_contents($stdoutFile);
         $stderr = (string) file_get_contents($stderrFile);
 
@@ -518,6 +535,30 @@ Mutation proof process exceeded the {$timeoutSeconds} second timeout.");
         }
 
         return [$timedOut ? 124 : ($exitCode ?? 1), $timedOut];
+    }
+
+    private function registerInterruptHandlers(): void
+    {
+        if (!function_exists('pcntl_async_signals') || !function_exists('pcntl_signal')) {
+            return;
+        }
+
+        pcntl_async_signals(true);
+        $handler = function (int $signal): never {
+            $this->terminateActiveProcess();
+            exit($signal === SIGINT ? 130 : 143);
+        };
+        pcntl_signal(SIGINT, $handler);
+        pcntl_signal(SIGTERM, $handler);
+    }
+
+    private function terminateActiveProcess(): void
+    {
+        if (!is_resource($this->activeProcess)) {
+            return;
+        }
+
+        $this->terminateProcessTree($this->activeProcess, $this->activeProcessPid);
     }
 
     /**

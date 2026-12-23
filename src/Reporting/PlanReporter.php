@@ -13,10 +13,7 @@ use function implode;
 /** @internal */
 final class PlanReporter
 {
-    /**
-     * @param array<string, array{id: string, title: string}|null>|null $catalogMetadata
-     */
-    public function report(PlanningResult $planning, ?array $catalogMetadata = null): string
+    public function report(PlanningResult $planning): string
     {
         $lines = [];
 
@@ -27,12 +24,6 @@ final class PlanReporter
         foreach ($planning->plans as $plan) {
             $lines[] = VisibleText::of($plan->id);
             $lines[] = '  file: ' . VisibleText::of($plan->file);
-            $catalog = $catalogMetadata[$plan->id] ?? null;
-
-            if ($catalog !== null) {
-                $lines[] = '  catalog: ' . VisibleText::of($catalog['id']) . ' — ' . VisibleText::of($catalog['title']);
-            }
-
             $tags = $plan->tags();
 
             if ($tags !== []) {

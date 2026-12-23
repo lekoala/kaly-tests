@@ -266,7 +266,7 @@ final class TestDefinition
     }
 
     /**
-     * Machine-readable declaration metadata for JSON reports and catalogs.
+     * Machine-readable declaration metadata for JSON reports.
      *
      * @internal
      * @return array{declarationKind: 'closure'|'method', class: class-string|null, declaringClass: class-string|null, method: ?string, name: string}

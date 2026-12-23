@@ -7,6 +7,7 @@ namespace Kaly\Tests\Selection;
 use function array_merge;
 use function array_values;
 use function count;
+use function basename;
 use function dirname;
 use function explode;
 use function fclose;
@@ -14,6 +15,7 @@ use function file_get_contents;
 use function getenv;
 use function hrtime;
 use function implode;
+use function in_array;
 use function is_dir;
 use function is_file;
 use function is_resource;
@@ -109,6 +111,90 @@ final class GitChanges
         usort($files, static fn (string $left, string $right): int => $left <=> $right);
 
         return $files;
+    }
+
+    /**
+     * Whether the Git index can bring back the expected bytes of one file.
+     *
+     * A lexical diff is not sufficient here: assume-unchanged and skip-worktree
+     * hide modifications, while text normalization can make different worktree
+     * bytes compare equal. The proof therefore asks Git to materialize the
+     * indexed content exactly as a restore would and refuses entries carrying
+     * either flag.
+     */
+    public function canRestore(string $file, string $expectedBytes): bool
+    {
+        $directory = dirname($file);
+        $path = ':(literal)' . basename($file);
+        $preservedEnvironment = ['GIT_INDEX_FILE'];
+        $entries = $this->nulSeparatedTokens(
+            $this->git(['ls-files', '--cached', '--stage', '-z', '--', $path], $directory, $preservedEnvironment),
+        );
+        $flaggedEntries = $this->nulSeparatedTokens(
+            $this->git(['ls-files', '-v', '-z', '--', $path], $directory, $preservedEnvironment),
+        );
+
+        if (count($entries) !== 1 || count($flaggedEntries) !== 1) {
+            return false;
+        }
+
+        $entryParts = explode("\t", $entries[0], 2);
+        $flagParts = explode(' ', $flaggedEntries[0], 2);
+
+        if (count($entryParts) !== 2 || count($flagParts) !== 2 || $flagParts[0] !== 'H') {
+            return false;
+        }
+
+        $metadata = explode(' ', $entryParts[0]);
+
+        if (count($metadata) !== 3 || $metadata[2] !== '0') {
+            return false;
+        }
+
+        $repository = trim($this->git(['rev-parse', '--show-toplevel'], $directory, $preservedEnvironment));
+        $checkout = $this->nulSeparatedTokens(
+            $this->git(['checkout-index', '--temp', '--force', '-z', '--', basename($file)], $directory, $preservedEnvironment),
+        );
+
+        if ($repository === '' || count($checkout) !== 1) {
+            return false;
+        }
+
+        $checkoutParts = explode("\t", $checkout[0], 2);
+
+        if (count($checkoutParts) !== 2 || $checkoutParts[1] !== basename($file)) {
+            return false;
+        }
+
+        $temporary = $checkoutParts[0];
+
+        if ($temporary === '' || str_contains($temporary, '/') || str_contains($temporary, '\\')) {
+            return false;
+        }
+
+        $temporaryPath = rtrim(str_replace('\\', '/', $repository), '/') . '/' . $temporary;
+
+        try {
+            return is_file($temporaryPath) && file_get_contents($temporaryPath) === $expectedBytes;
+        } finally {
+            if (is_file($temporaryPath)) {
+                unlink($temporaryPath);
+            }
+        }
+    }
+
+    /** @return list<string> */
+    private function nulSeparatedTokens(string $output): array
+    {
+        $tokens = [];
+
+        foreach (explode("\0", $output) as $token) {
+            if ($token !== '') {
+                $tokens[] = $token;
+            }
+        }
+
+        return $tokens;
     }
 
     /**
@@ -333,12 +419,19 @@ final class GitChanges
         return $unique;
     }
 
-    /** @return array<string, string> */
-    private function repositoryIsolatedEnvironment(): ?array
+    /**
+     * @param list<string> $preservedEnvironment
+     * @return array<string, string>|null
+     */
+    private function repositoryIsolatedEnvironment(array $preservedEnvironment = []): ?array
     {
         $environment = getenv();
 
         foreach (['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GIT_PREFIX', 'GIT_EXTERNAL_DIFF'] as $name) {
+            if (in_array($name, $preservedEnvironment, true)) {
+                continue;
+            }
+
             unset($environment[$name]);
         }
 
@@ -348,8 +441,11 @@ final class GitChanges
         return $environment;
     }
 
-    /** @param list<string> $arguments */
-    private function git(array $arguments, string $root): string
+    /**
+     * @param list<string> $arguments
+     * @param list<string> $preservedEnvironment
+     */
+    private function git(array $arguments, string $root, array $preservedEnvironment = []): string
     {
         $command = array_merge(
             [
@@ -385,7 +481,7 @@ final class GitChanges
                 [1 => ['file', $stdoutFile, 'w'], 2 => ['file', $errorFile, 'w']],
                 $pipes,
                 null,
-                $this->repositoryIsolatedEnvironment(),
+                $this->repositoryIsolatedEnvironment($preservedEnvironment),
             );
 
             if (!is_resource($process)) {

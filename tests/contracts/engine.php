@@ -1420,9 +1420,7 @@ $previousBacktrackLimit = (string) ini_get('pcre.backtrack_limit');
 ini_set('pcre.backtrack_limit', '1');
 
 try {
-    $controlText = (new TextReporter())->report($controlResult, [
-        $controlCaseId => ['id' => "CAT\u{001B}", 'title' => "title\u{001B}[31m"],
-    ]);
+    $controlText = (new TextReporter())->report($controlResult);
 } finally {
     // Restoration intentionally uses the same process-local mechanism.
     // @mago-expect lint:no-ini-set
@@ -1430,7 +1428,6 @@ try {
 }
 checkContains("control.test.php::red\\u{001B}[31m\\u{000A}next", $controlText, 'Test identities render control characters visibly.');
 checkContains("erase\\u{001B}[2J null\\u{0000} delete\\u{007F}", $controlText, 'Failure messages render C0 controls and DEL visibly.');
-checkContains("title\\u{001B}[31m", $controlText, 'Catalog titles render control characters visibly.');
 checkContains("PLAN    plan\\u{001B}: bad\\u{0007}plan", $controlText, 'Planning diagnostics render control characters visibly.');
 checkContains("RUNTIME runtime\\u{001B}: worker\\u{0007}failed", $controlText, 'Runtime diagnostics render control characters visibly.');
 checkContains("MISSING missing\\u{001B}: planned case produced no result", $controlText, 'Missing identities render control characters visibly.');
@@ -1463,12 +1460,10 @@ $controlPlan = new \Kaly\Tests\Planning\TestPlan(
 );
 $controlPlanText = (new \Kaly\Tests\Reporting\PlanReporter())->report(
     new PlanningResult([$controlPlan], [['id' => "plan\u{001B}", 'message' => "bad\u{0007}plan"]]),
-    ["plan.test.php::red\u{001B}" => ['id' => "CAT\u{001B}", 'title' => "title\u{001B}"]],
 );
 checkContains("PLAN ERROR plan\\u{001B}: bad\\u{0007}plan", $controlPlanText, 'Plan errors render control characters visibly.');
 checkContains("plan.test.php::red\\u{001B}", $controlPlanText, 'Plan identities render control characters visibly.');
 checkContains("file: plan.test.php\\u{001B}", $controlPlanText, 'Plan file paths render control characters visibly.');
-checkContains("catalog: CAT\\u{001B} — title\\u{001B}", $controlPlanText, 'Plan catalog metadata renders control characters visibly.');
 checkContains("tags: tag\\u{001B}", $controlPlanText, 'Plan tags render control characters visibly.');
 checkContains("resources: resource\\u{001B}", $controlPlanText, 'Plan resources render control characters visibly.');
 checkContains("skip: skip\\u{001B}", $controlPlanText, 'Plan skip reasons render control characters visibly.');
@@ -2219,8 +2214,9 @@ $explicitRun = cli(['run', '--tests=examples/resources']);
 checkSame(0, $explicitRun['exit'], 'The explicit run command executes successfully.');
 $legacyPlan = cli(['--plan']);
 checkSame(2, $legacyPlan['exit'], 'The removed --plan mode flag is rejected.');
-$legacyCatalog = cli(['--catalog-check']);
-checkSame(2, $legacyCatalog['exit'], 'The removed --catalog-check mode flag is rejected.');
+foreach (['catalog', '--catalog=docs/catalog.md', '--no-catalog'] as $removedCatalogArgument) {
+    checkSame(2, cli([$removedCatalogArgument])['exit'], 'The removed catalog surface is rejected: ' . $removedCatalogArgument);
+}
 $legacyMutation = cli(['--mutate=src/Price.php:1']);
 checkSame(2, $legacyMutation['exit'], 'The removed --mutate mode flag is rejected with a command diagnostic.');
 check(str_contains($legacyMutation['stderr'], 'mutate FILE:LINE'), 'The mutation diagnostic names the mutate command.');

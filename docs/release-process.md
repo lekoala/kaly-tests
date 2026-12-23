@@ -18,8 +18,6 @@ version-specific gates here; record the result in the release notes or PR.
 - [ ] `php tests/run.php`, `php bin/kaly-tests --tests=tests/unit` and their
       `zend.assertions=-1` variants pass.
 - [ ] `php bin/kaly-tests --tests=examples/resources` passes.
-- [ ] `cd examples/catalog && php ../../bin/kaly-tests catalog` and the
-      strict `--require-complete` variant return the documented exit codes.
 - [ ] `php vendor/bin/mago analyze src`, `php vendor/bin/mago lint` and
       `composer validate --strict` exit without errors; remaining warnings are
       reviewed as deliberate.
@@ -41,8 +39,7 @@ version-specific gates here; record the result in the release notes or PR.
 - [ ] CI is green on the tag.
 - [ ] Install the tagged release in a clean Composer consumer with
       `composer require --dev lekoala/kaly-tests`, run the binary and a
-      representative test sequentially and in parallel, inspect the catalog
-      example when the release contains catalog support, and inspect the
+      representative test sequentially and in parallel, and inspect the
       installed archive for unintended `vendor`, tests or development files.
 - [ ] Record actual verification results in the release notes or PR. Do not
       claim checks that were not run.

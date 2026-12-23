@@ -38,17 +38,6 @@ reference, `--changed=REF` combines that working-tree status with
 base, so commits already on the reference branch are not treated as new. A
 blank reference (`--changed=`) is a configuration error.
 
-## Catalog completeness is separate
-
-Selection still happens before test-file discovery when a catalog is active.
-A selected run validates only the catalog references in the files it actually
-discovers; it does not load unrelated definitions and a green partial run does
-not prove specification completeness. Use the unrestricted
-`php vendor/bin/kaly-tests catalog` command for global missing-scenario
-conclusions. If specification edits should widen execution selection, declare
-that explicitly with `invalidateOn('tests/catalog.md')` or a project-specific
-map. See [Test catalogs](catalog.md).
-
 ## Configuration
 
 Selection reads `tests/selection.php` by default, or `--selection=FILE`:
@@ -154,9 +143,7 @@ symbolic identity `Class::method` (no file component); functional tests use
 their file-prefixed `FILE::NAME` identity. A test identity selects all its
 dataset cases; an exact case identity selects only that case. Unknown or
 ambiguous identities exit with `2` rather than executing another producer of
-the same final case identity. With an active catalog, `--id=Q04` targets the
-definition that implements scenario `Q04`, wherever it lives
-([catalog.md](catalog.md#targeting-a-scenario)).
+the same final case identity.
 
 Explicit targets are mutually exclusive with `--changed`, `--filter` and each
 other. `--tests` may restrict the inventory around an exact target, and
